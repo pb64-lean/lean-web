@@ -1260,13 +1260,14 @@ private def checkSizing (maximum : Bool) (size : Size) : List String :=
 
 structure Image where
   value : Value
+  errors : List String := []
   deriving Repr
 
 instance : ToValue Image := ⟨Image.value⟩
-instance : FromValue Image := ⟨Image.mk⟩
-def Image.none : Image := ⟨.ident "none"⟩
-def Image.url (url : String) : Image := ⟨.url url⟩
-def Image.asset (asset : AssetId) : Image := ⟨.asset asset⟩
+instance : FromValue Image := ⟨fun value => ⟨value, []⟩⟩
+def Image.none : Image := ⟨.ident "none", []⟩
+def Image.url (url : String) : Image := ⟨.url url, []⟩
+def Image.asset (asset : AssetId) : Image := ⟨.asset asset, []⟩
 
 structure ColorStop where
   color : Color
@@ -1279,10 +1280,12 @@ instance : ToValue ColorStop := ⟨fun stop => match stop.position with
 instance : Coe Color ColorStop := ⟨fun color => ⟨color, none⟩⟩
 
 def linearGradient (angle : Angle) (stops : Array ColorStop) : Image :=
-  ⟨.function "linear-gradient" (angle.value :: stops.toList.map toValue)⟩
+  ⟨.function "linear-gradient" (angle.value :: stops.toList.map toValue),
+    if stops.size < 2 then ["Gradients require at least two color stops"] else []⟩
 
 def repeatingLinearGradient (angle : Angle) (stops : Array ColorStop) : Image :=
-  ⟨.function "repeating-linear-gradient" (angle.value :: stops.toList.map toValue)⟩
+  ⟨.function "repeating-linear-gradient" (angle.value :: stops.toList.map toValue),
+    if stops.size < 2 then ["Gradients require at least two color stops"] else []⟩
 
 structure Position2D where
   x : LengthPercentage
@@ -1298,7 +1301,8 @@ def Position2D.bottomRight : Position2D := ⟨percent 100, percent 100⟩
 
 def radialGradient (center : Position2D) (stops : Array ColorStop) : Image :=
   ⟨.function "radial-gradient" (.space [.ident "circle", .ident "at", toValue center] ::
-    stops.toList.map toValue)⟩
+    stops.toList.map toValue),
+    if stops.size < 2 then ["Gradients require at least two color stops"] else []⟩
 
 structure BackgroundSize where
   value : Value
@@ -1328,17 +1332,20 @@ instance : ToValue BackgroundLayer := ⟨fun layer => .space [layer.image.value,
 
 structure Background where
   value : Value
+  errors : List String := []
   deriving Repr
 
 instance : ToValue Background := ⟨Background.value⟩
-instance : FromValue Background := ⟨Background.mk⟩
-instance : Coe Color Background := ⟨fun value => ⟨value.value⟩⟩
-instance : Coe Image Background := ⟨fun value => ⟨value.value⟩⟩
-def Background.none : Background := ⟨.ident "none"⟩
+instance : FromValue Background := ⟨fun value => ⟨value, []⟩⟩
+instance : Coe Color Background := ⟨fun value => ⟨value.value, []⟩⟩
+instance : Coe Image Background := ⟨fun value => ⟨value.value, value.errors⟩⟩
+def Background.none : Background := ⟨.ident "none", []⟩
 def backgroundLayers (layers : Array BackgroundLayer) (color : Color := transparent) : Background :=
   match layers.toList.reverse with
-  | [] => ⟨color.value⟩
-  | last :: rest => ⟨.comma ((rest.reverse.map toValue) ++ [.space [toValue last, color.value]])⟩
+  | [] => ⟨color.value, []⟩
+  | last :: rest =>
+      ⟨.comma ((rest.reverse.map toValue) ++ [.space [toValue last, color.value]]),
+        layers.toList.flatMap fun layer => layer.image.errors⟩
 
 structure StackLevel where
   value : Value
@@ -1444,8 +1451,10 @@ def contain : Property Containment := property "contain"
 
 def color : Property Color := property "color"
 def backgroundColor : Property Color := property "background-color"
-def background : Property Background := property "background"
-def backgroundImage : Property (Array Image) := commaProperty "background-image"
+def background : Property Background := checkedProperty "background" Background.errors
+def backgroundImage : Property (Array Image) :=
+  { name := "background-image", encode := commaList,
+    check := fun images => images.toList.flatMap Image.errors }
 def backgroundPosition : Property Position2D := property "background-position"
 def backgroundSize : Property BackgroundSize := nonnegativeProperty "background-size"
 def accentColor : Property Color := property "accent-color"

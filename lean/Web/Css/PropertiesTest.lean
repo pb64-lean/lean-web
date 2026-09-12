@@ -74,6 +74,11 @@ private def mainTests : IO Unit := do
   assertCss "background gradient" (background (linearGradient (deg 90)
       #[{ color := red, position := some (percent 0) }, { color := blue, position := some (percent 100) }]))
     "background:linear-gradient(90deg, rgba(255, 0, 0, 1) 0%, rgba(0, 0, 255, 1) 100%);"
+  assertInvalid "gradient without stops" (backgroundImage #[linearGradient (deg 90) #[]])
+  assertInvalid "gradient with one stop" (background (linearGradient (deg 90) #[red]))
+  assertInvalid "layered gradient with one stop" (background (backgroundLayers
+    #[{ image := repeatingLinearGradient (deg 90) #[red] }]))
+  assertInvalid "radial gradient with one stop" (background (radialGradient .center #[blue]))
   assertInvalid "negative width" (width (px (-1)))
   assertInvalid "none width" (width .none)
   assertInvalid "automatic maximum" (maxWidth .auto)
