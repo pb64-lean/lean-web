@@ -16,6 +16,8 @@ import Compiler.Profile
 import Compiler.Pinned
 import Compiler.Emit
 import Browser.Browser
+import Browser.Application.Model
+import Browser.Application.Exports
 import Browser.Exports
 import Browser.IRExports
 import Policy.Policy

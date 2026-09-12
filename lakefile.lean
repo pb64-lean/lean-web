@@ -6,6 +6,26 @@ package «lean-web» where
   description := "Web library for Lean 4"
   license := "Apache-2.0"
 
+require «http-lean» from git "https://github.com/pb64-lean/http-lean.git" @
+  "6fa3cb38444ec7875c7d52e8de53082fc3e94222"
+require «lean-process» from git "https://github.com/pb64-lean/lean-process.git" @
+  "58552baaf63760c521214291584be2b218b3b439"
+
+post_update pkg do
+  let some http := (← getWorkspace).packages.find? (fun dependency =>
+      dependency.baseName == Lean.Name.mkSimple "http-lean")
+    | error "HTTP dependency is missing"
+  let patch ← IO.FS.realPath (pkg.dir / "third_party" / "http-lean.patch")
+  let run (args : Array String) := IO.Process.output {
+    cmd := "git", args := #["-C", http.dir.toString, "apply"] ++ args ++ #[patch.toString] }
+  let checked ← run #["--check"]
+  if checked.exitCode == 0 then
+    let applied ← run #[]
+    unless applied.exitCode == 0 do error applied.stderr
+  else
+    let applied ← run #["--reverse", "--check"]
+    unless applied.exitCode == 0 do error "HTTP dependency differs from the pinned patch"
+
 @[default_target]
 lean_lib Web where
   srcDir := "lean/Web"
@@ -13,6 +33,8 @@ lean_lib Web where
   globs := #[
     .one `Web,
     .one `Browser.Browser,
+    .one `Browser.Application.Model,
+    .one `Browser.Application.Exports,
     .one `Browser.Event,
     .one `Browser.Exports,
     .one `Browser.Forms,
@@ -257,12 +279,12 @@ lean_lib ServerTestFixture where
 lean_lib IntegrationFixture where
   srcDir := "integration"
   roots := #[`CapabilityFixture.Program, `CompilerFixture.Program, `BrowserFixture.Program, `BrowserFixture.Provider, `TreeBrowserFixture.Program, `TreeBrowserFixture.Provider, `PolicyFixture.Program, `PolicyFixture.Provider,
-    `StringFixture.Program, `CodecFixture.Program, `RouteFixture.Program, `SyntaxFixture.Program,
+    `StringFixture.Program, `ServerModelFixture.NetCases, `CodecFixture.Program, `RouteFixture.Program, `SyntaxFixture.Program,
     `VisualFixture.Program, `SourceMapFixture.Program, `ImmediateFixture.Program, `RemoteFixture.Program, `OptimizedFixture.Program,
     `DevFixture.Program, `DevFixture.Provider, `DevFixture.State, `DevFixture.StateProvider, `SystemInputFixture.Program, `BenchmarkFixture.Program, `HydrationFixture.Program, `HydrationFixture.Provider, `RenderFixture.Program, `RenderFixture.Provider,
     `NativeServerFixture.Program, `FullStackFixture.Program, `RawHtmlFixture.Program, `WorkerFixture.Program, `NodeFixture.Program, `NodeFixture.Provider]
   globs := #[.one `CapabilityFixture.Program, .one `CompilerFixture.Program, .one `BrowserFixture.Program, .one `BrowserFixture.Provider, .one `TreeBrowserFixture.Program, .one `TreeBrowserFixture.Provider,
-    .one `PolicyFixture.Program, .one `PolicyFixture.Provider, .one `StringFixture.Program, .one `CodecFixture.Program,
+    .one `PolicyFixture.Program, .one `PolicyFixture.Provider, .one `StringFixture.Program, .one `ServerModelFixture.NetCases, .one `CodecFixture.Program,
     .one `RouteFixture.Program, .one `SyntaxFixture.Program, .one `SourceMapFixture.Program,
     .one `VisualFixture.Program, .one `ImmediateFixture.Program, .one `RemoteFixture.Program, .one `OptimizedFixture.Program,
     .one `DevFixture.Program, .one `DevFixture.Provider, .one `DevFixture.State, .one `DevFixture.StateProvider, .one `SystemInputFixture.Program, .one `BenchmarkFixture.Program, .one `HydrationFixture.Program, .one `HydrationFixture.Provider, .one `RenderFixture.Program, .one `RenderFixture.Provider,
@@ -350,8 +372,8 @@ lean_exe visual_test where
 
 lean_lib WorkspaceExample where
   srcDir := "examples"
-  roots := #[`Workspace.Model, `Workspace.Types, `Workspace.View, `Workspace.App, `Workspace.Server]
-  globs := #[.one `Workspace.Model, .one `Workspace.Types, .one `Workspace.View, .one `Workspace.App, .one `Workspace.Server]
+  roots := #[`Workspace.Model, `Workspace.Types, `Workspace.View, `Workspace.App, `Workspace.Server, `Workspace.Provider, `Workspace.Main, `Workspace.Server.Storage, `Workspace.Server.Native]
+  globs := #[.one `Workspace.Model, .one `Workspace.Types, .one `Workspace.View, .one `Workspace.App, .one `Workspace.Server, .one `Workspace.Provider, .one `Workspace.Main, .one `Workspace.Server.Storage, .one `Workspace.Server.Native]
 
 lean_exe workspace_model_test where
   srcDir := "examples"
@@ -360,3 +382,15 @@ lean_exe workspace_model_test where
 lean_exe workspace_app_test where
   srcDir := "examples"
   root := `Workspace.AppTest
+
+lean_exe workspace_main_test where
+  srcDir := "examples"
+  root := `Workspace.MainTest
+
+lean_exe workspace_provider_test where
+  srcDir := "examples"
+  root := `Workspace.ProviderTest
+
+lean_exe workspace_server where
+  srcDir := "examples"
+  root := `Workspace.Server.Main

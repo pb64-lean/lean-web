@@ -21,5 +21,5 @@ lean_library(
     name = "Server",
     srcs = ["Types.lean", "Model.lean", "ModelTheorems.lean", "Task.lean"],
     strip_module_prefix = "lean/Web",
-    deps = ["//lean/Web/Remote", "//lean/Web/Route", "//lean/Web/Core"],
+    deps = ["//lean/Web/Remote", "//lean/Web/Route", "//lean/Web/Core", "@http_lean//:primitives", "@http_lean//:url"],
 )

@@ -15,6 +15,13 @@ Bazel is the authoritative build. Install Bazelisk, Nix, and a C/C++ toolchain.
 its Nix-provided Lean toolchain. No preinstalled Lean compiler is needed for
 Bazel builds.
 
+HTTP header validation, URI encoding, origin parsing, bounded body collection,
+and response conversion use `http-lean`. Workspace persistence uses the native
+filesystem bindings from `lean-process`. Both dependencies are pinned. The
+[`http-lean` patch](third_party/http-lean.patch) supplies the shared HTTP helpers;
+Bazel applies it during dependency resolution, and `lake update` applies the
+same patch for editor builds.
+
 ```sh
 bazel build //...
 bazel test //...
@@ -81,7 +88,7 @@ bazel test //...
 | `//runtime:lean_test` | JavaScript value semantics under pinned Node |
 | `//runtime:scheduler_test` | Queue ordering, generations, failure, and cleanup |
 | `//runtime:effects_test` | Scripted outcomes and cancellable monotonic timers |
-| `//:assurance` | Exact checks of the compiled `Web` modules |
+| `//:assurance` | Exact checks of the compiled `Web` modules and imported HTTP helpers |
 | `//:assurance_manifest` | Text and JSON assurance reports |
 | `//:lean_lsp` | Language server for all project Lean sources using the Bazel toolchain |
 
@@ -514,6 +521,7 @@ its own `//:lean_lsp` target; run that target from its directory.
 For Lake-based editors, install the toolchain in `lean-toolchain` and run:
 
 ```sh
+lake update
 lake build
 lake exe web_test
 lake exe core_test
