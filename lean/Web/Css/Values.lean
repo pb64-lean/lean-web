@@ -132,7 +132,6 @@ inductive Value where
   | rgba (red green blue : Nat) (alpha : Decimal)
   | hexColor (digits : String)
   | customProperty (name : CustomPropertyName) (fallback : Option Value)
-  deriving Repr
 
 abbrev AssetResolver := AssetId → Except String String
 
@@ -185,6 +184,9 @@ def Value.render (value : Value) (resolve : AssetResolver := noAssets) : Except 
       return "rgba(" ++ toString red ++ ", " ++ toString green ++ ", " ++ toString blue ++
         ", " ++ alpha.render ++ ")"
 termination_by sizeOf value
+
+instance : Repr Value where
+  reprPrec value _ := repr (value.render (fun asset => pure ("asset:" ++ asset.name)))
 
 def Value.assets : Value → List AssetId
   | .asset id => [id]

@@ -63,7 +63,6 @@ inductive Selector where
   | lang (language : String)
   | dir (rtl : Bool)
   | relative (combinator : Combinator) (selector : Selector)
-  deriving Repr
 
 private def pseudoClasses : List String :=
   ["active", "any-link", "autofill", "blank", "checked", "default", "defined", "disabled",
@@ -178,6 +177,9 @@ private def Selector.renderWithin (selector : Selector) (allowRelative : Bool) :
 termination_by sizeOf selector
 
 def Selector.render (selector : Selector) : Except String String := selector.renderWithin false
+
+instance : Repr Selector where
+  reprPrec selector _ := repr selector.render
 
 def ClassName.selector (name : ClassName) : Selector := .className name
 def Id.selector (name : Id) : Selector := .id name
