@@ -23,6 +23,9 @@ for (const [target, generated] of [["browser", browser], ["worker", worker], ["s
     const expected = JSON.parse(await readFile(new URL("./native.json", import.meta.url), "utf8"));
     const actual = listToArray(generated.referenceValues()).map(String);
     assert.deepEqual(actual, expected.referenceValues);
+    for (const [input, output] of expected.predecessors) {
+      assert.equal(generated.predecessor(BigInt(input)), BigInt(output), `Nat.pred at ${input}`);
+    }
     for (const symbol of expected.runtimeSymbols) {
       assert.equal(typeof runtime[symbol], "function", `missing runtime primitive ${symbol}`);
     }

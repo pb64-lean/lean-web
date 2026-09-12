@@ -28,6 +28,7 @@ EXPORTS = {
     "captured": "Web.Integration.CompilerFixture.captured",
     "countdown": "Web.Integration.CompilerFixture.countdown",
     "arithmetic": "Web.Integration.CompilerFixture.arithmetic",
+    "predecessor": "Web.Integration.CompilerFixture.predecessor",
     "signedDivision": "Web.Integration.CompilerFixture.signedDivision",
     "wordArithmetic": "Web.Integration.CompilerFixture.wordArithmetic",
     "unicodeSummary": "Web.Integration.CompilerFixture.unicodeSummary",

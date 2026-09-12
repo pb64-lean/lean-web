@@ -6,6 +6,7 @@ const abs = value => value < 0n ? -value : value;
 export const lean_system_platform_nbits = () => 64n;
 
 export const lean_nat_succ = value => value + 1n;
+export const lean_nat_pred = value => value === 0n ? 0n : value - 1n;
 export const lean_nat_add = (left, right) => left + right;
 export const lean_nat_sub = (left, right) => left < right ? 0n : left - right;
 export const lean_nat_mul = (left, right) => left * right;

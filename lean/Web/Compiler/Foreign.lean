@@ -262,6 +262,7 @@ def supportedForeignSymbols : Array String := #[
   "lean_nat_mod",
   "lean_nat_mul",
   "lean_nat_pow",
+  "lean_nat_pred",
   "lean_nat_shiftl",
   "lean_nat_shiftr",
   "lean_nat_sub",

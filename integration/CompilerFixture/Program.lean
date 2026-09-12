@@ -24,6 +24,8 @@ def countdown : Nat → Nat → Nat
 def arithmetic (left right : Nat) : Nat × Nat × Nat × Nat × Nat :=
   (left + right, left - right, left * right, left / right, left % right)
 
+def predecessor (value : Nat) : Nat := value.pred
+
 def signedDivision (left right : Int) : Int × Int := (left / right, left % right)
 
 def wordArithmetic (left right : UInt64) : UInt64 × UInt64 × UInt64 :=
