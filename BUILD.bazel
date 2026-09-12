@@ -14,7 +14,7 @@ exports_files([
 
 alias(
     name = "lean_web",
-    actual = "//lean:lean_web",
+    actual = "//lean/Web",
 )
 
 lean_lsp_server(
