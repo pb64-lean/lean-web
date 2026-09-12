@@ -232,10 +232,13 @@ for (const engine of ["chromium", "firefox", "webkit"]) {
     const server = await serve();
     const browser = await tools[engine].launch({ headless: true });
     try {
-      const contexts = await Promise.all([0, 1].map(() => browser.newContext({
-        viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce",
-      })));
-      const pages = await Promise.all(contexts.map(context => context.newPage()));
+      const pages = [];
+      for (let index = 0; index < 2; index++) {
+        const context = await browser.newContext({
+          viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce",
+        });
+        pages.push(await context.newPage());
+      }
       for (const page of pages) page.setDefaultTimeout(10000);
       await pages[1].route("**/*.css", route => route.fulfill({ contentType: "text/css", body: referenceStyles }));
       for (const page of pages) {
