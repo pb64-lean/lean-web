@@ -33,6 +33,28 @@ def step : Step effects Nat String String := ⟨10, plan, ["first", "second"]⟩
 
 def current : ComponentState String Nat := ⟨"props", 12⟩
 
+def controlFixture : Html String :=
+  .control ⟨"field", { snapshot := {} }, {}, fun input => match input with
+    | .observe observation => some (toString observation.serial ++ ":" ++
+        snapshotKind observation.snapshot ++ ":" ++ snapshotText observation.snapshot ++ ":" ++
+        toString (snapshotChecked observation.snapshot) ++ ":" ++
+        String.intercalate "," (snapshotOptions observation.snapshot).toList ++ ":" ++
+        snapshotCapability observation.snapshot ++ ":" ++ toString (snapshotCanSelect observation.snapshot))
+    | .replace _ => none⟩ (.element ⟨.html, "input"⟩ [] [] [] [])
+
+def formFixture : Html String :=
+  .form ⟨"form", .intercept, fun input =>
+    let controls := match input with
+      | .reset controls | .hydrateAdopt controls => controls
+      | .submit submission => submission.controls
+    let names := String.intercalate "," (controls.map (·.identity))
+    some (names ++ match input with
+      | .submit submission => match submission.submitter with
+        | some submitter => ":" ++ submitter.name ++ ":" ++ submitter.value ++ ":" ++ submitter.action
+        | none => ":none"
+      | .reset _ => ":reset"
+      | .hydrateAdopt _ => ":hydrate")⟩ (.element ⟨.html, "form"⟩ [] [] [] [])
+
 def branches : Html String := .fragment [
   .conditional "choice" true (.text "selected") (.text "inactive"),
   .keyed "rows" [("a", .text "first"), ("b", .text "second")],

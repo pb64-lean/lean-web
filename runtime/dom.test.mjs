@@ -1,4 +1,4 @@
-import { canMoveBefore, controlCapabilities, createRenderer, DomError } from "./dom.mjs";
+import { canMoveBefore, controlCapabilities, createEarlyFormTracker, createRenderer, DomError, snapshotControl } from "./dom.mjs";
 import { createScheduler } from "./scheduler.mjs";
 
 const text = (value) => ({ kind: "text", value });
@@ -7,6 +7,9 @@ const keyed = (children) => ({ kind: "keyed", identity: "items", children: child
 const assert = (condition, message) => { if (!condition) throw new Error(message); };
 const equal = (actual, expected, message) => assert(Object.is(actual, expected), `${message}: ${String(actual)} !== ${String(expected)}`);
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+const control = (identity, value, handler, rest = {}) => ({ identity, serial: 0n, revision: 0n,
+  composition: "defer", reconciliation: "user",
+  snapshot: { kind: "text", value, checked: false, selectedValues: [], selection: null, composition: "inactive" }, handler, ...rest });
 
 export async function runDomTests() {
   const passed = [];
@@ -177,6 +180,128 @@ export async function runDomTests() {
     r.dispose();
     input.dispatchEvent(new InputEvent("input", { bubbles: true }));
     equal(messages.length, 2, "Disposed listener is removed");
+  });
+
+  await test("semantic controls distinguish equal-value accepted edits from intentions and composition", (host, renderer) => {
+    const observations = [];
+    const r = renderer();
+    r.commit(r.prepare(element("input", [], { control: control("draft", "same", input => { observations.push(input); return null; }) })));
+    const input = host.firstChild;
+    input.dispatchEvent(new InputEvent("beforeinput", { inputType: "insertText", data: "s", cancelable: true }));
+    input.dispatchEvent(new InputEvent("input", { inputType: "insertText", data: "s" }));
+    input.dispatchEvent(new InputEvent("input", { inputType: "insertReplacementText", data: "same" }));
+    input.dispatchEvent(new CompositionEvent("compositionstart"));
+    input.value = "完成";
+    input.dispatchEvent(new InputEvent("input", { inputType: "insertCompositionText", isComposing: true }));
+    input.dispatchEvent(new CompositionEvent("compositionend", { data: "完成" }));
+    equal(observations.filter(value => value.kind === "edit").length, 3, "Every input is delivered even when its value is unchanged");
+    equal(observations[0].kind, "intent", "Beforeinput remains an intention");
+    equal(observations.at(-1).kind, "compositionEnd", "The final composition snapshot has a distinct input kind");
+    equal(observations.at(-1).snapshot.value, "完成", "Composition completion carries the final exposed draft");
+    equal(observations.at(-1).snapshot.composition, "inactive", "Completion ends composition in the copied snapshot");
+    assert(observations.every((value, index) => value.serial === BigInt(index + 1)), "Observation identifiers increase monotonically");
+    assert(Object.isFrozen(observations[0].snapshot), "Semantic observations are immutable");
+  });
+
+  await test("semantic form reset delivers one batch after its default action", async (host, renderer) => {
+    const deliveries = [];
+    const individual = [];
+    const r = renderer();
+    r.commit(r.prepare(element("form", [
+      element("input", [], { attributes: [{ name: "value", value: "first default" }], control: control("first", "first draft", value => individual.push(value)) }),
+      element("input", [], { attributes: [{ name: "value", value: "second default" }], control: control("second", "second draft", value => individual.push(value)) }),
+    ], { form: { identity: "form", mode: "intercept", handler(value) { deliveries.push(value); return null; } } })));
+    const form = host.firstChild;
+    form.reset();
+    equal(deliveries.length, 0, "Reset values are not read during the reset event");
+    await tick();
+    equal(deliveries.length, 1, "One semantic reset is delivered for the form");
+    equal(deliveries[0].controls.map(value => value.observation.snapshot.value).join("|"), "first default|second default", "All resulting values are copied into one batch");
+    equal(individual.filter(value => value.kind === "reset").length, 0, "Form reset is not also delivered through each control binding");
+    form.elements[0].value = "retained";
+    form.addEventListener("reset", event => event.preventDefault(), { once: true });
+    form.reset();
+    await tick();
+    equal(deliveries.length, 1, "Cancelled reset produces no adoption input");
+    equal(form.elements[0].value, "retained", "Cancelled reset retains native values");
+    form.reset();
+    r.dispose();
+    await tick();
+    equal(deliveries.length, 1, "Disposal cancels a pending reset observation");
+  });
+
+  await test("semantic checkboxes, radio peers, options, and permissive numeric text expose their drafts", (host, renderer) => {
+    const observed = [];
+    const binding = (identity, snapshot) => control(identity, "", value => { observed.push([identity, value]); return null; }, { snapshot });
+    const checked = value => ({ kind: "checked", checked: value, selectedValues: [], selection: null, composition: "inactive" });
+    const r = renderer();
+    r.commit(r.prepare(element("div", [
+      element("input", [], { attributes: [{ name: "type", value: "checkbox" }], control: binding("check", checked(false)) }),
+      element("input", [], { attributes: [{ name: "type", value: "radio" }, { name: "name", value: "choice" }], control: binding("a", checked(true)) }),
+      element("input", [], { attributes: [{ name: "type", value: "radio" }, { name: "name", value: "choice" }], control: binding("b", checked(false)) }),
+      element("select", ["a", "b", "c"].map(value => element("option", [text(value)], { attributes: [{ name: "value", value }] })),
+        { attributes: [{ name: "multiple", value: "" }], control: binding("options", { kind: "options", selectedValues: ["b", "c"], selection: null, composition: "inactive" }) }),
+      element("input", [], { attributes: [{ name: "type", value: "text" }, { name: "inputmode", value: "decimal" }], control: control("number", "1e-", () => null) }),
+    ])));
+    host.querySelector('input[type="checkbox"]').click();
+    equal(observed.find(([identity, value]) => identity === "check" && value.kind === "edit")[1].snapshot.checked, true, "Checkbox editing carries checkedness");
+    host.querySelectorAll('input[type="radio"]')[1].click();
+    equal(observed.find(([identity, value]) => identity === "b" && value.kind === "edit")[1].snapshot.checked, true, "Selected radio carries checkedness");
+    equal(observed.find(([identity, value]) => identity === "a" && value.kind === "change")[1].snapshot.checked, false, "The unchecked radio peer is also reconciled");
+    equal(snapshotControl(host.querySelector("select")).selectedValues.join(","), "b,c", "Multiple selected values are represented explicitly");
+    equal(host.querySelector('input[inputmode="decimal"]').value, "1e-", "Textual numeric editing preserves incomplete input");
+    let failure;
+    try { r.prepare(element("input", [], { attributes: [{ name: "type", value: "file" }], control: control("files", "", () => null) })); }
+    catch (error) { failure = error; }
+    equal(failure?.code, "unsupported-control", "File ownership requires an explicit supported adapter");
+  });
+
+  await test("semantic submission preserves constraints and snapshots submitter overrides", (host, renderer) => {
+    const submissions = [];
+    const r = renderer();
+    r.commit(r.prepare(element("form", [
+      element("input", [], { attributes: [{ name: "required", value: "" }], control: control("draft", "", () => null) }),
+      element("button", [text("Save")], { attributes: [{ name: "type", value: "submit" }, { name: "name", value: "intent" },
+        { name: "value", value: "save" }, { name: "formaction", value: "/save" }, { name: "formmethod", value: "post" },
+        { name: "formenctype", value: "text/plain" }, { name: "formtarget", value: "result" }] }),
+    ], { attributes: [{ name: "action", value: "/default" }], form: { identity: "form", mode: "intercept", handler(value) { submissions.push(value); return null; } } })));
+    const form = host.firstChild;
+    const button = form.querySelector("button");
+    form.requestSubmit(button);
+    equal(submissions.length, 0, "Native constraints run before the submit handler");
+    form.querySelector("input").value = "autofilled";
+    form.requestSubmit(button);
+    equal(submissions.length, 1, "A valid request reaches the semantic handler once");
+    const submission = submissions[0];
+    equal(submission.controls[0].observation.snapshot.value, "autofilled", "Submission adopts exposed values even without input events");
+    equal(submission.submitter.name, "intent", "Submitter name is retained");
+    equal(submission.submitter.value, "save", "Submitter value is retained");
+    assert(submission.submitter.action.endsWith("/save"), "Submitter action overrides the form action");
+    equal(submission.submitter.method, "post", "Submitter method is retained");
+    equal(submission.submitter.enctype, "text/plain", "Submitter encoding is retained");
+    equal(submission.submitter.target, "result", "Submitter target is retained");
+  });
+
+  await test("hydration snapshots use early composition tracking without controlled writes", (host) => {
+    const input = document.createElement("input");
+    host.append(input);
+    input.value = "typed before activation";
+    input.focus();
+    input.setSelectionRange(2, 8, "backward");
+    const tracker = createEarlyFormTracker(host);
+    try {
+      equal(tracker.snapshot(input).composition, "uncertain", "Focused controls without earlier observations remain uncertain");
+      input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      equal(tracker.snapshot(input).composition, "active", "The early tracker captures active composition");
+      input.dispatchEvent(new InputEvent("input", { bubbles: true, isComposing: false }));
+      equal(tracker.snapshot(input).composition, "inactive", "A noncomposing input resolves uncertainty");
+      equal(tracker.snapshot(input).selection.direction, "backward", "Hydration copies selection direction");
+      equal(input.value, "typed before activation", "Taking a hydration snapshot never writes to the control");
+      const number = document.createElement("input");
+      number.type = "number";
+      equal(snapshotControl(number).capabilities.draft, "native", "Numeric snapshots declare their exposed-value limitation");
+      equal(snapshotControl(number).selection, null, "Unsupported native selection remains absent");
+    } finally { tracker.dispose(); }
   });
 
   await test("keyed fallback retains focus, selection, node identity, and equal values", (host, renderer) => {

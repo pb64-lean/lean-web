@@ -20,6 +20,8 @@ lean_js_module(
         "fixtureProgram": "Web.Browser.TestFixture.program",
         "fixtureStep": "Web.Browser.TestFixture.step",
         "fixtureCurrent": "Web.Browser.TestFixture.current",
+        "fixtureControl": "Web.Browser.TestFixture.controlFixture",
+        "fixtureForm": "Web.Browser.TestFixture.formFixture",
         "fixtureBranches": "Web.Browser.TestFixture.branches",
         "fixtureEvents": "Web.Browser.TestFixture.events",
         "fixtureError": "Web.Browser.TestFixture.error",

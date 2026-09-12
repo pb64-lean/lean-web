@@ -511,3 +511,35 @@ test("cancelling during retry delay prevents the next request", async () => {
   assert.equal(attempts, 1);
   assert.equal(scheduler.status, "running");
 });
+
+test("subscription event dispatch waits for adapter completion and rejects superseded contexts", () => {
+  const contexts = [];
+  const order = [];
+  const subscription = value => ({ kind: "subscribe", key: "location", operation: { value },
+    equals: (left, right) => left.value === right.value, success: value => value, error: value => value });
+  const { scheduler } = harness({ registry: () => ({ subscribe(_, emit, context) {
+    contexts.push({ emit, context });
+    return () => {};
+  } }), prepare(state, input) {
+    order.push(input.message);
+    return frame([...state, input.message], input.message === "replace" ? [plan(subscription(2))] : []);
+  } });
+  scheduler.start(frame([], [plan(subscription(1))]));
+  const first = contexts[0];
+  first.context.dispatch({ cancelable: false }, {
+    snapshot: () => ({}), message: () => null, immediate() {
+      first.emit({ ok: true, value: "notification" });
+      order.push("adapter-finished");
+    },
+  });
+  assert.deepEqual(order, ["adapter-finished", "notification"]);
+  scheduler.enqueue({ target: root, message: "replace" });
+  let called = false;
+  assert.equal(first.context.dispatch({}, {
+    snapshot: () => ({}), message: () => null, immediate() { called = true; },
+  }), false);
+  assert.equal(called, false);
+  assert.equal(contexts[1].context.isActive(), true);
+  scheduler.dispose();
+  assert.equal(contexts[1].context.isActive(), false);
+});

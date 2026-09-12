@@ -69,6 +69,27 @@ test("generic HTML exports retain source, properties, and event snapshots", () =
   assert.deepEqual(api.eventMessages(binding, api.eventInputSelection(input, 0n, 0n, "none", 0)), []);
 });
 
+test("semantic forms bridge copies checked values, options, capabilities, batches, and submitters", () => {
+  const bridge = createBridge(api);
+  const control = bridge.html(api.fixtureControl()).control;
+  const checked = { serial: 7n, kind: "edit", snapshot: { kind: "checked", checked: true, composition: "inactive",
+    capabilities: { draft: "checked", selection: "none" } } };
+  assert.equal(control.handler(checked), "7:checked::true::checked:false");
+  const options = { serial: 8n, kind: "change", snapshot: { kind: "options", selectedValues: ["a", "🦊"], composition: "inactive",
+    capabilities: { draft: "options", selection: "none" } } };
+  assert.equal(control.handler(options), "8:options::false:a,🦊:options:false");
+  const numeric = { serial: 9n, kind: "hydrateAdopt", snapshot: { kind: "text", value: "", composition: "uncertain",
+    capabilities: { draft: "native", selection: "none" } } };
+  assert.equal(control.handler(numeric), "9:text::false::native:false");
+  const form = bridge.html(api.fixtureForm()).form;
+  const controls = [{ identity: "first", observation: checked }, { identity: "second", observation: options }];
+  assert.equal(form.handler({ kind: "reset", controls }), "first,second:reset");
+  assert.equal(form.handler({ kind: "hydrateAdopt", controls }), "first,second:hydrate");
+  assert.equal(form.handler({ kind: "submit", controls, submitter: { identity: "save", name: "intent", value: "save",
+    action: "https://example.test/save", method: "post", enctype: "text/plain", target: "result", noValidate: false } }),
+  "first,second:intent:save:https://example.test/save");
+});
+
 test("generic effect exports resume typed success and failure continuations", () => {
   const task = api.fixtureTask();
   assert.equal(api.taskKind(task), "request");

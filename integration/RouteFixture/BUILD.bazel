@@ -1,0 +1,69 @@
+load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library")
+load("//build:javascript.bzl", "lean_js_module")
+load("//build:node.bzl", "node_test")
+load("//build:browser.bzl", "browser_test")
+load("//build:site.bzl", "static_site")
+
+lean_library(
+    name = "Program",
+    srcs = ["Program.lean"],
+    strip_module_prefix = "integration",
+    deps = ["//lean/Web/Route", "//lean/Web/Core", "//lean/Web/Html"],
+)
+
+lean_binary(
+    name = "native",
+    srcs = ["Native.lean"],
+    strip_module_prefix = "integration",
+    deps = [":Program"],
+)
+
+genrule(
+    name = "native_values",
+    outs = ["native.json"],
+    cmd = "$(location :native) $@",
+    tools = [":native"],
+)
+
+lean_js_module(
+    name = "program",
+    imports = ["RouteFixture.Program", "Route.Exports", "Browser.Exports"],
+    export_sets = ["Web.Route.exports", "Web.Browser.exports"],
+    exports = {
+        "parseRoute": "Web.Integration.RouteFixture.parseRoute",
+        "routeStatus": "Web.Integration.RouteFixture.routeStatus",
+        "routeTitle": "Web.Integration.RouteFixture.routeTitle",
+        "canonicalTarget": "Web.Integration.RouteFixture.canonicalTarget",
+        "projectHref": "Web.Integration.RouteFixture.projectHref",
+        "pathSummary": "Web.Integration.RouteFixture.pathSummary",
+        "corpusResults": "Web.Integration.RouteFixture.corpusResults",
+        "appInit": "Web.Integration.RouteFixture.appInit",
+        "appView": "Web.Integration.RouteFixture.appView",
+        "appActivate": "Web.Integration.RouteFixture.appActivate",
+        "appUpdate": "Web.Integration.RouteFixture.appUpdate",
+        "appReceive": "Web.Integration.RouteFixture.appReceive",
+    },
+    runtime_module = "../../runtime/lean.mjs",
+    deps = [":Program", "//lean/Web/Route:Exports", "//lean/Web/Browser:Exports"],
+)
+
+node_test(
+    name = "roundtrip_test",
+    size = "small",
+    src = "roundtrip.test.mjs",
+    data = [":native_values", ":program", "//runtime:lean"],
+)
+
+static_site(
+    name = "dist",
+    entry = "main.mjs",
+    template = "page.html",
+    srcs = ["style.css", ":program", "//runtime:browser"],
+)
+
+browser_test(
+    name = "browser_test",
+    size = "medium",
+    src = "browser.test.mjs",
+    data = [":dist", ":program", ":native_values", "router.html", "style.css", "//build:serve.mjs", "//runtime:browser", "//runtime:router.test.mjs", "//runtime/Test:browser.mjs"],
+)

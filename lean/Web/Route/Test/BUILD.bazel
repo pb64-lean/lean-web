@@ -1,0 +1,9 @@
+load("@rules_lean//lean:defs.bzl", "lean_test")
+
+lean_test(
+    name = "route_test",
+    size = "small",
+    srcs = ["Main.lean"],
+    strip_module_prefix = "lean/Web",
+    deps = ["//lean/Web/Route"],
+)

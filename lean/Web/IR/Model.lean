@@ -37,6 +37,8 @@ inductive View (Msg : Type) where
   | foreign (boundary : Html.ForeignBoundary)
   | dynamic (content : Html Msg)
   | located (source : Html.SourceLocation) (content : View Msg)
+  | control (binding : Html.ControlBinding Msg) (content : View Msg)
+  | form (binding : Html.FormBinding Msg) (content : View Msg)
 
 def View.interpret : View Msg → Html.Tree Msg
   | .static template => template.tree.interpret
@@ -52,6 +54,8 @@ def View.interpret : View Msg → Html.Tree Msg
   | .foreign boundary => .foreign boundary
   | .dynamic content => content.interpret
   | .located _ content => interpret content
+  | .control binding content => .control binding (interpret content)
+  | .form binding content => .form binding (interpret content)
 termination_by view => sizeOf view
 decreasing_by
   all_goals
@@ -76,6 +80,8 @@ def lower : Html Msg → View Msg
   | .component boundary content => .component boundary (lower content)
   | .foreign boundary => .foreign boundary
   | .located source content => .located source (lower content)
+  | .control binding content => .control binding (lower content)
+  | .form binding content => .form binding (lower content)
 termination_by html => sizeOf html
 decreasing_by
   all_goals

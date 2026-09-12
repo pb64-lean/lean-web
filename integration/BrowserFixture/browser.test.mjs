@@ -88,7 +88,7 @@ for (const engine of ["chromium", "firefox", "webkit"]) {
         latest.finish("new result");
         old.finish("obsolete result");
       });
-      await page.waitForFunction(() => document.getElementById("result").textContent === "new result");
+      await page.locator("#result").filter({ hasText: /^new result$/ }).waitFor();
       assert.equal(await page.evaluate(() => example.searches[0].cancelled), true);
       assert.equal(await page.evaluate(() => example.app.status), "running");
       assert.deepEqual(failures, []);

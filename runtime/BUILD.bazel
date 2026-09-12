@@ -2,7 +2,7 @@ load("//build:node.bzl", "node_test")
 
 package(default_visibility = ["//visibility:public"])
 
-exports_files(["dom.test.mjs", "mount.test.mjs", "version.mjs"])
+exports_files(["dom.test.mjs", "mount.test.mjs", "router.test.mjs", "version.mjs"])
 
 filegroup(
     name = "lean",
@@ -32,6 +32,7 @@ filegroup(
         "dom.mjs",
         "effects.mjs",
         "mount.mjs",
+        "router.mjs",
         "scheduler.mjs",
         "tree.mjs",
         ":lean",

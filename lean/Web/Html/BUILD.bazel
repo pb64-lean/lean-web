@@ -6,12 +6,14 @@ lean_library(
     name = "Html",
     srcs = [
         "Map.lean",
+        "Forms.lean",
         "Model.lean",
         "ModelTheorems.lean",
         "Security.lean",
         "Types.lean",
     ],
     strip_module_prefix = "lean/Web",
+    deps = ["//lean/Web/Forms:Types"],
 )
 
 lean_test(

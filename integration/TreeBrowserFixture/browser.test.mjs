@@ -18,7 +18,10 @@ for (const engine of ["chromium", "firefox", "webkit"]) {
       assert.deepEqual(await page.evaluate(() => [treeExample.first.status, treeExample.second.status]), ["running", "running"]);
       const original = await page.evaluate(() => treeExample.first.inspect().scopes.map(scope => String(scope.owner.generation)));
       assert.deepEqual(original, ["0", "1", "2"]);
-      await page.locator("#first-draft-a").fill("private 🦊draft");
+      await page.locator("#first-draft-a").evaluate(input => {
+        input.value = "private 🦊draft";
+        input.dispatchEvent(new InputEvent("input", { bubbles: true, isComposing: false, inputType: "insertText" }));
+      });
       assert.equal(await page.locator("#first-receives-b").textContent(), "0");
       assert.equal(await page.locator("#second-draft-a").inputValue(), "");
       await page.evaluate(() => {
@@ -39,6 +42,59 @@ for (const engine of ["chromium", "firefox", "webkit"]) {
       assert.equal(await page.locator("#first-saved").textContent(), "a:private 🦊draft");
       assert.deepEqual(await page.evaluate(() => treeExample.outputs),
         [{ rootId: "first", value: "a:private 🦊draft", displayed: "a:private 🦊draft" }]);
+      await page.locator("#first-draft-a").fill("x".repeat(21));
+      await page.locator("#first-save-a").click();
+      assert.equal(await page.locator("#first-draft-a").inputValue(), "x".repeat(21));
+      assert.equal(await page.locator("#first-draft-a").getAttribute("aria-invalid"), "true");
+      assert.match(await page.locator("#first-error-a").textContent(), /at most 20 characters; entered 21/);
+      assert.equal(await page.evaluate(() => treeExample.outputs.length), 1);
+      await page.evaluate(() => treeExample.first.updateProps({ rootId: "first", limit: 25 }));
+      assert.equal(await page.locator("#first-error-a").textContent(), "");
+      assert.equal(await page.locator("#first-draft-a").inputValue(), "x".repeat(21));
+      await page.evaluate(() => treeExample.first.updateProps({ rootId: "first", limit: 20 }));
+      assert.match(await page.locator("#first-error-a").textContent(), /at most 20/);
+      await page.locator("#first-reset-a").click();
+      await page.locator("#first-error-a:empty").waitFor({ state: "attached" });
+      assert.equal(await page.locator("#first-draft-a").inputValue(), "");
+      await page.evaluate(() => {
+        const input = document.getElementById("first-draft-a");
+        input.focus();
+        input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+        input.value = "候補";
+        input.dispatchEvent(new InputEvent("input", { bubbles: true, isComposing: true, inputType: "insertCompositionText" }));
+        document.getElementById("first-reverse").click();
+      });
+      assert.deepEqual(await page.locator("#first-rows section").evaluateAll(nodes => nodes.map(node => node.dataset.key)), ["b", "a"]);
+      assert.equal(await page.locator("#first-draft-a").inputValue(), "候補");
+      await page.evaluate(() => document.getElementById("first-draft-a").dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "候補" })));
+      assert.deepEqual(await page.locator("#first-rows section").evaluateAll(nodes => nodes.map(node => node.dataset.key)), ["a", "b"]);
+      assert.equal(await page.locator("#first-draft-a").inputValue(), "候補");
+      const equalEdits = await page.evaluate(() => {
+        const before = treeExample.searches.length;
+        const input = document.getElementById("first-draft-a");
+        input.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertReplacementText" }));
+        input.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertReplacementText" }));
+        return treeExample.searches.length - before;
+      });
+      assert.equal(equalEdits, 2, "Two accepted same-value inputs reach the compiled reducer separately");
+      await page.evaluate(() => {
+        const input = document.createElement("input");
+        input.id = "native-history";
+        document.body.append(input);
+      });
+      const history = async selector => {
+        const input = page.locator(selector);
+        await input.pressSequentially("abc");
+        await input.press("Control+z");
+        const undone = await input.inputValue();
+        await input.press("Control+Shift+z");
+        return { undone, redone: await input.inputValue() };
+      };
+      const nativeHistory = await history("#native-history");
+      assert.deepEqual(await history("#second-draft-b"), nativeHistory, "Controlled commits retain the engine's native undo and redo behavior");
+      if (engine !== "webkit") assert.deepEqual(nativeHistory, { undone: "", redone: "abc" });
+      console.log(`${engine}: native undo ${nativeHistory.undone === "" ? "exercised" : "unavailable in this headless engine"}`);
+      await page.locator("#native-history").evaluate(input => input.remove());
       await page.locator("#first-widget-a button").click();
       assert.equal(await page.locator("#first-widget-value-a").textContent(), "clicked");
       assert.equal(await page.locator("#second-widget-value-a").textContent(), "");
@@ -50,7 +106,7 @@ for (const engine of ["chromium", "firefox", "webkit"]) {
         searches.at(-1).finish("latest");
         searches.at(-2).finish("obsolete");
       });
-      await page.waitForFunction(() => document.getElementById("first-result-a").textContent === "latest");
+      await page.locator("#first-result-a").filter({ hasText: /^latest$/ }).waitFor();
       assert.equal(await page.evaluate(() => treeExample.searches.filter(search => search.owner.session === 0n && search.key === "a").at(-2).cancelled), true);
       await page.locator("#first-draft-a").fill("removed");
       await page.evaluate(() => {

@@ -6,7 +6,7 @@ lean_library(
     name = "Program",
     srcs = ["Program.lean"],
     strip_module_prefix = "integration",
-    deps = ["//lean/Web/Browser"],
+    deps = ["//lean/Web/Browser", "//lean/Web/Forms:Controls"],
 )
 
 lean_js_module(

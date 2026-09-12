@@ -7,6 +7,7 @@ lean_library(
     srcs = [
         "Browser.lean",
         "Event.lean",
+        "Forms.lean",
         "Html.lean",
         "Program.lean",
         "Task.lean",

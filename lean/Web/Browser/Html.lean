@@ -2,7 +2,7 @@ import Html.Model
 
 namespace Web.Browser
 
-def browserViewFormat : Nat := 1
+def browserViewFormat : Nat := 2
 
 def htmlKind : Html Msg → String
   | .text _ => "text"
@@ -13,6 +13,8 @@ def htmlKind : Html Msg → String
   | .component .. => "component"
   | .foreign _ => "foreign"
   | .located .. => "located"
+  | .control .. => "control"
+  | .form .. => "form"
 
 def htmlText : Html Msg → String
   | .text value => value
@@ -38,7 +40,7 @@ def htmlChildren : Html Msg → Array (Html Msg)
   | .element _ _ _ _ children | .fragment children => children.toArray
   | .conditional _ condition whenTrue whenFalse => #[if condition then whenTrue else whenFalse]
   | .keyed _ children => (children.map Prod.snd).toArray
-  | .component _ content | .located _ content => #[content]
+  | .component _ content | .located _ content | .control _ content | .form _ content => #[content]
   | _ => #[]
 
 def htmlKeys : Html Msg → Array String
@@ -48,6 +50,8 @@ def htmlKeys : Html Msg → Array String
 def htmlIdentity : Html Msg → String
   | .conditional identity .. | .keyed identity _ => identity
   | .foreign boundary => boundary.identity
+  | .control binding _ => binding.identity
+  | .form binding _ => binding.identity
   | _ => ""
 
 def htmlCondition : Html Msg → Bool

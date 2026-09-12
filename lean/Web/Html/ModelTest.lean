@@ -69,10 +69,10 @@ def run : IO Unit := do
   assertEqual "passive cancellation rejection" (validate invalidElement)
     [⟨[], .passiveCancellation ⟨.html, "button"⟩ .click⟩]
   match interpret (page true) with
-  | .element outer _ _ _ [.element inner _ _ _ [.element control attributes properties events []], _] =>
+  | .element outer _ _ _ [.element inner _ _ _ [.element controlName attributes properties events []], _] =>
     assertEqual "outer namespace" outer.space .svg
     assertEqual "foreignObject namespace" inner.space .svg
-    assertEqual "nested HTML namespace" control.space .html
+    assertEqual "nested HTML namespace" controlName.space .html
     assertEqual "attribute presence" (attributes.map Attribute.serializedValue) [some "initial", none]
     assertEqual "live properties remain distinct" properties [.value "draft", .checked true]
     assertEqual "listeners retained" events.length 2

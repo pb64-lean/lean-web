@@ -1,4 +1,5 @@
 import Html.Security
+import Html.Forms
 
 namespace Web
 
@@ -13,6 +14,8 @@ inductive Html (Msg : Type) where
   | component (boundary : Html.ComponentBoundary) (content : Html Msg)
   | foreign (boundary : Html.ForeignBoundary)
   | located (source : Html.SourceLocation) (content : Html Msg)
+  | control (binding : Html.ControlBinding Msg) (content : Html Msg)
+  | form (binding : Html.FormBinding Msg) (content : Html Msg)
 
 namespace Html
 
@@ -26,6 +29,8 @@ inductive Tree (Msg : Type) where
   | keyed (identity : String) (children : List (String × Tree Msg))
   | component (boundary : ComponentBoundary) (content : Tree Msg)
   | foreign (boundary : ForeignBoundary)
+  | control (binding : ControlBinding Msg) (content : Tree Msg)
+  | form (binding : FormBinding Msg) (content : Tree Msg)
 
 def interpret : Html Msg → Tree Msg
   | .text value => .text value
@@ -39,6 +44,8 @@ def interpret : Html Msg → Tree Msg
   | .component boundary content => .component boundary (interpret content)
   | .foreign boundary => .foreign boundary
   | .located _ content => interpret content
+  | .control binding content => .control binding (interpret content)
+  | .form binding content => .form binding (interpret content)
 termination_by html => sizeOf html
 decreasing_by
   all_goals
@@ -59,6 +66,8 @@ inductive ValidationIssue where
   | duplicateKey (identity key : String)
   | passiveCancellation (name : ElementName) (eventType : EventType)
   | content (issue : ContentIssue)
+  | invalidControl (identity : String)
+  | invalidForm (identity : String)
   deriving DecidableEq, Repr
 
 structure ValidationError where
@@ -96,6 +105,20 @@ def validate : Html Msg → List ValidationError
       (contentIssues boundary.host boundary.attributes boundary.properties).map
         fun issue => ⟨[], .content issue⟩
   | .located _ content => validate content
+  | .control binding content =>
+      let errors := match content with
+        | .element name _ _ _ _ =>
+            if name.space == .html && ["input", "textarea", "select"].contains name.localName then []
+            else [⟨[], .invalidControl binding.identity⟩]
+        | _ => [⟨[], .invalidControl binding.identity⟩]
+      errors ++ prependPath binding.identity (validate content)
+  | .form binding content =>
+      let errors := match content with
+        | .element name _ _ _ _ =>
+            if name.space == .html && name.localName == "form" then []
+            else [⟨[], .invalidForm binding.identity⟩]
+        | _ => [⟨[], .invalidForm binding.identity⟩]
+      errors ++ prependPath binding.identity (validate content)
 termination_by html => sizeOf html
 decreasing_by
   all_goals
@@ -112,7 +135,7 @@ def Tree.textContent : Tree Msg → String
   | .text value => value
   | .element _ _ _ _ children | .fragment children =>
       String.join (children.map textContent)
-  | .branch _ _ content | .component _ content => textContent content
+  | .branch _ _ content | .component _ content | .control _ content | .form _ content => textContent content
   | .keyed _ children => String.join (children.map fun child => textContent child.2)
   | .foreign _ => ""
 termination_by tree => sizeOf tree

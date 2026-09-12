@@ -285,7 +285,9 @@ export function createScheduler(options) {
       if (handle) cleanup(handle);
     });
     const operationContext = () => ({ owner: scope.owner, token: operation.token, clock,
-      signal: operation.controller?.signal, isActive: () => currentOperation(operation.token) === operation });
+      signal: operation.controller?.signal, isActive: () => currentOperation(operation.token) === operation,
+      dispatch: (event, description) => currentOperation(operation.token) === operation &&
+        dispatch(scope.owner, event, description) });
     if (operation.kind === "subscribe") {
       operation.controller = new AbortController();
       const handler = resolve(operation.directive.operation);

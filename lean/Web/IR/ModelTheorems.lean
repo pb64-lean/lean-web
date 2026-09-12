@@ -26,6 +26,8 @@ theorem lower_preserves (html : Html Msg) : (lower html).interpret = html.interp
   | case7 boundary => simp only [View.interpret, Html.interpret]
   | case8 source content ih =>
     simpa only [View.interpret, Html.interpret] using ih
+  | case9 binding content ih => simp only [View.interpret, Html.interpret, ih]
+  | case10 binding content ih => simp only [View.interpret, Html.interpret, ih]
 
 def compile (view : State → Html Msg) : CompiledView State Msg view where
   evaluate := fun state => lower (view state)

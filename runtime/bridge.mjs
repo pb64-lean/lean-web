@@ -62,6 +62,36 @@ export function createBridge(api, routing = {}) {
     return result;
   }
 
+  function formsSnapshot(snapshot) {
+    const selection = snapshot.selection;
+    return api.formsSnapshot(snapshot.kind, stringFromJs(snapshot.value ?? ""), bit(snapshot.checked),
+      (snapshot.selectedValues ?? []).map(stringFromJs), bit(selection !== null && selection !== undefined),
+      integer(selection?.start ?? 0), integer(selection?.stop ?? 0), selection?.direction ?? "none", snapshot.composition ?? "inactive",
+      snapshot.capabilities?.draft ?? "text", bit(snapshot.capabilities?.selection === "utf16"));
+  }
+
+  function formsObservation(value) {
+    return api.formsObservation(typeof value.serial === "bigint" ? value.serial : integer(value.serial), value.kind, formsSnapshot(value.snapshot),
+      stringFromJs(value.inputType ?? ""), stringFromJs(value.data ?? ""), bit(value.data !== null && value.data !== undefined));
+  }
+
+  function formInput(value) {
+    const controls = value.controls.map(control => api.formsControlObservation(control.identity, formsObservation(control.observation)));
+    const submitter = value.submitter;
+    return api.formsFormInput(value.kind, controls, submitter ? [api.formsSubmitter(submitter.identity,
+      stringFromJs(submitter.name), stringFromJs(submitter.value), stringFromJs(submitter.action), submitter.method,
+      submitter.enctype, stringFromJs(submitter.target), bit(submitter.noValidate))] : []);
+  }
+
+  function editingSnapshot(state) {
+    const snapshot = api.editingSnapshot(state);
+    return { kind: api.snapshotKind(snapshot), value: api.snapshotText(snapshot), checked: Boolean(api.snapshotChecked(snapshot)),
+      selectedValues: api.snapshotOptions(snapshot), composition: api.snapshotComposition(snapshot),
+      capabilities: { draft: api.snapshotCapability(snapshot), selection: api.snapshotCanSelect(snapshot) ? "utf16" : "none" },
+      selection: api.snapshotHasSelection(snapshot) ? { start: browserInteger(api.snapshotSelectionStart(snapshot)),
+        stop: browserInteger(api.snapshotSelectionStop(snapshot)), direction: api.snapshotSelectionDirection(snapshot) } : null };
+  }
+
   function html(view, target) {
     const kind = api.htmlKind(view);
     const children = () => api.htmlChildren(view).map(child => html(child, target));
@@ -99,6 +129,17 @@ export function createBridge(api, routing = {}) {
       }
       case "foreign": return { kind, owner: target, identity: api.htmlIdentity(view), adapter: api.htmlAdapter(view),
         tag: api.htmlTag(view), namespace: api.htmlNamespace(view), attributes: attributes(view), properties: properties(view) };
+      case "control": {
+        const child = children()[0];
+        const state = api.controlState(view);
+        return { ...child, control: { identity: api.htmlIdentity(view), snapshot: editingSnapshot(state),
+          serial: api.editingSerial(state), revision: api.editingRevision(state),
+          externalRevision: api.editingExternalRevision(state),
+          composition: api.controlCompositionPolicy(view), reconciliation: api.controlReconciliation(view),
+          handler(observation) { return api.controlMessages(view, formsObservation(observation))[0] ?? null; } } };
+      }
+      case "form": return { ...children()[0], form: { identity: api.htmlIdentity(view), mode: api.formMode(view),
+        handler(input) { return api.formMessages(view, formInput(input))[0] ?? null; } } };
       case "located": {
         const source = api.htmlSource(view)[0];
         return { kind, source: { file: api.sourceFile(source), line: browserInteger(api.sourceLine(source)),
@@ -140,5 +181,5 @@ export function createBridge(api, routing = {}) {
     }) };
   }
 
-  return Object.freeze({ html, eventInput, plan, taskAdapter });
+  return Object.freeze({ html, eventInput, formsObservation, formInput, editingSnapshot, plan, taskAdapter });
 }

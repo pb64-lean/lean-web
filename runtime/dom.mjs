@@ -90,6 +90,41 @@ export function snapshotEvent(event) {
   });
 }
 
+export function snapshotControl(node, composition = "inactive") {
+  const capabilities = controlCapabilities(node);
+  return freeze({
+    kind: capabilities.draft === "checked" ? "checked" : capabilities.draft === "options" ? "options" : "text",
+    value: typeof node.value === "string" ? node.value : "", checked: !!node.checked,
+    selectedValues: freeze(node.localName === "select" ? [...node.selectedOptions].map(option => option.value) : []),
+    selection: selection(node), composition, capabilities,
+  });
+}
+
+export function createEarlyFormTracker(root) {
+  const states = new WeakMap();
+  const listeners = ["compositionstart", "compositionend", "input", "blur"].map(type => {
+    const listener = event => {
+      if (type === "compositionstart") states.set(event.target, "active");
+      else if (type !== "input" || !event.isComposing) states.set(event.target, "inactive");
+    };
+    root.addEventListener(type, listener, true);
+    return [type, listener];
+  });
+  let disposed = false;
+  return freeze({
+    snapshot(node) {
+      if (disposed) throw new DomError("inactive-tracker", "The early forms tracker is inactive");
+      const focused = node.getRootNode().activeElement === node;
+      return snapshotControl(node, states.get(node) ?? (focused ? "uncertain" : "inactive"));
+    },
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      for (const [type, listener] of listeners) root.removeEventListener(type, listener, true);
+    },
+  });
+}
+
 function applyPolicy(event, policy = {}) {
   if (policy.preventDefault) {
     if (policy.passive) throw new DomError("passive-default", "A passive listener cannot prevent the default action");
@@ -206,7 +241,28 @@ function normalize(view, adapters, path = [], source = null, visiting = new Set(
       if (draft && draft.revision !== undefined && !((typeof draft.revision === "number" && Number.isSafeInteger(draft.revision) && draft.revision >= 0) || (typeof draft.revision === "bigint" && draft.revision >= 0n))) fail("invalid-draft-revision", "An editing revision must be a nonnegative integer");
       if (draft?.reconciliation && !["user", "external"].includes(draft.reconciliation)) fail("invalid-draft-policy", "Unknown editing reconciliation policy");
       if (draft?.onEdit !== undefined && typeof draft.onEdit !== "function") fail("invalid-draft-handler", "An editing handler must be callable");
-      result = { kind, ...fields, events: freeze(events), children: children(view.children ?? []), draft };
+      let control = null;
+      if (view.control) {
+        const value = view.control;
+        if (fields.namespace !== namespaces.html || !["input", "textarea", "select"].includes(fields.tag) ||
+          typeof value.identity !== "string" || !value.identity || typeof value.handler !== "function" ||
+          !value.snapshot || !["text", "checked", "options"].includes(value.snapshot.kind) ||
+          !["inactive", "active", "uncertain"].includes(value.snapshot.composition) ||
+          typeof value.serial !== "bigint" || value.serial < 0n || typeof value.revision !== "bigint" || value.revision < 0n) fail("invalid-control", "A semantic control needs a supported element, identity, state, and input handler");
+        control = freeze({ ...value, snapshot: freeze({ ...value.snapshot,
+          selectedValues: freeze([...(value.snapshot.selectedValues ?? [])]),
+          capabilities: value.snapshot.capabilities ? freeze({ ...value.snapshot.capabilities }) : null,
+          selection: value.snapshot.selection ? freeze({ ...value.snapshot.selection }) : null }) });
+        const inputType = String(fields.properties.type ?? fields.attributes.find(attribute => attribute.name.toLowerCase() === "type")?.value ?? "text").toLowerCase();
+        if (fields.tag === "input" && inputType === "file") fail("unsupported-control", "File controls require a scoped file adapter");
+      }
+      let form = null;
+      if (view.form) {
+        if (fields.namespace !== namespaces.html || fields.tag !== "form" || typeof view.form.identity !== "string" ||
+          typeof view.form.handler !== "function" || !["native", "intercept"].includes(view.form.mode)) fail("invalid-form", "A semantic form needs a form element, identity, and input handler");
+        form = freeze({ ...view.form });
+      }
+      result = { kind, ...fields, events: freeze(events), children: children(view.children ?? []), draft, control, form };
       break;
     }
     case "fragment": result = { kind, children: children(view.children ?? []) }; break;
@@ -260,7 +316,7 @@ function nodes(entry) {
 function same(a, b) {
   if (a.kind !== b.kind) return false;
   switch (a.kind) {
-    case "element": return a.tag === b.tag && a.namespace === b.namespace;
+    case "element": return a.tag === b.tag && a.namespace === b.namespace && a.control?.identity === b.control?.identity && a.form?.identity === b.form?.identity;
     case "conditional": case "keyed": return a.identity === b.identity;
     case "component": return a.slot === b.slot && a.componentType === b.componentType && a.key === b.key;
     case "foreign": return a.identity === b.identity && a.adapter === b.adapter && a.tag === b.tag && a.namespace === b.namespace;
@@ -278,6 +334,12 @@ function nested(entry, visit) {
 }
 
 function validateComponents(view, seen = new Set()) {
+  for (const kind of ["control", "form"]) {
+    if (!view[kind]) continue;
+    const key = JSON.stringify([kind, view.owner?.session?.toString(), view.owner?.generation?.toString(), view[kind].identity]);
+    if (seen.has(key)) throw new DomError(`duplicate-${kind}`, `Duplicate ${kind} identity ${view[kind].identity}`, view.path, view.source);
+    seen.add(key);
+  }
   if (view.kind === "component") {
     const key = JSON.stringify([view.slot, view.key]);
     if (seen.has(key)) throw new DomError("duplicate-component", `Duplicate component in slot ${view.slot} with key ${view.key}`, view.path, view.source);
@@ -298,6 +360,7 @@ export function createRenderer(host, options = {}) {
   const adapters = options.foreignAdapters ?? Object.create(null);
   const drafts = new Map();
   const resetGroups = new Map();
+  const formEntries = new Set();
   const pendingOrders = new Set();
   const prepared = new WeakSet();
   const foreignEntries = new Set();
@@ -439,6 +502,24 @@ export function createRenderer(host, options = {}) {
     };
     const update = (event) => {
       if (!live(entry)) return;
+      if (entry.view.control) {
+        const kinds = { input: "edit", change: "change", beforeinput: "intent", paste: "intent", compositionstart: "compositionStart",
+          compositionend: "compositionEnd", select: "selection", selectionchange: "selection", blur: "blur" };
+        const kind = kinds[event.type];
+        if (kind) {
+          if (kind === "compositionStart") draft.composing = true;
+          if (kind === "compositionEnd" || kind === "blur" || (kind === "edit" && !event.isComposing)) draft.composing = false;
+          const observation = controlObservation(entry, kind, event);
+          const peers = kind === "edit" && node.type === "radio" && node.name ? [...drafts.values()].map(value => value.entry)
+            .filter(other => other !== entry && other.view.control && other.node.type === "radio" && other.node.name === node.name &&
+              other.node.form === node.form && other.node.getRootNode() === node.getRootNode() && other.view.control.snapshot.checked !== other.node.checked)
+            .map(other => ({ entry: other, binding: { owner: other.view.owner, handler: other.view.control.handler, policy: {} },
+              observation: controlObservation(other, "change", event) })) : [];
+          invoke({ owner: entry.view.owner, handler: entry.view.control.handler, policy: {} }, event, observation);
+          for (const peer of peers) if (live(peer.entry)) invoke(peer.binding, event, peer.observation);
+        }
+        return;
+      }
       let changed = false;
       if (event.type === "compositionstart") draft.composing = true;
       if (["input", "change", "compositionend"].includes(event.type)) changed = refresh();
@@ -463,11 +544,89 @@ export function createRenderer(host, options = {}) {
     const observe = (event) => {
       try { update(event); } catch (error) { fail(error); }
     };
-    entry.draftListeners = ["input", "change", "compositionstart", "compositionend", "select", "selectionchange"].map((type) => {
+    entry.draftListeners = ["input", "change", "beforeinput", "paste", "compositionstart", "compositionend", "select", "selectionchange", "blur"].map((type) => {
       node.addEventListener(type, observe, true);
       return [type, observe];
     });
     syncReset(entry);
+  }
+
+  function controlObservation(entry, kind, event = {}) {
+    const binding = entry.view.control;
+    entry.controlSerial = (entry.controlSerial ?? binding.serial) + 1n;
+    const composition = kind === "compositionEnd" || kind === "reset" || kind === "blur" ? "inactive"
+      : kind === "compositionStart" || event.isComposing || entry.draft?.composing ? "active"
+      : kind === "edit" ? "inactive" : binding.snapshot.composition;
+    return freeze({ serial: entry.controlSerial, kind, snapshot: snapshotControl(entry.node, composition),
+      inputType: event.inputType ?? "", data: event.data ?? event.clipboardData?.getData("text/plain") ?? null });
+  }
+
+  function formControls(formEntry, kind, event) {
+    return freeze([...drafts.values()].map(draft => draft.entry)
+      .filter(entry => entry.view.control && entry.node.form === formEntry.node && sameOwner(entry, formEntry) && live(entry))
+      .map(entry => freeze({ identity: entry.view.control.identity, observation: controlObservation(entry, kind, event) })));
+  }
+
+  function sameOwner(left, right) {
+    const a = left.view.owner ?? context?.root;
+    const b = right.view.owner ?? context?.root;
+    return a === b || (a && b && a.session === b.session && a.generation === b.generation);
+  }
+
+  function setupForm(entry) {
+    if (entry.node.localName !== "form") return;
+    const listener = event => {
+      if (!live(entry) || !entry.view.form) return;
+      const submitter = event.submitter;
+      const form = entry.node;
+      const snapshot = freeze({ kind: "submit", controls: formControls(entry, "change", event),
+        submitter: submitter ? freeze({ identity: submitter.id ?? "", name: submitter.name ?? "", value: submitter.value ?? "",
+          action: submitter.hasAttribute("formaction") ? submitter.formAction : form.action,
+          method: submitter.hasAttribute("formmethod") ? submitter.formMethod : form.method,
+          enctype: submitter.hasAttribute("formenctype") ? submitter.formEnctype : form.enctype,
+          target: submitter.hasAttribute("formtarget") ? submitter.formTarget : form.target,
+          noValidate: form.noValidate || submitter.formNoValidate }) : null });
+      invoke({ owner: entry.view.owner, handler: entry.view.form.handler,
+        policy: { preventDefault: entry.view.form.mode === "intercept" } }, event, snapshot);
+    };
+    entry.node.addEventListener("submit", listener, true);
+    cleanup(entry, () => entry.node.removeEventListener("submit", listener, true));
+  }
+
+  function setControl(entry, view) {
+    if (!view.control) return;
+    const control = view.control;
+    if ((entry.controlSerial ?? 0n) < control.serial) entry.controlSerial = control.serial;
+    const snapshot = control.snapshot;
+    const previousSnapshot = entry.view.control?.snapshot;
+    const replacement = !entry.controlMounted || (control.externalRevision ?? 0n) > (entry.view.control?.externalRevision ?? 0n);
+    const node = entry.node;
+    const preserve = entry.controlMounted && snapshot.composition !== "inactive";
+    if (!preserve) {
+      if (snapshot.kind === "text" && (replacement || snapshot.value !== previousSnapshot?.value) && node.value !== snapshot.value) node.value = snapshot.value;
+      if (snapshot.kind === "checked" && (replacement || snapshot.checked !== previousSnapshot?.checked) && node.checked !== snapshot.checked) node.checked = snapshot.checked;
+      const optionsChanged = replacement || !previousSnapshot || snapshot.selectedValues.length !== previousSnapshot.selectedValues.length || snapshot.selectedValues.some((value, index) => value !== previousSnapshot.selectedValues[index]);
+      if (snapshot.kind === "options" && optionsChanged) for (const option of node.options) {
+        const selected = snapshot.selectedValues.includes(option.value);
+        if (option.selected !== selected) option.selected = selected;
+      }
+      const current = selection(node);
+      const previous = entry.view.control?.snapshot.selection;
+      const selectionRequested = replacement || snapshot.selection?.start !== previous?.start ||
+        snapshot.selection?.stop !== previous?.stop || snapshot.selection?.direction !== previous?.direction;
+      if (selectionRequested && snapshot.selection && current && (snapshot.selection.start !== current.start || snapshot.selection.stop !== current.stop || snapshot.selection.direction !== current.direction)) {
+        node.setSelectionRange(snapshot.selection.start, snapshot.selection.stop, snapshot.selection.direction);
+      }
+    }
+    entry.controlMounted = true;
+    if (entry.draft) {
+      entry.draft.composing = snapshot.composition !== "inactive";
+      entry.draft.revision = control.revision;
+      entry.draft.value = node.value;
+      entry.draft.checked = !!node.checked;
+      entry.draft.selectedValues = node.localName === "select" ? [...node.selectedOptions].map(option => option.value) : [];
+      entry.draft.selection = selection(node);
+    }
   }
 
   function removeReset(entry) {
@@ -476,6 +635,8 @@ export function createRenderer(host, options = {}) {
     group.entries.delete(entry);
     if (group.entries.size === 0) {
       group.form.removeEventListener("reset", group.listener, true);
+      for (const timer of group.timers) clearTimeout(timer);
+      group.timers.clear();
       resetGroups.delete(group.form);
     }
     entry.resetGroup = null;
@@ -488,24 +649,38 @@ export function createRenderer(host, options = {}) {
     if (!form) return;
     let group = resetGroups.get(form);
     if (!group) {
-      group = { form, entries: new Set(), listener: null };
-      group.listener = event => queueMicrotask(() => {
-        if (disposed || failed || event.defaultPrevented) return;
-        try {
-          const deliveries = [];
-          for (const control of group.entries) {
-            if (!live(control) || control.node.form !== form) continue;
-            control.draft.composing = false;
-            control.draft.pending = null;
-            const changed = control.refreshDraft();
-            if (changed && control.view.draft?.onEdit) deliveries.push({
-              control, binding: { owner: control.view.owner, handler: control.view.draft.onEdit, policy: {} }, snapshot: draftSnapshot(control.draft),
-            });
-          }
-          notifyDraft();
-          for (const delivery of deliveries) if (live(delivery.control)) invoke(delivery.binding, event, delivery.snapshot);
-        } catch (error) { fail(error); }
-      });
+      group = { form, entries: new Set(), timers: new Set(), listener: null };
+      group.listener = event => {
+        const timer = setTimeout(() => {
+          group.timers.delete(timer);
+          if (disposed || failed || event.defaultPrevented) return;
+          try {
+            const deliveries = [];
+            const formEntry = [...formEntries].find(entry => entry.node === form && entry.view.form);
+            if (formEntry) {
+              const snapshot = freeze({ kind: "reset", controls: formControls(formEntry, "reset", event) });
+              deliveries.push({ control: formEntry, binding: { owner: formEntry.view.owner, handler: formEntry.view.form.handler, policy: {} }, snapshot });
+            }
+            for (const control of group.entries) {
+              if (!live(control) || control.node.form !== form) continue;
+              if (control.view.control) {
+                if (!formEntry || !sameOwner(control, formEntry)) deliveries.push({ control,
+                  binding: { owner: control.view.owner, handler: control.view.control.handler, policy: {} }, snapshot: controlObservation(control, "reset", event) });
+                continue;
+              }
+              control.draft.composing = false;
+              control.draft.pending = null;
+              const changed = control.refreshDraft();
+              if (changed && control.view.draft?.onEdit) deliveries.push({
+                control, binding: { owner: control.view.owner, handler: control.view.draft.onEdit, policy: {} }, snapshot: draftSnapshot(control.draft),
+              });
+            }
+            notifyDraft();
+            for (const delivery of deliveries) if (live(delivery.control)) invoke(delivery.binding, event, delivery.snapshot);
+          } catch (error) { fail(error); }
+        }, 0);
+        group.timers.add(timer);
+      };
       form.addEventListener("reset", group.listener, true);
       resetGroups.set(form, group);
     }
@@ -517,10 +692,12 @@ export function createRenderer(host, options = {}) {
     const node = entry.node;
     const old = entry.view.properties ?? {};
     for (const name of Object.keys(old)) {
+      if (view.control && ["value", "checked", "selected"].includes(name)) continue;
       if (name === "value" && entry.draft?.composing && (view.draft?.composition ?? options.composition ?? "defer") !== "replace") continue;
       if (!own(view.properties, name) && own(entry.defaults, name) && node[name] !== entry.defaults[name]) node[name] = entry.defaults[name];
     }
     for (const [name, value] of Object.entries(view.properties)) {
+      if (view.control && ["value", "checked", "selected"].includes(name)) continue;
       if (!own(entry.defaults, name)) entry.defaults[name] = node[name];
       const draft = entry.draft;
       if (name === "value" && draft?.composing && (view.draft?.composition ?? options.composition ?? "defer") !== "replace") {
@@ -597,6 +774,12 @@ export function createRenderer(host, options = {}) {
         try {
           for (const child of view.children) entry.children.push(mount(child, entry.node, null));
           setupDraft(entry);
+          setControl(entry, view);
+          if (entry.node.localName === "form") {
+            formEntries.add(entry);
+            cleanup(entry, () => formEntries.delete(entry));
+            setupForm(entry);
+          }
           syncEvents(entry, view);
         } catch (error) { disposeEntry(entry); throw error; }
       } else {
@@ -741,7 +924,7 @@ export function createRenderer(host, options = {}) {
 
   function hasComposition(entry) {
     let result = false;
-    nested(entry, (node) => { if (node.draft?.composing) result = true; });
+    nested(entry, (node) => { if (node.draft?.composing && !node.view.control) result = true; });
     return result;
   }
 
@@ -780,6 +963,7 @@ export function createRenderer(host, options = {}) {
       setProperties(entry, view);
       syncEvents(entry, view);
       entry.children = patchChildren(entry.children, view.children, entry.node, null);
+      setControl(entry, view);
       if (entry.draft) {
         entry.draft.value = entry.node.value;
         entry.draft.checked = !!entry.node.checked;

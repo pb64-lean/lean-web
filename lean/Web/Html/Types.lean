@@ -1,3 +1,5 @@
+import Forms.Types
+
 namespace Web.Html
 
 inductive Namespace where
@@ -39,21 +41,15 @@ inductive Property where
   | customInteger (name : String) (value : Int)
   deriving DecidableEq, Repr
 
-structure Utf16Offset where
-  value : Nat
-  deriving DecidableEq, Repr
+abbrev Utf16Offset := Forms.Utf16Offset
+abbrev SelectionDirection := Forms.SelectionDirection
+abbrev Selection := Forms.Selection
 
-inductive SelectionDirection where
-  | forward
-  | backward
-  | none
-  deriving DecidableEq, Repr
-
-structure Selection where
-  start : Utf16Offset
-  stop : Utf16Offset
-  direction : SelectionDirection := .none
-  deriving DecidableEq, Repr
+abbrev Utf16Offset.mk := Forms.Utf16Offset.mk
+abbrev SelectionDirection.forward := Forms.SelectionDirection.forward
+abbrev SelectionDirection.backward := Forms.SelectionDirection.backward
+abbrev SelectionDirection.none := Forms.SelectionDirection.none
+abbrev Selection.mk := Forms.Selection.mk
 
 structure EventFacts where
   trusted : Bool := false

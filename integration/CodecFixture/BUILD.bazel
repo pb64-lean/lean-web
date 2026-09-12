@@ -1,0 +1,54 @@
+load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library")
+load("//build:javascript.bzl", "lean_js_module")
+load("//build:node.bzl", "node_test")
+load("//build:browser.bzl", "browser_test")
+
+lean_library(
+    name = "Program",
+    srcs = ["Program.lean"],
+    strip_module_prefix = "integration",
+    deps = ["//lean/Web/Codec"],
+)
+
+lean_binary(
+    name = "native",
+    srcs = ["Native.lean"],
+    strip_module_prefix = "integration",
+    deps = [":Program"],
+)
+
+genrule(
+    name = "native_values",
+    outs = ["native.json"],
+    cmd = "$(location :native) $@",
+    tools = [":native"],
+)
+
+lean_js_module(
+    name = "program",
+    imports = ["CodecFixture.Program"],
+    exports = {
+        "inspect": "Web.Integration.CodecFixture.inspect",
+        "inspectUtf8": "Web.Integration.CodecFixture.inspectUtf8",
+        "inspectLimited": "Web.Integration.CodecFixture.inspectLimited",
+        "encodeInteger": "Web.Integration.CodecFixture.encodeInteger",
+        "decodeInteger": "Web.Integration.CodecFixture.decodeInteger",
+        "validateCount": "Web.Integration.CodecFixture.validateCount",
+    },
+    runtime_module = "../../runtime/lean.mjs",
+    deps = [":Program"],
+)
+
+node_test(
+    name = "roundtrip_test",
+    size = "small",
+    src = "roundtrip.test.mjs",
+    data = [":native_values", ":program", "//runtime:lean"],
+)
+
+browser_test(
+    name = "browser_test",
+    size = "medium",
+    src = "browser.test.mjs",
+    data = ["index.html", ":native_values", ":program", "//runtime:lean", "//runtime/Test:browser.mjs"],
+)

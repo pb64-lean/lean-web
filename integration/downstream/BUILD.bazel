@@ -20,7 +20,10 @@ lean_library(
 lean_js_module(
     name = "browser",
     imports = ["BrowserFixture"],
-    exports = {"renderCount": "Downstream.renderCount"},
+    exports = {
+        "renderCount": "Downstream.renderCount",
+        "wireCount": "Downstream.wireCount",
+    },
     deps = [":BrowserFixture"],
 )
 

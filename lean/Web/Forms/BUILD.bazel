@@ -1,0 +1,31 @@
+load("@rules_lean//lean:defs.bzl", "lean_library", "lean_test")
+
+package(default_visibility = ["//visibility:public"])
+
+lean_library(
+    name = "Types",
+    srcs = ["Types.lean"],
+    strip_module_prefix = "lean/Web",
+)
+
+lean_library(
+    name = "Forms",
+    srcs = ["Model.lean", "ModelTheorems.lean"],
+    strip_module_prefix = "lean/Web",
+    deps = [":Types"],
+)
+
+lean_test(
+    name = "model_test",
+    size = "small",
+    srcs = ["ModelTest.lean"],
+    strip_module_prefix = "lean/Web",
+    deps = [":Forms"],
+)
+
+lean_library(
+    name = "Controls",
+    srcs = ["Controls.lean"],
+    strip_module_prefix = "lean/Web",
+    deps = [":Forms", "//lean/Web/Html"],
+)

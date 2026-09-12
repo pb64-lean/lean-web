@@ -1,4 +1,5 @@
 import { mountComponent, MountError } from "./mount.mjs";
+import { VIEW_FORMAT } from "./version.mjs";
 
 const assert = (condition, message) => { if (!condition) throw new Error(message); };
 const equal = (actual, expected, message) => assert(Object.is(actual, expected), `${message}: ${String(actual)} !== ${String(expected)}`);
@@ -6,7 +7,7 @@ const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 const decodeProps = value => typeof value === "number" && Number.isSafeInteger(value)
   ? { ok: true, value } : { ok: false, error: "Expected an integer" };
 const api = (overrides = {}) => ({
-  browserViewFormat: () => 1n,
+  browserViewFormat: () => BigInt(VIEW_FORMAT),
   appInit: value => value,
   appActivate: () => [],
   appView: state => ({ kind: "text", value: String(state) }),
@@ -42,7 +43,7 @@ export async function runMountTests() {
     host.textContent = "host placeholder";
     let failure;
     try {
-      mount(api({ browserViewFormat: () => 2n, appInit() { initialized++; return 0; } }));
+      mount(api({ browserViewFormat: () => BigInt(VIEW_FORMAT + 1), appInit() { initialized++; return 0; } }));
     } catch (error) { failure = error; }
     assert(/view format mismatch/.test(failure?.message), "Incompatible compiled views are rejected at initialization");
     equal(initialized, 0, "The format check precedes application initialization");

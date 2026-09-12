@@ -1,0 +1,17 @@
+load("@rules_lean//lean:defs.bzl", "lean_library")
+
+lean_library(
+    name = "Route",
+    srcs = ["Bridge.lean", "Encoding.lean", "Model.lean", "Navigation.lean", "Route.lean", "Theorems.lean"],
+    strip_module_prefix = "lean/Web",
+    deps = ["//lean/Web/Core"],
+    visibility = ["//visibility:public"],
+)
+
+lean_library(
+    name = "Exports",
+    srcs = ["Exports.lean"],
+    strip_module_prefix = "lean/Web",
+    deps = [":Route", "//lean/Web/Compiler"],
+    visibility = ["//visibility:public"],
+)

@@ -15,6 +15,8 @@ def map (f : α → β) : Html α → Html β
   | .component boundary content => .component boundary (map f content)
   | .foreign boundary => .foreign boundary
   | .located source content => .located source (map f content)
+  | .control binding content => .control (binding.map f) (map f content)
+  | .form binding content => .form (binding.map f) (map f content)
 termination_by html => sizeOf html
 decreasing_by
   all_goals

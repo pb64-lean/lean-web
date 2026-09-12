@@ -27,6 +27,10 @@ bazel test //...
 | `//lean/Web/Runtime/Test:runtime_test` | Preparation, ownership, cancellation, and dispatch ordering |
 | `//lean/Web/Runtime/Test:tree_test` | Nested component transitions, keyed ownership, and queued outputs |
 | `//lean/Web/Html:model_test` | Typed HTML and structural validation |
+| `//lean/Web/Codec:model_test` | Bounded JSON, typed codecs, schemas, and refined validation |
+| `//lean/Web/Forms:model_test` | Editing, composition, replacement, validation, and deferred order |
+| `//lean/Web/Route/Test:route_test` | Typed paths, queries, normalization, and overlap checks |
+| `//lean/Web/Syntax:syntax_test` | HTML and component syntax, source locations, and diagnostics |
 | `//lean/Web/IR:model_test` | View lowering and reference interpretation |
 | `//lean/Web/Compiler:compiler_test` | Pinned Lean IR intake and dependency checks |
 | `//lean/Web/Compiler:emit_test` | JavaScript emission and unsupported-input diagnostics |
@@ -34,6 +38,10 @@ bazel test //...
 | `//lean/Web/Policy/Test:policy_test` | Typed queues, debounce, retry, and virtual-time execution |
 | `//integration/CompilerFixture:roundtrip_test` | Generated JavaScript compared with native Lean |
 | `//integration/StringFixture:roundtrip_test` | Native/JavaScript UTF-8 slices and byte-range comparisons |
+| `//integration/CodecFixture:roundtrip_test` | Native/JavaScript JSON and exact large-integer wire values |
+| `//integration/CodecFixture:browser_test` | Wire decoding in Chromium, Firefox, and WebKit |
+| `//integration/RouteFixture:browser_test` | Navigation, history, fragments, focus, and scroll |
+| `//integration/SyntaxFixture:browser_test` | Compiled HTML and named component declarations |
 | `//integration/BrowserFixture:browser_test` | Compiled application, DOM behavior, host mounting, and static output |
 | `//integration/TreeBrowserFixture:browser_test` | Keyed child state, outputs, search, and foreign widget lifetimes |
 | `//integration/PolicyFixture:policy_test` | Compiled Lean policies executing in the JavaScript scheduler |
@@ -88,6 +96,19 @@ drafts, selection, composition, and deferred moves. `Web.Policy` supplies typed
 sequential and bounded queues, debounce, retry, and timer tasks. Applications
 select operation interpreters and retry behavior explicitly.
 
+`Web.Forms` keeps drafts, validation, editing revisions, composition, and deferred
+list order in pure state. Invalid drafts survive validation and props changes.
+`Web.Route` constructs and parses typed paths and queries, checks pattern overlap,
+and provides navigation effects. Use `open scoped Web.Syntax` for `html!` and
+`component!`; both generate ordinary public Lean definitions.
+
+`Web.Codec.Schema` gives wire data an explicit name and version. Decoding checks
+UTF-8, byte/depth/collection limits, duplicate fields, and schema compatibility
+before application validation. `Codec.nat` and `Codec.int` encode tagged decimal
+strings; `natString` and `intString` select decimal-string fields explicitly.
+`option` uses an array with zero or one value, preserving nested options.
+`optionalField` distinguishes missing fields, JSON null, and present values.
+
 Build and preview the static example:
 
 ```sh
@@ -107,9 +128,11 @@ assurance report is produced by a test target; their output is deployable.
 Browser tests use Playwright 1.50.1 with pinned Chromium 133.0.6943.16, Firefox
 134.0, and WebKit 18.2. The validated host is Linux x86-64 using the pinned Nix
 browser packages and Mesa software rendering. Asset bundling uses esbuild 0.24.0.
-Synthetic composition tests do not establish real OS IME behavior. Typed routes,
-wire codecs, `html!`, optimized view patches, development inspection, SSR,
-hydration, workers, and application-server adapters remain specified work.
+Synthetic composition tests do not establish real OS IME behavior. The pinned
+Linux WebKit fixture matches plain-input behavior but does not expose native undo;
+Chromium and Firefox exercise undo and redo. Optimized
+view patches, development inspection, SSR, hydration, workers, and
+application-server adapters remain specified work.
 
 ## Development
 
@@ -142,6 +165,10 @@ lake exe compiler_test
 lake exe compiler_emit_test
 lake exe browser_test
 lake exe policy_test
+lake exe codec_test
+lake exe forms_test
+lake exe route_test
+lake exe syntax_test
 ```
 
 The Bazel toolchain is pinned to Lean commit
