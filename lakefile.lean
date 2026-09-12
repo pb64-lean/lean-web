@@ -247,13 +247,13 @@ lean_lib IntegrationFixture where
   roots := #[`CompilerFixture.Program, `BrowserFixture.Program, `TreeBrowserFixture.Program, `PolicyFixture.Program,
     `StringFixture.Program, `CodecFixture.Program, `RouteFixture.Program, `SyntaxFixture.Program,
     `SourceMapFixture.Program, `ImmediateFixture.Program, `RemoteFixture.Program, `OptimizedFixture.Program,
-    `DevFixture.Program, `DevFixture.State, `BenchmarkFixture.Program, `HydrationFixture.Program, `RenderFixture.Program,
+    `DevFixture.Program, `DevFixture.State, `SystemInputFixture.Program, `BenchmarkFixture.Program, `HydrationFixture.Program, `RenderFixture.Program,
     `NativeServerFixture.Program, `FullStackFixture.Program, `RawHtmlFixture.Program, `WorkerFixture.Program, `NodeFixture.Program]
   globs := #[.one `CompilerFixture.Program, .one `BrowserFixture.Program, .one `TreeBrowserFixture.Program,
     .one `PolicyFixture.Program, .one `StringFixture.Program, .one `CodecFixture.Program,
     .one `RouteFixture.Program, .one `SyntaxFixture.Program, .one `SourceMapFixture.Program,
     .one `ImmediateFixture.Program, .one `RemoteFixture.Program, .one `OptimizedFixture.Program,
-    .one `DevFixture.Program, .one `DevFixture.State, .one `BenchmarkFixture.Program, .one `HydrationFixture.Program, .one `RenderFixture.Program,
+    .one `DevFixture.Program, .one `DevFixture.State, .one `SystemInputFixture.Program, .one `BenchmarkFixture.Program, .one `HydrationFixture.Program, .one `RenderFixture.Program,
     .one `NativeServerFixture.Program, .one `FullStackFixture.Program, .one `RawHtmlFixture.Program, .one `WorkerFixture.Program, .one `NodeFixture.Program]
 
 lean_exe compiler_fixture_native where

@@ -41,3 +41,6 @@ native.runtime(
     ],
 )
 use_repo(native, "lean_web_native_runtime")
+
+system_input = use_extension("//integration/SystemInputFixture:tools.bzl", "system_input")
+use_repo(system_input, "lean_web_system_input")

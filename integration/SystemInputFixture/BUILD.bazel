@@ -1,0 +1,43 @@
+load("@rules_lean//lean:defs.bzl", "lean_library")
+load("//build:javascript.bzl", "lean_js_module")
+load("//build:browser.bzl", "browser_test")
+
+lean_library(
+    name = "Program",
+    srcs = ["Program.lean"],
+    strip_module_prefix = "integration",
+    deps = ["//lean/Web/Core", "//lean/Web/Forms:Controls"],
+)
+
+lean_js_module(
+    name = "program",
+    imports = ["SystemInputFixture.Program", "Browser.Exports"],
+    export_sets = ["Web.Browser.exports"],
+    exports = {name: "Web.Integration.SystemInputFixture." + name for name in [
+        "appInit", "appView", "appActivate", "appUpdate", "appReceive",
+    ]},
+    runtime_module = "../../runtime/lean.mjs",
+    deps = [":Program", "//lean/Web/Browser:Exports"],
+)
+
+exports_files(["tools.bzl"])
+
+browser_test(
+    name = "system_test",
+    size = "large",
+    tags = ["manual", "local", "no-sandbox"],
+    src = "system.test.mjs",
+    data = [
+        ":program",
+        "index.html",
+        "main.mjs",
+        "session.mjs",
+        "checks.mjs",
+        "atspi.py",
+        "@lean_web_system_input//:tools.json",
+        "//integration/TreeBrowserFixture:system_input_data",
+        "//integration/HydrationFixture:system_input_data",
+        "//runtime:browser",
+        "//runtime/Test:browser.mjs",
+    ],
+)

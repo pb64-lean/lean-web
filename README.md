@@ -73,6 +73,7 @@ bazel test //...
 | `//integration/SyntaxFixture:browser_test` | Compiled HTML and named component declarations |
 | `//integration/BrowserFixture:browser_test` | Compiled application, DOM behavior, host mounting, and static output |
 | `//integration/TreeBrowserFixture:browser_test` | Keyed child state, outputs, search, and foreign widget lifetimes |
+| `//integration/SystemInputFixture:system_test` | Manual Linux IBus composition, AT-SPI controls, and Orca presentation |
 | `//integration/PolicyFixture:policy_test` | Compiled Lean policies executing in the JavaScript scheduler |
 | `//runtime:lean_test` | JavaScript value semantics under pinned Node |
 | `//runtime:scheduler_test` | Queue ordering, generations, failure, and cleanup |
@@ -247,6 +248,15 @@ Synthetic composition tests do not establish real OS IME behavior. The pinned
 Linux WebKit fixture matches plain-input behavior but does not expose native undo;
 Chromium and Firefox exercise undo and redo. Workers use the JavaScript profile;
 WebAssembly is an optional, unselected target.
+
+The [system input fixture](integration/SystemInputFixture/README.md) separately
+validates headed Chromium 138 with GTK3, IBus Hangul, AT-SPI, and Orca on Linux.
+It covers actual composition, deferred keyed movement, hydration during editing,
+all public Forms helpers, keyboard actions, and generated screen-reader
+presentation. Audio and braille output are disabled. Its
+[retained results](integration/SystemInputFixture/results/linux-chromium-ibus-orca.json)
+identify the full configuration; Firefox and WebKit real OS composition remain
+unverified.
 
 ## Server rendering and hydration
 

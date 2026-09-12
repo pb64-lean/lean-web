@@ -1,0 +1,3903 @@
+{
+  "engine": "chromium",
+  "browser": "138.0.7204.49",
+  "system": "ANSI_COLOR=\"0;38;2;126;186;228\"\nBUG_REPORT_URL=\"https://github.com/NixOS/nixpkgs/issues\"\nBUILD_ID=\"25.11pre-git\"\nCPE_NAME=\"cpe:/o:nixos:nixos:25.11\"\nDEFAULT_HOSTNAME=nixos\nDOCUMENTATION_URL=\"https://nixos.org/learn.html\"\nHOME_URL=\"https://nixos.org/\"\nID=nixos\nID_LIKE=\"\"\nIMAGE_ID=\"\"\nIMAGE_VERSION=\"\"\nLOGO=\"nix-snowflake\"\nNAME=NixOS\nPRETTY_NAME=\"NixOS 25.11 (Xantusia)\"\nSUPPORT_END=\"2026-06-30\"\nSUPPORT_URL=\"https://nixos.org/community.html\"\nVARIANT=\"\"\nVARIANT_ID=\"\"\nVENDOR_NAME=NixOS\nVENDOR_URL=\"https://nixos.org/\"\nVERSION=\"25.11 (Xantusia)\"\nVERSION_CODENAME=xantusia\nVERSION_ID=\"25.11\"\n",
+  "kernel": "6.12.70",
+  "tools": {
+    "atspi": "2.54.1",
+    "hangul": "1.5.5",
+    "ibus": "1.5.30",
+    "orca": "47.2",
+    "xorg": "21.1.16"
+  },
+  "input": "X11 XTEST key events through IBus Hangul, two-set Korean",
+  "errors": [],
+  "beforeReorder": {
+    "value": "한글",
+    "events": [
+      {
+        "type": "keydown",
+        "id": "first-draft-a",
+        "trusted": true,
+        "key": "Shift",
+        "isComposing": false,
+        "value": ""
+      },
+      {
+        "type": "keyup",
+        "id": "first-draft-a",
+        "trusted": true,
+        "key": "Shift",
+        "isComposing": false,
+        "value": ""
+      },
+      {
+        "type": "keyup",
+        "id": "first-draft-a",
+        "trusted": true,
+        "key": " ",
+        "isComposing": false,
+        "value": ""
+      },
+      {
+        "type": "keydown",
+        "id": "first-draft-a",
+        "trusted": true,
+        "key": "Process",
+        "isComposing": false,
+        "value": ""
+      },
+      {
+        "type": "compositionstart",
+        "id": "first-draft-a",
+        "trusted": true,
+        "data": "",
+        "value": ""
+      },
+      {
+        "type": "compositionupdate",
+        "id": "first-draft-a",
+        "trusted": true,
+        "data": "ㅎ",
+        "value": ""
+      },
+      {
+        "type": "beforeinput",
+        "id": "first-draft-a",
+        "trusted": true,
+        "data": "ㅎ",
+        "inputType": "insertCompositionText",
+        "isComposing": true,
+        "value": ""
+      },
+      {
+        "type": "input",
+        "id": "first-draft-a",
+        "trusted": true,
+        "data": "ㅎ",
+        "inputType": "insertCompositionText",
+        "isComposing": true,
+        "value": "ㅎ"
+      },
+      {
+        "type": "keyup",
+        "id": "first-draft-a",
+        "trusted": true,
+        "key": "g",
+        "isComposing": true,
+        "value": "ㅎ"
+      },
+      {
+        "type": "keydown",
+        "id": "first-draft-a",
+        "trusted": true,
+        "key": "Process",
+        "isComposing": true,
+        "value": "ㅎ"
+      },
+      {
+        "type": "compositionupdate",
+        "id": "first-draft-a",
+        "trusted": true,
+        "data": "하",
+        "value": "ㅎ"
+      },
+      {
+        "type": "beforeinput",
+        "id": "first-draft-a",
+        "trusted": true,
+        "data": "하",
+        "inputType": "insertCompositionText",
+        "isComposing": true,
+        "value": "ㅎ"
+      },
+      {
+        "type": "input",
+        "id": "first-draft-a",
+        "trusted": true,
+        "data": "하",
+        "inputType": "insertCompositionText",
+        "isComposing": true,
+        "value": "하"
+      },
+      {
+        "type": "keyup",
+        "id": "first-draft-a",
+        "trusted": true,
+        "key": "k",
+        "isComposing": true,
+        "value": "하"
+      },
+      {
+        "type": "keydown",
+        "id": "first-draft-a",
+        "trusted": true,
+        "key": "Process",
+        "isComposing": true,
+        "value": "하"
+      },
+      {
+        "type": "compositionupdate",
+        "id": "first-draft-a",
+        "trusted": true,
+        "data": "한",
+        "value": "하"
+      },
+      {
+        "type": "beforeinput",
+        "id": "first-draft-a",
+        "trusted": true,
+        "data": "한",
+        "inputType": "insertCompositionText",
+        "isComposing": true,
+        "value": "하"
+      },
+      {
+        "type": "input",
+        "id": "first-draft-a",
+        "trusted": true,
+        "data": "한",
+        "inputType": "insertCompositionText",
+        "isComposing": true,
+        "value": "한"
+      },
+      {
+        "type": "keyup",
+        "id": "first-draft-a",
+        "trusted": true,
+        "key": "s",
+        "isComposing": true,
+        "value": "한"
+      },
+      {
+        "type": "keydown",
+        "id": "first-draft-a",
+        "trusted": true,
+        "key": "Process",
+        "isComposing": true,
+        "value": "한"
+      },
+      {
+        "type": "compositionupdate",
+        "id": "first-draft-a",
+        "trusted": true,
+        "data": "",
+        "value": "한"
+      },
+      {
+        "type": "beforeinput",
+        "id": "first-draft-a",
+        "trusted": true,
+        "data": "",
+        "inputType": "insertCompositionText",
+        "isComposing": true,
+        "value": "한"
+      },
+      {
+        "type": "input",
+        "id": "first-draft-a",
+        "trusted": true,
+        "data": null,
+        "inputType": "insertCompositionText",
+        "isComposing": true,
+        "value": ""
+      },
+      {
+        "type": "compositionend",
+        "id": "first-draft-a",
+        "trusted": false,
+        "data": "",
+        "value": ""
+      },
+      {
+        "type": "beforeinput",
+        "id": "first-draft-a",
+        "trusted": true,
+        "data": "한",
+        "inputType": "insertText",
+        "isComposing": false,
+        "value": ""
+      },
+      {
+        "type": "input",
+        "id": "first-draft-a",
+        "trusted": true,
+        "data": "한",
+        "inputType": "insertText",
+        "isComposing": false,
+        "value": "한"
+      },
+      {
+        "type": "compositionstart",
+        "id": "first-draft-a",
+        "trusted": true,
+        "data": "",
+        "value": "한"
+      },
+      {
+        "type": "compositionupdate",
+        "id": "first-draft-a",
+        "trusted": true,
+        "data": "ㄱ",
+        "value": "한"
+      },
+      {
+        "type": "beforeinput",
+        "id": "first-draft-a",
+        "trusted": true,
+        "data": "ㄱ",
+        "inputType": "insertCompositionText",
+        "isComposing": true,
+        "value": "한"
+      },
+      {
+        "type": "input",
+        "id": "first-draft-a",
+        "trusted": true,
+        "data": "ㄱ",
+        "inputType": "insertCompositionText",
+        "isComposing": true,
+        "value": "한ㄱ"
+      },
+      {
+        "type": "keyup",
+        "id": "first-draft-a",
+        "trusted": true,
+        "key": "r",
+        "isComposing": true,
+        "value": "한ㄱ"
+      },
+      {
+        "type": "keydown",
+        "id": "first-draft-a",
+        "trusted": true,
+        "key": "Process",
+        "isComposing": true,
+        "value": "한ㄱ"
+      },
+      {
+        "type": "compositionupdate",
+        "id": "first-draft-a",
+        "trusted": true,
+        "data": "그",
+        "value": "한ㄱ"
+      },
+      {
+        "type": "beforeinput",
+        "id": "first-draft-a",
+        "trusted": true,
+        "data": "그",
+        "inputType": "insertCompositionText",
+        "isComposing": true,
+        "value": "한ㄱ"
+      },
+      {
+        "type": "input",
+        "id": "first-draft-a",
+        "trusted": true,
+        "data": "그",
+        "inputType": "insertCompositionText",
+        "isComposing": true,
+        "value": "한그"
+      },
+      {
+        "type": "keyup",
+        "id": "first-draft-a",
+        "trusted": true,
+        "key": "m",
+        "isComposing": true,
+        "value": "한그"
+      },
+      {
+        "type": "keydown",
+        "id": "first-draft-a",
+        "trusted": true,
+        "key": "Process",
+        "isComposing": true,
+        "value": "한그"
+      },
+      {
+        "type": "compositionupdate",
+        "id": "first-draft-a",
+        "trusted": true,
+        "data": "글",
+        "value": "한그"
+      },
+      {
+        "type": "beforeinput",
+        "id": "first-draft-a",
+        "trusted": true,
+        "data": "글",
+        "inputType": "insertCompositionText",
+        "isComposing": true,
+        "value": "한그"
+      },
+      {
+        "type": "input",
+        "id": "first-draft-a",
+        "trusted": true,
+        "data": "글",
+        "inputType": "insertCompositionText",
+        "isComposing": true,
+        "value": "한글"
+      },
+      {
+        "type": "keyup",
+        "id": "first-draft-a",
+        "trusted": true,
+        "key": "f",
+        "isComposing": true,
+        "value": "한글"
+      }
+    ],
+    "searches": [
+      "ㅎ",
+      "하",
+      "한",
+      "",
+      "한",
+      "한ㄱ",
+      "한그",
+      "한글"
+    ]
+  },
+  "pending": {
+    "order": [
+      "a",
+      "b"
+    ],
+    "same": true,
+    "focused": true,
+    "value": "한글",
+    "selection": [
+      2,
+      2
+    ]
+  },
+  "committed": {
+    "order": [
+      "b",
+      "a"
+    ],
+    "same": true,
+    "focused": true,
+    "value": "한글",
+    "events": [
+      {
+        "type": "keydown",
+        "id": "first-draft-a",
+        "trusted": true,
+        "key": "Shift",
+        "isComposing": false,
+        "value": ""
+      },
+      {
+        "type": "keyup",
+        "id": "first-draft-a",
+        "trusted": true,
+        "key": "Shift",
+        "isComposing": false,
+        "value": ""
+      },
+      {
+        "type": "keyup",
+        "id": "first-draft-a",
+        "trusted": true,
+        "key": " ",
+        "isComposing": false,
+        "value": ""
+      },
+      {
+        "type": "keydown",
+        "id": "first-draft-a",
+        "trusted": true,
+        "key": "Process",
+        "isComposing": false,
+        "value": ""
+      },
+      {
+        "type": "compositionstart",
+        "id": "first-draft-a",
+        "trusted": true,
+        "data": "",
+        "value": ""
+      },
+      {
+        "type": "compositionupdate",
+        "id": "first-draft-a",
+        "trusted": true,
+        "data": "ㅎ",
+        "value": ""
+      },
+      {
+        "type": "beforeinput",
+        "id": "first-draft-a",
+        "trusted": true,
+        "data": "ㅎ",
+        "inputType": "insertCompositionText",
+        "isComposing": true,
+        "value": ""
+      },
+      {
+        "type": "input",
+        "id": "first-draft-a",
+        "trusted": true,
+        "data": "ㅎ",
+        "inputType": "insertCompositionText",
+        "isComposing": true,
+        "value": "ㅎ"
+      },
+      {
+        "type": "keyup",
+        "id": "first-draft-a",
+        "trusted": true,
+        "key": "g",
+        "isComposing": true,
+        "value": "ㅎ"
+      },
+      {
+        "type": "keydown",
+        "id": "first-draft-a",
+        "trusted": true,
+        "key": "Process",
+        "isComposing": true,
+        "value": "ㅎ"
+      },
+      {
+        "type": "compositionupdate",
+        "id": "first-draft-a",
+        "trusted": true,
+        "data": "하",
+        "value": "ㅎ"
+      },
+      {
+        "type": "beforeinput",
+        "id": "first-draft-a",
+        "trusted": true,
+        "data": "하",
+        "inputType": "insertCompositionText",
+        "isComposing": true,
+        "value": "ㅎ"
+      },
+      {
+        "type": "input",
+        "id": "first-draft-a",
+        "trusted": true,
+        "data": "하",
+        "inputType": "insertCompositionText",
+        "isComposing": true,
+        "value": "하"
+      },
+      {
+        "type": "keyup",
+        "id": "first-draft-a",
+        "trusted": true,
+        "key": "k",
+        "isComposing": true,
+        "value": "하"
+      },
+      {
+        "type": "keydown",
+        "id": "first-draft-a",
+        "trusted": true,
+        "key": "Process",
+        "isComposing": true,
+        "value": "하"
+      },
+      {
+        "type": "compositionupdate",
+        "id": "first-draft-a",
+        "trusted": true,
+        "data": "한",
+        "value": "하"
+      },
+      {
+        "type": "beforeinput",
+        "id": "first-draft-a",
+        "trusted": true,
+        "data": "한",
+        "inputType": "insertCompositionText",
+        "isComposing": true,
+        "value": "하"
+      },
+      {
+        "type": "input",
+        "id": "first-draft-a",
+        "trusted": true,
+        "data": "한",
+        "inputType": "insertCompositionText",
+        "isComposing": true,
+        "value": "한"
+      },
+      {
+        "type": "keyup",
+        "id": "first-draft-a",
+        "trusted": true,
+        "key": "s",
+        "isComposing": true,
+        "value": "한"
+      },
+      {
+        "type": "keydown",
+        "id": "first-draft-a",
+        "trusted": true,
+        "key": "Process",
+        "isComposing": true,
+        "value": "한"
+      },
+      {
+        "type": "compositionupdate",
+        "id": "first-draft-a",
+        "trusted": true,
+        "data": "",
+        "value": "한"
+      },
+      {
+        "type": "beforeinput",
+        "id": "first-draft-a",
+        "trusted": true,
+        "data": "",
+        "inputType": "insertCompositionText",
+        "isComposing": true,
+        "value": "한"
+      },
+      {
+        "type": "input",
+        "id": "first-draft-a",
+        "trusted": true,
+        "data": null,
+        "inputType": "insertCompositionText",
+        "isComposing": true,
+        "value": ""
+      },
+      {
+        "type": "compositionend",
+        "id": "first-draft-a",
+        "trusted": false,
+        "data": "",
+        "value": ""
+      },
+      {
+        "type": "beforeinput",
+        "id": "first-draft-a",
+        "trusted": true,
+        "data": "한",
+        "inputType": "insertText",
+        "isComposing": false,
+        "value": ""
+      },
+      {
+        "type": "input",
+        "id": "first-draft-a",
+        "trusted": true,
+        "data": "한",
+        "inputType": "insertText",
+        "isComposing": false,
+        "value": "한"
+      },
+      {
+        "type": "compositionstart",
+        "id": "first-draft-a",
+        "trusted": true,
+        "data": "",
+        "value": "한"
+      },
+      {
+        "type": "compositionupdate",
+        "id": "first-draft-a",
+        "trusted": true,
+        "data": "ㄱ",
+        "value": "한"
+      },
+      {
+        "type": "beforeinput",
+        "id": "first-draft-a",
+        "trusted": true,
+        "data": "ㄱ",
+        "inputType": "insertCompositionText",
+        "isComposing": true,
+        "value": "한"
+      },
+      {
+        "type": "input",
+        "id": "first-draft-a",
+        "trusted": true,
+        "data": "ㄱ",
+        "inputType": "insertCompositionText",
+        "isComposing": true,
+        "value": "한ㄱ"
+      },
+      {
+        "type": "keyup",
+        "id": "first-draft-a",
+        "trusted": true,
+        "key": "r",
+        "isComposing": true,
+        "value": "한ㄱ"
+      },
+      {
+        "type": "keydown",
+        "id": "first-draft-a",
+        "trusted": true,
+        "key": "Process",
+        "isComposing": true,
+        "value": "한ㄱ"
+      },
+      {
+        "type": "compositionupdate",
+        "id": "first-draft-a",
+        "trusted": true,
+        "data": "그",
+        "value": "한ㄱ"
+      },
+      {
+        "type": "beforeinput",
+        "id": "first-draft-a",
+        "trusted": true,
+        "data": "그",
+        "inputType": "insertCompositionText",
+        "isComposing": true,
+        "value": "한ㄱ"
+      },
+      {
+        "type": "input",
+        "id": "first-draft-a",
+        "trusted": true,
+        "data": "그",
+        "inputType": "insertCompositionText",
+        "isComposing": true,
+        "value": "한그"
+      },
+      {
+        "type": "keyup",
+        "id": "first-draft-a",
+        "trusted": true,
+        "key": "m",
+        "isComposing": true,
+        "value": "한그"
+      },
+      {
+        "type": "keydown",
+        "id": "first-draft-a",
+        "trusted": true,
+        "key": "Process",
+        "isComposing": true,
+        "value": "한그"
+      },
+      {
+        "type": "compositionupdate",
+        "id": "first-draft-a",
+        "trusted": true,
+        "data": "글",
+        "value": "한그"
+      },
+      {
+        "type": "beforeinput",
+        "id": "first-draft-a",
+        "trusted": true,
+        "data": "글",
+        "inputType": "insertCompositionText",
+        "isComposing": true,
+        "value": "한그"
+      },
+      {
+        "type": "input",
+        "id": "first-draft-a",
+        "trusted": true,
+        "data": "글",
+        "inputType": "insertCompositionText",
+        "isComposing": true,
+        "value": "한글"
+      },
+      {
+        "type": "keyup",
+        "id": "first-draft-a",
+        "trusted": true,
+        "key": "f",
+        "isComposing": true,
+        "value": "한글"
+      },
+      {
+        "type": "keydown",
+        "id": "first-draft-a",
+        "trusted": true,
+        "key": "Process",
+        "isComposing": true,
+        "value": "한글"
+      },
+      {
+        "type": "compositionupdate",
+        "id": "first-draft-a",
+        "trusted": true,
+        "data": "",
+        "value": "한글"
+      },
+      {
+        "type": "beforeinput",
+        "id": "first-draft-a",
+        "trusted": true,
+        "data": "",
+        "inputType": "insertCompositionText",
+        "isComposing": true,
+        "value": "한글"
+      },
+      {
+        "type": "input",
+        "id": "first-draft-a",
+        "trusted": true,
+        "data": null,
+        "inputType": "insertCompositionText",
+        "isComposing": true,
+        "value": "한"
+      },
+      {
+        "type": "compositionend",
+        "id": "first-draft-a",
+        "trusted": false,
+        "data": "",
+        "value": "한"
+      },
+      {
+        "type": "beforeinput",
+        "id": "first-draft-a",
+        "trusted": true,
+        "data": "글",
+        "inputType": "insertText",
+        "isComposing": false,
+        "value": "한"
+      },
+      {
+        "type": "input",
+        "id": "first-draft-a",
+        "trusted": true,
+        "data": "글",
+        "inputType": "insertText",
+        "isComposing": false,
+        "value": "한글"
+      },
+      {
+        "type": "keydown",
+        "id": "first-draft-a",
+        "trusted": true,
+        "key": "Enter",
+        "isComposing": false,
+        "value": "한글"
+      },
+      {
+        "type": "beforeinput",
+        "id": "first-draft-a",
+        "trusted": true,
+        "data": null,
+        "inputType": "insertLineBreak",
+        "isComposing": false,
+        "value": "한글"
+      },
+      {
+        "type": "keyup",
+        "id": "first-draft-a",
+        "trusted": true,
+        "key": "Enter",
+        "isComposing": false,
+        "value": "한글"
+      }
+    ],
+    "searches": [
+      "ㅎ",
+      "하",
+      "한",
+      "",
+      "한",
+      "한ㄱ",
+      "한그",
+      "한글",
+      "한",
+      "한글"
+    ],
+    "failures": []
+  },
+  "treeAccessibility": [
+    {
+      "name": "",
+      "role": "section",
+      "attributes": {
+        "text-align": "left",
+        "tag": "div",
+        "id": "first",
+        "display": "block"
+      },
+      "description": "",
+      "states": [
+        "enabled",
+        "sensitive",
+        "showing",
+        "visible"
+      ],
+      "interfaces": [
+        "Accessible",
+        "Action",
+        "Collection",
+        "Component",
+        "Document",
+        "Hypertext",
+        "Hyperlink",
+        "Text"
+      ],
+      "text": "￼",
+      "actions": [
+        "doDefault",
+        "showContextMenu"
+      ]
+    },
+    {
+      "name": "Reverse",
+      "role": "button",
+      "attributes": {
+        "text-align": "center",
+        "tag": "button",
+        "id": "first-reverse",
+        "name-from": "contents",
+        "display": "inline-block"
+      },
+      "description": "",
+      "states": [
+        "enabled",
+        "focusable",
+        "sensitive",
+        "showing",
+        "visible"
+      ],
+      "interfaces": [
+        "Accessible",
+        "Action",
+        "Collection",
+        "Component",
+        "Document",
+        "Hypertext",
+        "Hyperlink",
+        "Text"
+      ],
+      "text": "Reverse",
+      "actions": [
+        "press",
+        "showContextMenu"
+      ]
+    },
+    {
+      "name": "Toggle A",
+      "role": "button",
+      "attributes": {
+        "text-align": "center",
+        "tag": "button",
+        "id": "first-toggle",
+        "name-from": "contents",
+        "display": "inline-block"
+      },
+      "description": "",
+      "states": [
+        "enabled",
+        "focusable",
+        "sensitive",
+        "showing",
+        "visible"
+      ],
+      "interfaces": [
+        "Accessible",
+        "Action",
+        "Collection",
+        "Component",
+        "Document",
+        "Hypertext",
+        "Hyperlink",
+        "Text"
+      ],
+      "text": "Toggle A",
+      "actions": [
+        "press",
+        "showContextMenu"
+      ]
+    },
+    {
+      "name": "",
+      "role": "status bar",
+      "attributes": {
+        "container-busy": "false",
+        "atomic": "true",
+        "id": "first-limit",
+        "tag": "output",
+        "live": "polite",
+        "display": "inline",
+        "container-relevant": "additions text",
+        "container-live": "polite",
+        "container-atomic": "true",
+        "relevant": "additions text",
+        "text-align": "left"
+      },
+      "description": "",
+      "states": [
+        "enabled",
+        "sensitive",
+        "showing",
+        "visible"
+      ],
+      "interfaces": [
+        "Accessible",
+        "Action",
+        "Collection",
+        "Component",
+        "Document",
+        "Hypertext",
+        "Hyperlink",
+        "Text"
+      ],
+      "text": "20",
+      "actions": [
+        "doDefault",
+        "showContextMenu"
+      ]
+    },
+    {
+      "name": "",
+      "role": "section",
+      "attributes": {
+        "text-align": "left",
+        "tag": "div",
+        "id": "first-rows",
+        "display": "block"
+      },
+      "description": "",
+      "states": [
+        "enabled",
+        "sensitive",
+        "showing",
+        "visible"
+      ],
+      "interfaces": [
+        "Accessible",
+        "Action",
+        "Collection",
+        "Component",
+        "Document",
+        "Hypertext",
+        "Hyperlink",
+        "Text"
+      ],
+      "text": "￼￼",
+      "actions": [
+        "clickAncestor",
+        "showContextMenu"
+      ]
+    },
+    {
+      "name": "",
+      "role": "section",
+      "attributes": {
+        "text-align": "left",
+        "tag": "form",
+        "id": "first-form-b",
+        "display": "block"
+      },
+      "description": "",
+      "states": [
+        "enabled",
+        "sensitive",
+        "showing",
+        "visible"
+      ],
+      "interfaces": [
+        "Accessible",
+        "Action",
+        "Collection",
+        "Component",
+        "Document",
+        "Hypertext",
+        "Hyperlink",
+        "Text"
+      ],
+      "text": "￼￼￼￼￼",
+      "actions": [
+        "doDefault",
+        "showContextMenu"
+      ]
+    },
+    {
+      "name": "Draft b",
+      "role": "entry",
+      "attributes": {
+        "tag": "input",
+        "id": "first-draft-b",
+        "text-model": "a1",
+        "html-input-name": "draft",
+        "text-input-type": "text",
+        "name-from": "related-element",
+        "display": "inline-block",
+        "explicit-name": "true",
+        "text-align": "left"
+      },
+      "description": "",
+      "states": [
+        "editable",
+        "enabled",
+        "focusable",
+        "sensitive",
+        "showing",
+        "single-line",
+        "visible",
+        "selectable-text"
+      ],
+      "interfaces": [
+        "Accessible",
+        "Action",
+        "Collection",
+        "Component",
+        "Document",
+        "Hyperlink",
+        "Text"
+      ],
+      "text": "",
+      "actions": [
+        "activate",
+        "showContextMenu"
+      ]
+    },
+    {
+      "name": "",
+      "role": "paragraph",
+      "attributes": {
+        "container-busy": "false",
+        "atomic": "false",
+        "id": "first-error-b",
+        "tag": "p",
+        "live": "polite",
+        "display": "block",
+        "container-relevant": "additions text",
+        "container-live": "polite",
+        "container-atomic": "false",
+        "relevant": "additions text",
+        "text-align": "left"
+      },
+      "description": "",
+      "states": [
+        "enabled",
+        "sensitive",
+        "showing",
+        "visible"
+      ],
+      "interfaces": [
+        "Accessible",
+        "Action",
+        "Collection",
+        "Component",
+        "Document",
+        "Hypertext",
+        "Hyperlink",
+        "Text"
+      ],
+      "text": "",
+      "actions": [
+        "doDefault",
+        "showContextMenu"
+      ]
+    },
+    {
+      "name": "Save",
+      "role": "button",
+      "attributes": {
+        "text-align": "center",
+        "tag": "button",
+        "id": "first-save-b",
+        "name-from": "contents",
+        "display": "inline-block"
+      },
+      "description": "",
+      "states": [
+        "enabled",
+        "focusable",
+        "sensitive",
+        "showing",
+        "visible",
+        "is-default"
+      ],
+      "interfaces": [
+        "Accessible",
+        "Action",
+        "Collection",
+        "Component",
+        "Document",
+        "Hypertext",
+        "Hyperlink",
+        "Text"
+      ],
+      "text": "Save",
+      "actions": [
+        "press",
+        "showContextMenu"
+      ]
+    },
+    {
+      "name": "Reset",
+      "role": "button",
+      "attributes": {
+        "text-align": "center",
+        "tag": "button",
+        "id": "first-reset-b",
+        "name-from": "contents",
+        "display": "inline-block"
+      },
+      "description": "",
+      "states": [
+        "enabled",
+        "focusable",
+        "sensitive",
+        "showing",
+        "visible"
+      ],
+      "interfaces": [
+        "Accessible",
+        "Action",
+        "Collection",
+        "Component",
+        "Document",
+        "Hypertext",
+        "Hyperlink",
+        "Text"
+      ],
+      "text": "Reset",
+      "actions": [
+        "press",
+        "showContextMenu"
+      ]
+    },
+    {
+      "name": "",
+      "role": "status bar",
+      "attributes": {
+        "container-busy": "false",
+        "atomic": "true",
+        "id": "first-result-b",
+        "tag": "output",
+        "live": "polite",
+        "display": "inline",
+        "container-relevant": "additions text",
+        "container-live": "polite",
+        "container-atomic": "true",
+        "relevant": "additions text",
+        "text-align": "left"
+      },
+      "description": "",
+      "states": [
+        "enabled",
+        "sensitive",
+        "visible"
+      ],
+      "interfaces": [
+        "Accessible",
+        "Action",
+        "Collection",
+        "Component",
+        "Document",
+        "Hypertext",
+        "Hyperlink",
+        "Text"
+      ],
+      "text": "",
+      "actions": [
+        "doDefault",
+        "showContextMenu"
+      ]
+    },
+    {
+      "name": "",
+      "role": "status bar",
+      "attributes": {
+        "container-busy": "false",
+        "atomic": "true",
+        "id": "first-receives-b",
+        "tag": "output",
+        "live": "polite",
+        "display": "inline",
+        "container-relevant": "additions text",
+        "container-live": "polite",
+        "container-atomic": "true",
+        "relevant": "additions text",
+        "text-align": "left"
+      },
+      "description": "",
+      "states": [
+        "enabled",
+        "sensitive",
+        "showing",
+        "visible"
+      ],
+      "interfaces": [
+        "Accessible",
+        "Action",
+        "Collection",
+        "Component",
+        "Document",
+        "Hypertext",
+        "Hyperlink",
+        "Text"
+      ],
+      "text": "7",
+      "actions": [
+        "doDefault",
+        "showContextMenu"
+      ]
+    },
+    {
+      "name": "",
+      "role": "status bar",
+      "attributes": {
+        "container-busy": "false",
+        "atomic": "true",
+        "id": "first-widget-value-b",
+        "tag": "output",
+        "live": "polite",
+        "display": "inline",
+        "container-relevant": "additions text",
+        "container-live": "polite",
+        "container-atomic": "true",
+        "relevant": "additions text",
+        "text-align": "left"
+      },
+      "description": "",
+      "states": [
+        "enabled",
+        "sensitive",
+        "visible"
+      ],
+      "interfaces": [
+        "Accessible",
+        "Action",
+        "Collection",
+        "Component",
+        "Document",
+        "Hypertext",
+        "Hyperlink",
+        "Text"
+      ],
+      "text": "",
+      "actions": [
+        "doDefault",
+        "showContextMenu"
+      ]
+    },
+    {
+      "name": "",
+      "role": "section",
+      "attributes": {
+        "text-align": "left",
+        "tag": "aside",
+        "id": "first-widget-b",
+        "display": "block"
+      },
+      "description": "",
+      "states": [
+        "enabled",
+        "sensitive",
+        "showing",
+        "visible"
+      ],
+      "interfaces": [
+        "Accessible",
+        "Action",
+        "Collection",
+        "Component",
+        "Document",
+        "Hypertext",
+        "Hyperlink",
+        "Text"
+      ],
+      "text": "￼",
+      "actions": [
+        "doDefault",
+        "showContextMenu"
+      ]
+    },
+    {
+      "name": "",
+      "role": "section",
+      "attributes": {
+        "text-align": "left",
+        "tag": "form",
+        "id": "first-form-a",
+        "display": "block"
+      },
+      "description": "",
+      "states": [
+        "enabled",
+        "sensitive",
+        "showing",
+        "visible"
+      ],
+      "interfaces": [
+        "Accessible",
+        "Action",
+        "Collection",
+        "Component",
+        "Document",
+        "Hypertext",
+        "Hyperlink",
+        "Text"
+      ],
+      "text": "￼￼￼￼￼",
+      "actions": [
+        "clickAncestor",
+        "showContextMenu"
+      ]
+    },
+    {
+      "name": "Draft a",
+      "role": "entry",
+      "attributes": {
+        "tag": "input",
+        "id": "first-draft-a",
+        "text-model": "a1",
+        "html-input-name": "draft",
+        "text-input-type": "text",
+        "name-from": "related-element",
+        "display": "inline-block",
+        "explicit-name": "true",
+        "text-align": "left"
+      },
+      "description": "",
+      "states": [
+        "editable",
+        "enabled",
+        "focusable",
+        "sensitive",
+        "showing",
+        "single-line",
+        "visible",
+        "selectable-text"
+      ],
+      "interfaces": [
+        "Accessible",
+        "Action",
+        "Collection",
+        "Component",
+        "Document",
+        "Hyperlink",
+        "Text"
+      ],
+      "text": "한글",
+      "actions": [
+        "activate",
+        "showContextMenu"
+      ]
+    },
+    {
+      "name": "",
+      "role": "paragraph",
+      "attributes": {
+        "container-busy": "false",
+        "atomic": "false",
+        "id": "first-error-a",
+        "tag": "p",
+        "live": "polite",
+        "display": "block",
+        "container-relevant": "additions text",
+        "container-live": "polite",
+        "container-atomic": "false",
+        "relevant": "additions text",
+        "text-align": "left"
+      },
+      "description": "",
+      "states": [
+        "enabled",
+        "sensitive",
+        "showing",
+        "visible"
+      ],
+      "interfaces": [
+        "Accessible",
+        "Action",
+        "Collection",
+        "Component",
+        "Document",
+        "Hypertext",
+        "Hyperlink",
+        "Text"
+      ],
+      "text": "",
+      "actions": [
+        "clickAncestor",
+        "showContextMenu"
+      ]
+    },
+    {
+      "name": "Save",
+      "role": "button",
+      "attributes": {
+        "text-align": "center",
+        "tag": "button",
+        "id": "first-save-a",
+        "name-from": "contents",
+        "display": "inline-block"
+      },
+      "description": "",
+      "states": [
+        "enabled",
+        "focusable",
+        "focused",
+        "sensitive",
+        "showing",
+        "visible",
+        "is-default"
+      ],
+      "interfaces": [
+        "Accessible",
+        "Action",
+        "Collection",
+        "Component",
+        "Document",
+        "Hypertext",
+        "Hyperlink",
+        "Text"
+      ],
+      "text": "Save",
+      "actions": [
+        "press",
+        "showContextMenu"
+      ]
+    },
+    {
+      "name": "Reset",
+      "role": "button",
+      "attributes": {
+        "text-align": "center",
+        "tag": "button",
+        "id": "first-reset-a",
+        "name-from": "contents",
+        "display": "inline-block"
+      },
+      "description": "",
+      "states": [
+        "enabled",
+        "focusable",
+        "sensitive",
+        "showing",
+        "visible"
+      ],
+      "interfaces": [
+        "Accessible",
+        "Action",
+        "Collection",
+        "Component",
+        "Document",
+        "Hypertext",
+        "Hyperlink",
+        "Text"
+      ],
+      "text": "Reset",
+      "actions": [
+        "press",
+        "showContextMenu"
+      ]
+    },
+    {
+      "name": "",
+      "role": "status bar",
+      "attributes": {
+        "container-busy": "false",
+        "atomic": "true",
+        "id": "first-result-a",
+        "tag": "output",
+        "live": "polite",
+        "display": "inline",
+        "container-relevant": "additions text",
+        "container-live": "polite",
+        "container-atomic": "true",
+        "relevant": "additions text",
+        "text-align": "left"
+      },
+      "description": "",
+      "states": [
+        "enabled",
+        "sensitive",
+        "showing",
+        "visible"
+      ],
+      "interfaces": [
+        "Accessible",
+        "Action",
+        "Collection",
+        "Component",
+        "Document",
+        "Hypertext",
+        "Hyperlink",
+        "Text"
+      ],
+      "text": "waiting",
+      "actions": [
+        "clickAncestor",
+        "showContextMenu"
+      ]
+    },
+    {
+      "name": "",
+      "role": "status bar",
+      "attributes": {
+        "container-busy": "false",
+        "atomic": "true",
+        "id": "first-receives-a",
+        "tag": "output",
+        "live": "polite",
+        "display": "inline",
+        "container-relevant": "additions text",
+        "container-live": "polite",
+        "container-atomic": "true",
+        "relevant": "additions text",
+        "text-align": "left"
+      },
+      "description": "",
+      "states": [
+        "enabled",
+        "sensitive",
+        "showing",
+        "visible"
+      ],
+      "interfaces": [
+        "Accessible",
+        "Action",
+        "Collection",
+        "Component",
+        "Document",
+        "Hypertext",
+        "Hyperlink",
+        "Text"
+      ],
+      "text": "7",
+      "actions": [
+        "clickAncestor",
+        "showContextMenu"
+      ]
+    },
+    {
+      "name": "",
+      "role": "status bar",
+      "attributes": {
+        "container-busy": "false",
+        "atomic": "true",
+        "id": "first-widget-value-a",
+        "tag": "output",
+        "live": "polite",
+        "display": "inline",
+        "container-relevant": "additions text",
+        "container-live": "polite",
+        "container-atomic": "true",
+        "relevant": "additions text",
+        "text-align": "left"
+      },
+      "description": "",
+      "states": [
+        "enabled",
+        "sensitive",
+        "visible"
+      ],
+      "interfaces": [
+        "Accessible",
+        "Action",
+        "Collection",
+        "Component",
+        "Document",
+        "Hypertext",
+        "Hyperlink",
+        "Text"
+      ],
+      "text": "",
+      "actions": [
+        "clickAncestor",
+        "showContextMenu"
+      ]
+    },
+    {
+      "name": "",
+      "role": "section",
+      "attributes": {
+        "text-align": "left",
+        "tag": "aside",
+        "id": "first-widget-a",
+        "display": "block"
+      },
+      "description": "",
+      "states": [
+        "enabled",
+        "sensitive",
+        "showing",
+        "visible"
+      ],
+      "interfaces": [
+        "Accessible",
+        "Action",
+        "Collection",
+        "Component",
+        "Document",
+        "Hypertext",
+        "Hyperlink",
+        "Text"
+      ],
+      "text": "￼",
+      "actions": [
+        "clickAncestor",
+        "showContextMenu"
+      ]
+    },
+    {
+      "name": "",
+      "role": "status bar",
+      "attributes": {
+        "container-busy": "false",
+        "atomic": "true",
+        "id": "first-saved",
+        "tag": "output",
+        "live": "polite",
+        "display": "inline",
+        "container-relevant": "additions text",
+        "container-live": "polite",
+        "container-atomic": "true",
+        "relevant": "additions text",
+        "text-align": "left"
+      },
+      "description": "",
+      "states": [
+        "enabled",
+        "sensitive",
+        "showing",
+        "visible"
+      ],
+      "interfaces": [
+        "Accessible",
+        "Action",
+        "Collection",
+        "Component",
+        "Document",
+        "Hypertext",
+        "Hyperlink",
+        "Text"
+      ],
+      "text": "a:한글",
+      "actions": [
+        "clickAncestor",
+        "showContextMenu"
+      ]
+    },
+    {
+      "name": "",
+      "role": "section",
+      "attributes": {
+        "text-align": "left",
+        "tag": "div",
+        "id": "second",
+        "display": "block"
+      },
+      "description": "",
+      "states": [
+        "enabled",
+        "sensitive",
+        "showing",
+        "visible"
+      ],
+      "interfaces": [
+        "Accessible",
+        "Action",
+        "Collection",
+        "Component",
+        "Document",
+        "Hypertext",
+        "Hyperlink",
+        "Text"
+      ],
+      "text": "￼",
+      "actions": [
+        "doDefault",
+        "showContextMenu"
+      ]
+    },
+    {
+      "name": "Reverse",
+      "role": "button",
+      "attributes": {
+        "text-align": "center",
+        "tag": "button",
+        "id": "second-reverse",
+        "name-from": "contents",
+        "display": "inline-block"
+      },
+      "description": "",
+      "states": [
+        "enabled",
+        "focusable",
+        "sensitive",
+        "showing",
+        "visible"
+      ],
+      "interfaces": [
+        "Accessible",
+        "Action",
+        "Collection",
+        "Component",
+        "Document",
+        "Hypertext",
+        "Hyperlink",
+        "Text"
+      ],
+      "text": "Reverse",
+      "actions": [
+        "press",
+        "showContextMenu"
+      ]
+    },
+    {
+      "name": "Toggle A",
+      "role": "button",
+      "attributes": {
+        "text-align": "center",
+        "tag": "button",
+        "id": "second-toggle",
+        "name-from": "contents",
+        "display": "inline-block"
+      },
+      "description": "",
+      "states": [
+        "enabled",
+        "focusable",
+        "sensitive",
+        "showing",
+        "visible"
+      ],
+      "interfaces": [
+        "Accessible",
+        "Action",
+        "Collection",
+        "Component",
+        "Document",
+        "Hypertext",
+        "Hyperlink",
+        "Text"
+      ],
+      "text": "Toggle A",
+      "actions": [
+        "press",
+        "showContextMenu"
+      ]
+    },
+    {
+      "name": "",
+      "role": "status bar",
+      "attributes": {
+        "container-busy": "false",
+        "atomic": "true",
+        "id": "second-limit",
+        "tag": "output",
+        "live": "polite",
+        "display": "inline",
+        "container-relevant": "additions text",
+        "container-live": "polite",
+        "container-atomic": "true",
+        "relevant": "additions text",
+        "text-align": "left"
+      },
+      "description": "",
+      "states": [
+        "enabled",
+        "sensitive",
+        "showing",
+        "visible"
+      ],
+      "interfaces": [
+        "Accessible",
+        "Action",
+        "Collection",
+        "Component",
+        "Document",
+        "Hypertext",
+        "Hyperlink",
+        "Text"
+      ],
+      "text": "19",
+      "actions": [
+        "doDefault",
+        "showContextMenu"
+      ]
+    },
+    {
+      "name": "",
+      "role": "section",
+      "attributes": {
+        "text-align": "left",
+        "tag": "div",
+        "id": "second-rows",
+        "display": "block"
+      },
+      "description": "",
+      "states": [
+        "enabled",
+        "sensitive",
+        "showing",
+        "visible"
+      ],
+      "interfaces": [
+        "Accessible",
+        "Action",
+        "Collection",
+        "Component",
+        "Document",
+        "Hypertext",
+        "Hyperlink",
+        "Text"
+      ],
+      "text": "￼￼",
+      "actions": [
+        "doDefault",
+        "showContextMenu"
+      ]
+    },
+    {
+      "name": "",
+      "role": "section",
+      "attributes": {
+        "text-align": "left",
+        "tag": "form",
+        "id": "second-form-a",
+        "display": "block"
+      },
+      "description": "",
+      "states": [
+        "enabled",
+        "sensitive",
+        "showing",
+        "visible"
+      ],
+      "interfaces": [
+        "Accessible",
+        "Action",
+        "Collection",
+        "Component",
+        "Document",
+        "Hypertext",
+        "Hyperlink",
+        "Text"
+      ],
+      "text": "￼￼￼￼￼",
+      "actions": [
+        "doDefault",
+        "showContextMenu"
+      ]
+    },
+    {
+      "name": "Draft a",
+      "role": "entry",
+      "attributes": {
+        "tag": "input",
+        "id": "second-draft-a",
+        "text-model": "a1",
+        "html-input-name": "draft",
+        "text-input-type": "text",
+        "name-from": "related-element",
+        "display": "inline-block",
+        "explicit-name": "true",
+        "text-align": "left"
+      },
+      "description": "",
+      "states": [
+        "editable",
+        "enabled",
+        "focusable",
+        "sensitive",
+        "showing",
+        "single-line",
+        "visible",
+        "selectable-text"
+      ],
+      "interfaces": [
+        "Accessible",
+        "Action",
+        "Collection",
+        "Component",
+        "Document",
+        "Hyperlink",
+        "Text"
+      ],
+      "text": "",
+      "actions": [
+        "activate",
+        "showContextMenu"
+      ]
+    },
+    {
+      "name": "",
+      "role": "paragraph",
+      "attributes": {
+        "container-busy": "false",
+        "atomic": "false",
+        "id": "second-error-a",
+        "tag": "p",
+        "live": "polite",
+        "display": "block",
+        "container-relevant": "additions text",
+        "container-live": "polite",
+        "container-atomic": "false",
+        "relevant": "additions text",
+        "text-align": "left"
+      },
+      "description": "",
+      "states": [
+        "enabled",
+        "sensitive",
+        "showing",
+        "visible"
+      ],
+      "interfaces": [
+        "Accessible",
+        "Action",
+        "Collection",
+        "Component",
+        "Document",
+        "Hypertext",
+        "Hyperlink",
+        "Text"
+      ],
+      "text": "",
+      "actions": [
+        "doDefault",
+        "showContextMenu"
+      ]
+    },
+    {
+      "name": "Save",
+      "role": "button",
+      "attributes": {
+        "text-align": "center",
+        "tag": "button",
+        "id": "second-save-a",
+        "name-from": "contents",
+        "display": "inline-block"
+      },
+      "description": "",
+      "states": [
+        "enabled",
+        "focusable",
+        "sensitive",
+        "showing",
+        "visible",
+        "is-default"
+      ],
+      "interfaces": [
+        "Accessible",
+        "Action",
+        "Collection",
+        "Component",
+        "Document",
+        "Hypertext",
+        "Hyperlink",
+        "Text"
+      ],
+      "text": "Save",
+      "actions": [
+        "press",
+        "showContextMenu"
+      ]
+    },
+    {
+      "name": "Reset",
+      "role": "button",
+      "attributes": {
+        "text-align": "center",
+        "tag": "button",
+        "id": "second-reset-a",
+        "name-from": "contents",
+        "display": "inline-block"
+      },
+      "description": "",
+      "states": [
+        "enabled",
+        "focusable",
+        "sensitive",
+        "showing",
+        "visible"
+      ],
+      "interfaces": [
+        "Accessible",
+        "Action",
+        "Collection",
+        "Component",
+        "Document",
+        "Hypertext",
+        "Hyperlink",
+        "Text"
+      ],
+      "text": "Reset",
+      "actions": [
+        "press",
+        "showContextMenu"
+      ]
+    },
+    {
+      "name": "",
+      "role": "status bar",
+      "attributes": {
+        "container-busy": "false",
+        "atomic": "true",
+        "id": "second-result-a",
+        "tag": "output",
+        "live": "polite",
+        "display": "inline",
+        "container-relevant": "additions text",
+        "container-live": "polite",
+        "container-atomic": "true",
+        "relevant": "additions text",
+        "text-align": "left"
+      },
+      "description": "",
+      "states": [
+        "enabled",
+        "sensitive",
+        "visible"
+      ],
+      "interfaces": [
+        "Accessible",
+        "Action",
+        "Collection",
+        "Component",
+        "Document",
+        "Hypertext",
+        "Hyperlink",
+        "Text"
+      ],
+      "text": "",
+      "actions": [
+        "doDefault",
+        "showContextMenu"
+      ]
+    },
+    {
+      "name": "",
+      "role": "status bar",
+      "attributes": {
+        "container-busy": "false",
+        "atomic": "true",
+        "id": "second-receives-a",
+        "tag": "output",
+        "live": "polite",
+        "display": "inline",
+        "container-relevant": "additions text",
+        "container-live": "polite",
+        "container-atomic": "true",
+        "relevant": "additions text",
+        "text-align": "left"
+      },
+      "description": "",
+      "states": [
+        "enabled",
+        "sensitive",
+        "showing",
+        "visible"
+      ],
+      "interfaces": [
+        "Accessible",
+        "Action",
+        "Collection",
+        "Component",
+        "Document",
+        "Hypertext",
+        "Hyperlink",
+        "Text"
+      ],
+      "text": "1",
+      "actions": [
+        "doDefault",
+        "showContextMenu"
+      ]
+    },
+    {
+      "name": "",
+      "role": "status bar",
+      "attributes": {
+        "container-busy": "false",
+        "atomic": "true",
+        "id": "second-widget-value-a",
+        "tag": "output",
+        "live": "polite",
+        "display": "inline",
+        "container-relevant": "additions text",
+        "container-live": "polite",
+        "container-atomic": "true",
+        "relevant": "additions text",
+        "text-align": "left"
+      },
+      "description": "",
+      "states": [
+        "enabled",
+        "sensitive",
+        "visible"
+      ],
+      "interfaces": [
+        "Accessible",
+        "Action",
+        "Collection",
+        "Component",
+        "Document",
+        "Hypertext",
+        "Hyperlink",
+        "Text"
+      ],
+      "text": "",
+      "actions": [
+        "doDefault",
+        "showContextMenu"
+      ]
+    },
+    {
+      "name": "",
+      "role": "section",
+      "attributes": {
+        "text-align": "left",
+        "tag": "aside",
+        "id": "second-widget-a",
+        "display": "block"
+      },
+      "description": "",
+      "states": [
+        "enabled",
+        "sensitive",
+        "showing",
+        "visible"
+      ],
+      "interfaces": [
+        "Accessible",
+        "Action",
+        "Collection",
+        "Component",
+        "Document",
+        "Hypertext",
+        "Hyperlink",
+        "Text"
+      ],
+      "text": "￼",
+      "actions": [
+        "doDefault",
+        "showContextMenu"
+      ]
+    },
+    {
+      "name": "",
+      "role": "section",
+      "attributes": {
+        "text-align": "left",
+        "tag": "form",
+        "id": "second-form-b",
+        "display": "block"
+      },
+      "description": "",
+      "states": [
+        "enabled",
+        "sensitive",
+        "showing",
+        "visible"
+      ],
+      "interfaces": [
+        "Accessible",
+        "Action",
+        "Collection",
+        "Component",
+        "Document",
+        "Hypertext",
+        "Hyperlink",
+        "Text"
+      ],
+      "text": "￼￼￼￼￼",
+      "actions": [
+        "doDefault",
+        "showContextMenu"
+      ]
+    },
+    {
+      "name": "Draft b",
+      "role": "entry",
+      "attributes": {
+        "tag": "input",
+        "id": "second-draft-b",
+        "text-model": "a1",
+        "html-input-name": "draft",
+        "text-input-type": "text",
+        "name-from": "related-element",
+        "display": "inline-block",
+        "explicit-name": "true",
+        "text-align": "left"
+      },
+      "description": "",
+      "states": [
+        "editable",
+        "enabled",
+        "focusable",
+        "sensitive",
+        "showing",
+        "single-line",
+        "visible",
+        "selectable-text"
+      ],
+      "interfaces": [
+        "Accessible",
+        "Action",
+        "Collection",
+        "Component",
+        "Document",
+        "Hyperlink",
+        "Text"
+      ],
+      "text": "",
+      "actions": [
+        "activate",
+        "showContextMenu"
+      ]
+    },
+    {
+      "name": "",
+      "role": "paragraph",
+      "attributes": {
+        "container-busy": "false",
+        "atomic": "false",
+        "id": "second-error-b",
+        "tag": "p",
+        "live": "polite",
+        "display": "block",
+        "container-relevant": "additions text",
+        "container-live": "polite",
+        "container-atomic": "false",
+        "relevant": "additions text",
+        "text-align": "left"
+      },
+      "description": "",
+      "states": [
+        "enabled",
+        "sensitive",
+        "showing",
+        "visible"
+      ],
+      "interfaces": [
+        "Accessible",
+        "Action",
+        "Collection",
+        "Component",
+        "Document",
+        "Hypertext",
+        "Hyperlink",
+        "Text"
+      ],
+      "text": "",
+      "actions": [
+        "doDefault",
+        "showContextMenu"
+      ]
+    },
+    {
+      "name": "Save",
+      "role": "button",
+      "attributes": {
+        "text-align": "center",
+        "tag": "button",
+        "id": "second-save-b",
+        "name-from": "contents",
+        "display": "inline-block"
+      },
+      "description": "",
+      "states": [
+        "enabled",
+        "focusable",
+        "sensitive",
+        "showing",
+        "visible",
+        "is-default"
+      ],
+      "interfaces": [
+        "Accessible",
+        "Action",
+        "Collection",
+        "Component",
+        "Document",
+        "Hypertext",
+        "Hyperlink",
+        "Text"
+      ],
+      "text": "Save",
+      "actions": [
+        "press",
+        "showContextMenu"
+      ]
+    },
+    {
+      "name": "Reset",
+      "role": "button",
+      "attributes": {
+        "text-align": "center",
+        "tag": "button",
+        "id": "second-reset-b",
+        "name-from": "contents",
+        "display": "inline-block"
+      },
+      "description": "",
+      "states": [
+        "enabled",
+        "focusable",
+        "sensitive",
+        "showing",
+        "visible"
+      ],
+      "interfaces": [
+        "Accessible",
+        "Action",
+        "Collection",
+        "Component",
+        "Document",
+        "Hypertext",
+        "Hyperlink",
+        "Text"
+      ],
+      "text": "Reset",
+      "actions": [
+        "press",
+        "showContextMenu"
+      ]
+    },
+    {
+      "name": "",
+      "role": "status bar",
+      "attributes": {
+        "container-busy": "false",
+        "atomic": "true",
+        "id": "second-result-b",
+        "tag": "output",
+        "live": "polite",
+        "display": "inline",
+        "container-relevant": "additions text",
+        "container-live": "polite",
+        "container-atomic": "true",
+        "relevant": "additions text",
+        "text-align": "left"
+      },
+      "description": "",
+      "states": [
+        "enabled",
+        "sensitive",
+        "visible"
+      ],
+      "interfaces": [
+        "Accessible",
+        "Action",
+        "Collection",
+        "Component",
+        "Document",
+        "Hypertext",
+        "Hyperlink",
+        "Text"
+      ],
+      "text": "",
+      "actions": [
+        "doDefault",
+        "showContextMenu"
+      ]
+    },
+    {
+      "name": "",
+      "role": "status bar",
+      "attributes": {
+        "container-busy": "false",
+        "atomic": "true",
+        "id": "second-receives-b",
+        "tag": "output",
+        "live": "polite",
+        "display": "inline",
+        "container-relevant": "additions text",
+        "container-live": "polite",
+        "container-atomic": "true",
+        "relevant": "additions text",
+        "text-align": "left"
+      },
+      "description": "",
+      "states": [
+        "enabled",
+        "sensitive",
+        "showing",
+        "visible"
+      ],
+      "interfaces": [
+        "Accessible",
+        "Action",
+        "Collection",
+        "Component",
+        "Document",
+        "Hypertext",
+        "Hyperlink",
+        "Text"
+      ],
+      "text": "1",
+      "actions": [
+        "doDefault",
+        "showContextMenu"
+      ]
+    },
+    {
+      "name": "",
+      "role": "status bar",
+      "attributes": {
+        "container-busy": "false",
+        "atomic": "true",
+        "id": "second-widget-value-b",
+        "tag": "output",
+        "live": "polite",
+        "display": "inline",
+        "container-relevant": "additions text",
+        "container-live": "polite",
+        "container-atomic": "true",
+        "relevant": "additions text",
+        "text-align": "left"
+      },
+      "description": "",
+      "states": [
+        "enabled",
+        "sensitive",
+        "visible"
+      ],
+      "interfaces": [
+        "Accessible",
+        "Action",
+        "Collection",
+        "Component",
+        "Document",
+        "Hypertext",
+        "Hyperlink",
+        "Text"
+      ],
+      "text": "",
+      "actions": [
+        "doDefault",
+        "showContextMenu"
+      ]
+    },
+    {
+      "name": "",
+      "role": "section",
+      "attributes": {
+        "text-align": "left",
+        "tag": "aside",
+        "id": "second-widget-b",
+        "display": "block"
+      },
+      "description": "",
+      "states": [
+        "enabled",
+        "sensitive",
+        "showing",
+        "visible"
+      ],
+      "interfaces": [
+        "Accessible",
+        "Action",
+        "Collection",
+        "Component",
+        "Document",
+        "Hypertext",
+        "Hyperlink",
+        "Text"
+      ],
+      "text": "￼",
+      "actions": [
+        "doDefault",
+        "showContextMenu"
+      ]
+    },
+    {
+      "name": "",
+      "role": "status bar",
+      "attributes": {
+        "container-busy": "false",
+        "atomic": "true",
+        "id": "second-saved",
+        "tag": "output",
+        "live": "polite",
+        "display": "inline",
+        "container-relevant": "additions text",
+        "container-live": "polite",
+        "container-atomic": "true",
+        "relevant": "additions text",
+        "text-align": "left"
+      },
+      "description": "",
+      "states": [
+        "enabled",
+        "sensitive",
+        "visible"
+      ],
+      "interfaces": [
+        "Accessible",
+        "Action",
+        "Collection",
+        "Component",
+        "Document",
+        "Hypertext",
+        "Hyperlink",
+        "Text"
+      ],
+      "text": "",
+      "actions": [
+        "doDefault",
+        "showContextMenu"
+      ]
+    }
+  ],
+  "invalidAccessibility": {
+    "name": "Draft a",
+    "role": "entry",
+    "attributes": {
+      "tag": "input",
+      "id": "first-draft-a",
+      "text-model": "a1",
+      "html-input-name": "draft",
+      "text-input-type": "text",
+      "name-from": "related-element",
+      "description-from": "aria-describedby",
+      "explicit-name": "true",
+      "display": "inline-block",
+      "text-align": "left"
+    },
+    "description": "Use at most 1 characters; entered 2.",
+    "states": [
+      "editable",
+      "enabled",
+      "focusable",
+      "sensitive",
+      "showing",
+      "single-line",
+      "visible",
+      "invalid-entry",
+      "selectable-text"
+    ],
+    "interfaces": [
+      "Accessible",
+      "Action",
+      "Collection",
+      "Component",
+      "Document",
+      "Hyperlink",
+      "Text"
+    ],
+    "text": "한글",
+    "actions": [
+      "activate",
+      "showContextMenu"
+    ]
+  },
+  "hydrationBefore": {
+    "value": "한글",
+    "events": [
+      {
+        "type": "keydown",
+        "id": "delayed-draft",
+        "trusted": true,
+        "key": "Control",
+        "isComposing": false,
+        "value": "\nserver <&> 🦊"
+      },
+      {
+        "type": "keydown",
+        "id": "delayed-draft",
+        "trusted": true,
+        "key": "a",
+        "isComposing": false,
+        "value": "\nserver <&> 🦊"
+      },
+      {
+        "type": "keyup",
+        "id": "delayed-draft",
+        "trusted": true,
+        "key": "Control",
+        "isComposing": false,
+        "value": "\nserver <&> 🦊"
+      },
+      {
+        "type": "keyup",
+        "id": "delayed-draft",
+        "trusted": true,
+        "key": "a",
+        "isComposing": false,
+        "value": "\nserver <&> 🦊"
+      },
+      {
+        "type": "keydown",
+        "id": "delayed-draft",
+        "trusted": true,
+        "key": "Backspace",
+        "isComposing": false,
+        "value": "\nserver <&> 🦊"
+      },
+      {
+        "type": "beforeinput",
+        "id": "delayed-draft",
+        "trusted": true,
+        "data": null,
+        "inputType": "deleteContentBackward",
+        "isComposing": false,
+        "value": "\nserver <&> 🦊"
+      },
+      {
+        "type": "input",
+        "id": "delayed-draft",
+        "trusted": true,
+        "data": null,
+        "inputType": "deleteContentBackward",
+        "isComposing": false,
+        "value": ""
+      },
+      {
+        "type": "keyup",
+        "id": "delayed-draft",
+        "trusted": true,
+        "key": "Backspace",
+        "isComposing": false,
+        "value": ""
+      },
+      {
+        "type": "keydown",
+        "id": "delayed-draft",
+        "trusted": true,
+        "key": "Process",
+        "isComposing": false,
+        "value": ""
+      },
+      {
+        "type": "compositionstart",
+        "id": "delayed-draft",
+        "trusted": true,
+        "data": "",
+        "value": ""
+      },
+      {
+        "type": "compositionupdate",
+        "id": "delayed-draft",
+        "trusted": true,
+        "data": "ㅎ",
+        "value": ""
+      },
+      {
+        "type": "beforeinput",
+        "id": "delayed-draft",
+        "trusted": true,
+        "data": "ㅎ",
+        "inputType": "insertCompositionText",
+        "isComposing": true,
+        "value": ""
+      },
+      {
+        "type": "input",
+        "id": "delayed-draft",
+        "trusted": true,
+        "data": "ㅎ",
+        "inputType": "insertCompositionText",
+        "isComposing": true,
+        "value": "ㅎ"
+      },
+      {
+        "type": "keyup",
+        "id": "delayed-draft",
+        "trusted": true,
+        "key": "g",
+        "isComposing": true,
+        "value": "ㅎ"
+      },
+      {
+        "type": "keydown",
+        "id": "delayed-draft",
+        "trusted": true,
+        "key": "Process",
+        "isComposing": true,
+        "value": "ㅎ"
+      },
+      {
+        "type": "compositionupdate",
+        "id": "delayed-draft",
+        "trusted": true,
+        "data": "하",
+        "value": "ㅎ"
+      },
+      {
+        "type": "beforeinput",
+        "id": "delayed-draft",
+        "trusted": true,
+        "data": "하",
+        "inputType": "insertCompositionText",
+        "isComposing": true,
+        "value": "ㅎ"
+      },
+      {
+        "type": "input",
+        "id": "delayed-draft",
+        "trusted": true,
+        "data": "하",
+        "inputType": "insertCompositionText",
+        "isComposing": true,
+        "value": "하"
+      },
+      {
+        "type": "keyup",
+        "id": "delayed-draft",
+        "trusted": true,
+        "key": "k",
+        "isComposing": true,
+        "value": "하"
+      },
+      {
+        "type": "keydown",
+        "id": "delayed-draft",
+        "trusted": true,
+        "key": "Process",
+        "isComposing": true,
+        "value": "하"
+      },
+      {
+        "type": "compositionupdate",
+        "id": "delayed-draft",
+        "trusted": true,
+        "data": "한",
+        "value": "하"
+      },
+      {
+        "type": "beforeinput",
+        "id": "delayed-draft",
+        "trusted": true,
+        "data": "한",
+        "inputType": "insertCompositionText",
+        "isComposing": true,
+        "value": "하"
+      },
+      {
+        "type": "input",
+        "id": "delayed-draft",
+        "trusted": true,
+        "data": "한",
+        "inputType": "insertCompositionText",
+        "isComposing": true,
+        "value": "한"
+      },
+      {
+        "type": "keyup",
+        "id": "delayed-draft",
+        "trusted": true,
+        "key": "s",
+        "isComposing": true,
+        "value": "한"
+      },
+      {
+        "type": "keydown",
+        "id": "delayed-draft",
+        "trusted": true,
+        "key": "Process",
+        "isComposing": true,
+        "value": "한"
+      },
+      {
+        "type": "compositionupdate",
+        "id": "delayed-draft",
+        "trusted": true,
+        "data": "",
+        "value": "한"
+      },
+      {
+        "type": "beforeinput",
+        "id": "delayed-draft",
+        "trusted": true,
+        "data": "",
+        "inputType": "insertCompositionText",
+        "isComposing": true,
+        "value": "한"
+      },
+      {
+        "type": "input",
+        "id": "delayed-draft",
+        "trusted": true,
+        "data": null,
+        "inputType": "insertCompositionText",
+        "isComposing": true,
+        "value": ""
+      },
+      {
+        "type": "compositionend",
+        "id": "delayed-draft",
+        "trusted": false,
+        "data": "",
+        "value": ""
+      },
+      {
+        "type": "beforeinput",
+        "id": "delayed-draft",
+        "trusted": true,
+        "data": "한",
+        "inputType": "insertText",
+        "isComposing": false,
+        "value": ""
+      },
+      {
+        "type": "input",
+        "id": "delayed-draft",
+        "trusted": true,
+        "data": "한",
+        "inputType": "insertText",
+        "isComposing": false,
+        "value": "한"
+      },
+      {
+        "type": "compositionstart",
+        "id": "delayed-draft",
+        "trusted": true,
+        "data": "",
+        "value": "한"
+      },
+      {
+        "type": "compositionupdate",
+        "id": "delayed-draft",
+        "trusted": true,
+        "data": "ㄱ",
+        "value": "한"
+      },
+      {
+        "type": "beforeinput",
+        "id": "delayed-draft",
+        "trusted": true,
+        "data": "ㄱ",
+        "inputType": "insertCompositionText",
+        "isComposing": true,
+        "value": "한"
+      },
+      {
+        "type": "input",
+        "id": "delayed-draft",
+        "trusted": true,
+        "data": "ㄱ",
+        "inputType": "insertCompositionText",
+        "isComposing": true,
+        "value": "한ㄱ"
+      },
+      {
+        "type": "keyup",
+        "id": "delayed-draft",
+        "trusted": true,
+        "key": "r",
+        "isComposing": true,
+        "value": "한ㄱ"
+      },
+      {
+        "type": "keydown",
+        "id": "delayed-draft",
+        "trusted": true,
+        "key": "Process",
+        "isComposing": true,
+        "value": "한ㄱ"
+      },
+      {
+        "type": "compositionupdate",
+        "id": "delayed-draft",
+        "trusted": true,
+        "data": "그",
+        "value": "한ㄱ"
+      },
+      {
+        "type": "beforeinput",
+        "id": "delayed-draft",
+        "trusted": true,
+        "data": "그",
+        "inputType": "insertCompositionText",
+        "isComposing": true,
+        "value": "한ㄱ"
+      },
+      {
+        "type": "input",
+        "id": "delayed-draft",
+        "trusted": true,
+        "data": "그",
+        "inputType": "insertCompositionText",
+        "isComposing": true,
+        "value": "한그"
+      },
+      {
+        "type": "keyup",
+        "id": "delayed-draft",
+        "trusted": true,
+        "key": "m",
+        "isComposing": true,
+        "value": "한그"
+      },
+      {
+        "type": "keydown",
+        "id": "delayed-draft",
+        "trusted": true,
+        "key": "Process",
+        "isComposing": true,
+        "value": "한그"
+      },
+      {
+        "type": "compositionupdate",
+        "id": "delayed-draft",
+        "trusted": true,
+        "data": "글",
+        "value": "한그"
+      },
+      {
+        "type": "beforeinput",
+        "id": "delayed-draft",
+        "trusted": true,
+        "data": "글",
+        "inputType": "insertCompositionText",
+        "isComposing": true,
+        "value": "한그"
+      },
+      {
+        "type": "input",
+        "id": "delayed-draft",
+        "trusted": true,
+        "data": "글",
+        "inputType": "insertCompositionText",
+        "isComposing": true,
+        "value": "한글"
+      },
+      {
+        "type": "keyup",
+        "id": "delayed-draft",
+        "trusted": true,
+        "key": "f",
+        "isComposing": true,
+        "value": "한글"
+      }
+    ],
+    "activations": []
+  },
+  "adopted": {
+    "once": true,
+    "status": "running",
+    "same": true,
+    "focused": true,
+    "value": "한글",
+    "model": "한글",
+    "composition": "active",
+    "activations": [
+      "delayed"
+    ]
+  },
+  "hydrationEnd": {
+    "value": "한글\n",
+    "model": "한글\n",
+    "composition": "inactive",
+    "events": [
+      {
+        "type": "keydown",
+        "id": "delayed-draft",
+        "trusted": true,
+        "key": "Control",
+        "isComposing": false,
+        "value": "\nserver <&> 🦊"
+      },
+      {
+        "type": "keydown",
+        "id": "delayed-draft",
+        "trusted": true,
+        "key": "a",
+        "isComposing": false,
+        "value": "\nserver <&> 🦊"
+      },
+      {
+        "type": "keyup",
+        "id": "delayed-draft",
+        "trusted": true,
+        "key": "Control",
+        "isComposing": false,
+        "value": "\nserver <&> 🦊"
+      },
+      {
+        "type": "keyup",
+        "id": "delayed-draft",
+        "trusted": true,
+        "key": "a",
+        "isComposing": false,
+        "value": "\nserver <&> 🦊"
+      },
+      {
+        "type": "keydown",
+        "id": "delayed-draft",
+        "trusted": true,
+        "key": "Backspace",
+        "isComposing": false,
+        "value": "\nserver <&> 🦊"
+      },
+      {
+        "type": "beforeinput",
+        "id": "delayed-draft",
+        "trusted": true,
+        "data": null,
+        "inputType": "deleteContentBackward",
+        "isComposing": false,
+        "value": "\nserver <&> 🦊"
+      },
+      {
+        "type": "input",
+        "id": "delayed-draft",
+        "trusted": true,
+        "data": null,
+        "inputType": "deleteContentBackward",
+        "isComposing": false,
+        "value": ""
+      },
+      {
+        "type": "keyup",
+        "id": "delayed-draft",
+        "trusted": true,
+        "key": "Backspace",
+        "isComposing": false,
+        "value": ""
+      },
+      {
+        "type": "keydown",
+        "id": "delayed-draft",
+        "trusted": true,
+        "key": "Process",
+        "isComposing": false,
+        "value": ""
+      },
+      {
+        "type": "compositionstart",
+        "id": "delayed-draft",
+        "trusted": true,
+        "data": "",
+        "value": ""
+      },
+      {
+        "type": "compositionupdate",
+        "id": "delayed-draft",
+        "trusted": true,
+        "data": "ㅎ",
+        "value": ""
+      },
+      {
+        "type": "beforeinput",
+        "id": "delayed-draft",
+        "trusted": true,
+        "data": "ㅎ",
+        "inputType": "insertCompositionText",
+        "isComposing": true,
+        "value": ""
+      },
+      {
+        "type": "input",
+        "id": "delayed-draft",
+        "trusted": true,
+        "data": "ㅎ",
+        "inputType": "insertCompositionText",
+        "isComposing": true,
+        "value": "ㅎ"
+      },
+      {
+        "type": "keyup",
+        "id": "delayed-draft",
+        "trusted": true,
+        "key": "g",
+        "isComposing": true,
+        "value": "ㅎ"
+      },
+      {
+        "type": "keydown",
+        "id": "delayed-draft",
+        "trusted": true,
+        "key": "Process",
+        "isComposing": true,
+        "value": "ㅎ"
+      },
+      {
+        "type": "compositionupdate",
+        "id": "delayed-draft",
+        "trusted": true,
+        "data": "하",
+        "value": "ㅎ"
+      },
+      {
+        "type": "beforeinput",
+        "id": "delayed-draft",
+        "trusted": true,
+        "data": "하",
+        "inputType": "insertCompositionText",
+        "isComposing": true,
+        "value": "ㅎ"
+      },
+      {
+        "type": "input",
+        "id": "delayed-draft",
+        "trusted": true,
+        "data": "하",
+        "inputType": "insertCompositionText",
+        "isComposing": true,
+        "value": "하"
+      },
+      {
+        "type": "keyup",
+        "id": "delayed-draft",
+        "trusted": true,
+        "key": "k",
+        "isComposing": true,
+        "value": "하"
+      },
+      {
+        "type": "keydown",
+        "id": "delayed-draft",
+        "trusted": true,
+        "key": "Process",
+        "isComposing": true,
+        "value": "하"
+      },
+      {
+        "type": "compositionupdate",
+        "id": "delayed-draft",
+        "trusted": true,
+        "data": "한",
+        "value": "하"
+      },
+      {
+        "type": "beforeinput",
+        "id": "delayed-draft",
+        "trusted": true,
+        "data": "한",
+        "inputType": "insertCompositionText",
+        "isComposing": true,
+        "value": "하"
+      },
+      {
+        "type": "input",
+        "id": "delayed-draft",
+        "trusted": true,
+        "data": "한",
+        "inputType": "insertCompositionText",
+        "isComposing": true,
+        "value": "한"
+      },
+      {
+        "type": "keyup",
+        "id": "delayed-draft",
+        "trusted": true,
+        "key": "s",
+        "isComposing": true,
+        "value": "한"
+      },
+      {
+        "type": "keydown",
+        "id": "delayed-draft",
+        "trusted": true,
+        "key": "Process",
+        "isComposing": true,
+        "value": "한"
+      },
+      {
+        "type": "compositionupdate",
+        "id": "delayed-draft",
+        "trusted": true,
+        "data": "",
+        "value": "한"
+      },
+      {
+        "type": "beforeinput",
+        "id": "delayed-draft",
+        "trusted": true,
+        "data": "",
+        "inputType": "insertCompositionText",
+        "isComposing": true,
+        "value": "한"
+      },
+      {
+        "type": "input",
+        "id": "delayed-draft",
+        "trusted": true,
+        "data": null,
+        "inputType": "insertCompositionText",
+        "isComposing": true,
+        "value": ""
+      },
+      {
+        "type": "compositionend",
+        "id": "delayed-draft",
+        "trusted": false,
+        "data": "",
+        "value": ""
+      },
+      {
+        "type": "beforeinput",
+        "id": "delayed-draft",
+        "trusted": true,
+        "data": "한",
+        "inputType": "insertText",
+        "isComposing": false,
+        "value": ""
+      },
+      {
+        "type": "input",
+        "id": "delayed-draft",
+        "trusted": true,
+        "data": "한",
+        "inputType": "insertText",
+        "isComposing": false,
+        "value": "한"
+      },
+      {
+        "type": "compositionstart",
+        "id": "delayed-draft",
+        "trusted": true,
+        "data": "",
+        "value": "한"
+      },
+      {
+        "type": "compositionupdate",
+        "id": "delayed-draft",
+        "trusted": true,
+        "data": "ㄱ",
+        "value": "한"
+      },
+      {
+        "type": "beforeinput",
+        "id": "delayed-draft",
+        "trusted": true,
+        "data": "ㄱ",
+        "inputType": "insertCompositionText",
+        "isComposing": true,
+        "value": "한"
+      },
+      {
+        "type": "input",
+        "id": "delayed-draft",
+        "trusted": true,
+        "data": "ㄱ",
+        "inputType": "insertCompositionText",
+        "isComposing": true,
+        "value": "한ㄱ"
+      },
+      {
+        "type": "keyup",
+        "id": "delayed-draft",
+        "trusted": true,
+        "key": "r",
+        "isComposing": true,
+        "value": "한ㄱ"
+      },
+      {
+        "type": "keydown",
+        "id": "delayed-draft",
+        "trusted": true,
+        "key": "Process",
+        "isComposing": true,
+        "value": "한ㄱ"
+      },
+      {
+        "type": "compositionupdate",
+        "id": "delayed-draft",
+        "trusted": true,
+        "data": "그",
+        "value": "한ㄱ"
+      },
+      {
+        "type": "beforeinput",
+        "id": "delayed-draft",
+        "trusted": true,
+        "data": "그",
+        "inputType": "insertCompositionText",
+        "isComposing": true,
+        "value": "한ㄱ"
+      },
+      {
+        "type": "input",
+        "id": "delayed-draft",
+        "trusted": true,
+        "data": "그",
+        "inputType": "insertCompositionText",
+        "isComposing": true,
+        "value": "한그"
+      },
+      {
+        "type": "keyup",
+        "id": "delayed-draft",
+        "trusted": true,
+        "key": "m",
+        "isComposing": true,
+        "value": "한그"
+      },
+      {
+        "type": "keydown",
+        "id": "delayed-draft",
+        "trusted": true,
+        "key": "Process",
+        "isComposing": true,
+        "value": "한그"
+      },
+      {
+        "type": "compositionupdate",
+        "id": "delayed-draft",
+        "trusted": true,
+        "data": "글",
+        "value": "한그"
+      },
+      {
+        "type": "beforeinput",
+        "id": "delayed-draft",
+        "trusted": true,
+        "data": "글",
+        "inputType": "insertCompositionText",
+        "isComposing": true,
+        "value": "한그"
+      },
+      {
+        "type": "input",
+        "id": "delayed-draft",
+        "trusted": true,
+        "data": "글",
+        "inputType": "insertCompositionText",
+        "isComposing": true,
+        "value": "한글"
+      },
+      {
+        "type": "keyup",
+        "id": "delayed-draft",
+        "trusted": true,
+        "key": "f",
+        "isComposing": true,
+        "value": "한글"
+      },
+      {
+        "type": "keydown",
+        "id": "delayed-draft",
+        "trusted": true,
+        "key": "Process",
+        "isComposing": true,
+        "value": "한글"
+      },
+      {
+        "type": "compositionupdate",
+        "id": "delayed-draft",
+        "trusted": true,
+        "data": "",
+        "value": "한글"
+      },
+      {
+        "type": "beforeinput",
+        "id": "delayed-draft",
+        "trusted": true,
+        "data": "",
+        "inputType": "insertCompositionText",
+        "isComposing": true,
+        "value": "한글"
+      },
+      {
+        "type": "input",
+        "id": "delayed-draft",
+        "trusted": true,
+        "data": null,
+        "inputType": "insertCompositionText",
+        "isComposing": true,
+        "value": "한"
+      },
+      {
+        "type": "compositionend",
+        "id": "delayed-draft",
+        "trusted": false,
+        "data": "",
+        "value": "한"
+      },
+      {
+        "type": "beforeinput",
+        "id": "delayed-draft",
+        "trusted": true,
+        "data": "글",
+        "inputType": "insertText",
+        "isComposing": false,
+        "value": "한"
+      },
+      {
+        "type": "input",
+        "id": "delayed-draft",
+        "trusted": true,
+        "data": "글",
+        "inputType": "insertText",
+        "isComposing": false,
+        "value": "한글"
+      },
+      {
+        "type": "keydown",
+        "id": "delayed-draft",
+        "trusted": true,
+        "key": "Enter",
+        "isComposing": false,
+        "value": "한글"
+      },
+      {
+        "type": "beforeinput",
+        "id": "delayed-draft",
+        "trusted": true,
+        "data": null,
+        "inputType": "insertLineBreak",
+        "isComposing": false,
+        "value": "한글"
+      },
+      {
+        "type": "input",
+        "id": "delayed-draft",
+        "trusted": true,
+        "data": null,
+        "inputType": "insertLineBreak",
+        "isComposing": false,
+        "value": "한글\n"
+      },
+      {
+        "type": "keyup",
+        "id": "delayed-draft",
+        "trusted": true,
+        "key": "Enter",
+        "isComposing": false,
+        "value": "한글\n"
+      }
+    ],
+    "failures": []
+  },
+  "disposed": {
+    "entries": 0,
+    "eventBindings": 0,
+    "cleanupSlots": 0,
+    "drafts": 0,
+    "forms": 0,
+    "foreignRegions": 0,
+    "rawRegions": 0,
+    "resetForms": 0,
+    "resetTimers": 0,
+    "pendingOrders": 0,
+    "immediateCleanups": 0,
+    "templates": 0
+  },
+  "controlsAccessibility": [
+    {
+      "name": "",
+      "role": "section",
+      "attributes": {
+        "text-align": "left",
+        "tag": "div",
+        "id": "app",
+        "display": "block"
+      },
+      "description": "",
+      "states": [
+        "enabled",
+        "sensitive",
+        "showing",
+        "visible"
+      ],
+      "interfaces": [
+        "Accessible",
+        "Action",
+        "Collection",
+        "Component",
+        "Document",
+        "Hypertext",
+        "Hyperlink",
+        "Text"
+      ],
+      "text": "￼",
+      "actions": [
+        "doDefault",
+        "showContextMenu"
+      ]
+    },
+    {
+      "name": "Name",
+      "role": "entry",
+      "attributes": {
+        "tag": "input",
+        "id": "text",
+        "text-model": "a1",
+        "html-input-name": "text",
+        "text-input-type": "text",
+        "name-from": "related-element",
+        "display": "inline-block",
+        "explicit-name": "true",
+        "text-align": "left"
+      },
+      "description": "",
+      "states": [
+        "editable",
+        "enabled",
+        "focusable",
+        "sensitive",
+        "showing",
+        "single-line",
+        "visible",
+        "selectable-text"
+      ],
+      "interfaces": [
+        "Accessible",
+        "Action",
+        "Collection",
+        "Component",
+        "Document",
+        "Hyperlink",
+        "Text"
+      ],
+      "text": "Alex",
+      "actions": [
+        "activate",
+        "showContextMenu"
+      ]
+    },
+    {
+      "name": "Notes",
+      "role": "entry",
+      "attributes": {
+        "text-model": "a1",
+        "explicit-name": "true",
+        "text-align": "left",
+        "tag": "textarea",
+        "id": "notes",
+        "name-from": "related-element",
+        "display": "inline-block"
+      },
+      "description": "",
+      "states": [
+        "editable",
+        "enabled",
+        "focusable",
+        "multi-line",
+        "sensitive",
+        "showing",
+        "visible",
+        "selectable-text"
+      ],
+      "interfaces": [
+        "Accessible",
+        "Action",
+        "Collection",
+        "Component",
+        "Document",
+        "Hyperlink",
+        "Text"
+      ],
+      "text": "One\nTwo",
+      "actions": [
+        "activate",
+        "showContextMenu"
+      ]
+    },
+    {
+      "name": "Amount",
+      "role": "entry",
+      "attributes": {
+        "tag": "input",
+        "id": "decimal",
+        "text-model": "a1",
+        "html-input-name": "decimal",
+        "text-input-type": "text",
+        "name-from": "related-element",
+        "display": "inline-block",
+        "explicit-name": "true",
+        "text-align": "left"
+      },
+      "description": "",
+      "states": [
+        "editable",
+        "enabled",
+        "focusable",
+        "sensitive",
+        "showing",
+        "single-line",
+        "visible",
+        "selectable-text"
+      ],
+      "interfaces": [
+        "Accessible",
+        "Action",
+        "Collection",
+        "Component",
+        "Document",
+        "Hyperlink",
+        "Text"
+      ],
+      "text": "-.",
+      "actions": [
+        "activate",
+        "showContextMenu"
+      ]
+    },
+    {
+      "name": "Enabled",
+      "role": "check box",
+      "attributes": {
+        "tag": "input",
+        "id": "enabled",
+        "html-input-name": "enabled",
+        "name-from": "related-element",
+        "display": "inline-block",
+        "explicit-name": "true",
+        "checkable": "true",
+        "text-align": "left"
+      },
+      "description": "",
+      "states": [
+        "checked",
+        "enabled",
+        "focusable",
+        "sensitive",
+        "showing",
+        "visible",
+        "checkable"
+      ],
+      "interfaces": [
+        "Accessible",
+        "Action",
+        "Collection",
+        "Component",
+        "Document",
+        "Hypertext",
+        "Hyperlink",
+        "Text"
+      ],
+      "text": "",
+      "actions": [
+        "uncheck",
+        "showContextMenu"
+      ]
+    },
+    {
+      "name": "Choice",
+      "role": "combo box",
+      "attributes": {
+        "setsize": "2",
+        "id": "choice",
+        "haspopup": "menu",
+        "tag": "select",
+        "name-from": "related-element",
+        "posinset": "2",
+        "display": "inline-block",
+        "explicit-name": "true",
+        "text-align": "left"
+      },
+      "description": "",
+      "states": [
+        "enabled",
+        "expandable",
+        "focusable",
+        "focused",
+        "sensitive",
+        "showing",
+        "visible",
+        "has-popup"
+      ],
+      "interfaces": [
+        "Accessible",
+        "Action",
+        "Collection",
+        "Component",
+        "Document",
+        "Hypertext",
+        "Hyperlink",
+        "Text"
+      ],
+      "text": "￼",
+      "actions": [
+        "open",
+        "showContextMenu"
+      ]
+    },
+    {
+      "name": "Submit",
+      "role": "button",
+      "attributes": {
+        "text-align": "center",
+        "tag": "button",
+        "id": "submit",
+        "name-from": "contents",
+        "display": "inline-block"
+      },
+      "description": "",
+      "states": [
+        "enabled",
+        "focusable",
+        "sensitive",
+        "showing",
+        "visible",
+        "is-default"
+      ],
+      "interfaces": [
+        "Accessible",
+        "Action",
+        "Collection",
+        "Component",
+        "Document",
+        "Hypertext",
+        "Hyperlink",
+        "Text"
+      ],
+      "text": "Submit",
+      "actions": [
+        "press",
+        "showContextMenu"
+      ]
+    },
+    {
+      "name": "Reset",
+      "role": "button",
+      "attributes": {
+        "text-align": "center",
+        "tag": "button",
+        "id": "reset",
+        "name-from": "contents",
+        "display": "inline-block"
+      },
+      "description": "",
+      "states": [
+        "enabled",
+        "focusable",
+        "sensitive",
+        "showing",
+        "visible"
+      ],
+      "interfaces": [
+        "Accessible",
+        "Action",
+        "Collection",
+        "Component",
+        "Document",
+        "Hypertext",
+        "Hyperlink",
+        "Text"
+      ],
+      "text": "Reset",
+      "actions": [
+        "press",
+        "showContextMenu"
+      ]
+    },
+    {
+      "name": "",
+      "role": "status bar",
+      "attributes": {
+        "container-busy": "false",
+        "atomic": "true",
+        "id": "submissions",
+        "tag": "output",
+        "live": "polite",
+        "display": "inline",
+        "container-relevant": "additions text",
+        "container-live": "polite",
+        "container-atomic": "true",
+        "relevant": "additions text",
+        "text-align": "left"
+      },
+      "description": "",
+      "states": [
+        "enabled",
+        "sensitive",
+        "showing",
+        "visible"
+      ],
+      "interfaces": [
+        "Accessible",
+        "Action",
+        "Collection",
+        "Component",
+        "Document",
+        "Hypertext",
+        "Hyperlink",
+        "Text"
+      ],
+      "text": "0",
+      "actions": [
+        "doDefault",
+        "showContextMenu"
+      ]
+    }
+  ],
+  "orcaSpeech": [
+    "05:58:58.134591 - SPEECH OUTPUT: 'Lean Web System Input - Chromium frame' {'established': False}",
+    "05:58:58.192268 - SPEECH OUTPUT: 'main content' {'established': False}",
+    "05:58:58.192346 - SPEECH OUTPUT: 'Example form' {'established': False}",
+    "05:58:58.192367 - SPEECH OUTPUT: 'Name entry.' {'established': False}",
+    "05:58:59.570266 - SPEECH OUTPUT: 'tab' {'established': False}",
+    "05:59:00.438327 - SPEECH OUTPUT: 'insert' {'established': False}",
+    "05:59:00.562744 - SPEECH OUTPUT: 'insert' {'established': False}",
+    "05:59:01.255617 - SPEECH OUTPUT: 'left shift' {'established': False}",
+    "05:59:01.258927 - SPEECH OUTPUT: 'A' {'established': False, 'average-pitch': 7.0}",
+    "05:59:01.306288 - SPEECH OUTPUT: 'l' {'established': False}",
+    "05:59:01.356623 - SPEECH OUTPUT: 'e' {'established': False}",
+    "05:59:01.406854 - SPEECH OUTPUT: 'x' {'established': False}",
+    "05:59:01.661517 - SPEECH OUTPUT: 'tab' {'established': False}",
+    "05:59:01.837999 - SPEECH OUTPUT: 'Notes entry.' {'established': False}",
+    "05:59:01.994367 - SPEECH OUTPUT: 'left shift' {'established': False}",
+    "05:59:01.997964 - SPEECH OUTPUT: 'O' {'established': False, 'average-pitch': 7.0}",
+    "05:59:02.045757 - SPEECH OUTPUT: 'n' {'established': False}",
+    "05:59:02.095737 - SPEECH OUTPUT: 'e' {'established': False}",
+    "05:59:02.349837 - SPEECH OUTPUT: 'return' {'established': False}",
+    "05:59:02.515970 - SPEECH OUTPUT: 'left shift' {'established': False}",
+    "05:59:02.520241 - SPEECH OUTPUT: 'T' {'established': False, 'average-pitch': 7.0}",
+    "05:59:02.566748 - SPEECH OUTPUT: 'w' {'established': False}",
+    "05:59:02.616856 - SPEECH OUTPUT: 'o' {'established': False}",
+    "05:59:02.871541 - SPEECH OUTPUT: 'tab' {'established': False}",
+    "05:59:03.048459 - SPEECH OUTPUT: 'Amount entry.' {'established': False}",
+    "05:59:03.205073 - SPEECH OUTPUT: '-' {'established': False}",
+    "05:59:03.255115 - SPEECH OUTPUT: '.' {'established': False}",
+    "05:59:03.510522 - SPEECH OUTPUT: 'tab' {'established': False}",
+    "05:59:03.529807 - SPEECH OUTPUT: 'Enabled check box not checked.' {'established': False}",
+    "05:59:03.677569 - SPEECH OUTPUT: 'space' {'established': False}",
+    "05:59:03.706952 - SPEECH OUTPUT: 'checked' {'established': False}",
+    "05:59:03.845272 - SPEECH OUTPUT: 'tab' {'established': False}",
+    "05:59:03.861345 - SPEECH OUTPUT: 'Choice combo box First.' {'established': False}",
+    "05:59:03.861372 - SPEECH OUTPUT: 'opens menu' {'established': False}",
+    "05:59:04.031168 - SPEECH OUTPUT: 'Second.' {'established': False}",
+    "05:59:04.412069 - SPEECH OUTPUT: 'tab' {'established': False}",
+    "05:59:04.434605 - SPEECH OUTPUT: 'Submit button' {'established': False}",
+    "05:59:04.577733 - SPEECH OUTPUT: 'return' {'established': False}",
+    "05:59:04.981846 - SPEECH OUTPUT: 'Enabled check box not checked.' {'established': False}",
+    "05:59:05.403491 - SPEECH OUTPUT: 'Submit button' {'established': False}",
+    "05:59:05.805818 - SPEECH OUTPUT: 'Reset button' {'established': False}"
+  ],
+  "controlDisposal": {
+    "entries": 0,
+    "eventBindings": 0,
+    "cleanupSlots": 0,
+    "drafts": 0,
+    "forms": 0,
+    "foreignRegions": 0,
+    "rawRegions": 0,
+    "resetForms": 0,
+    "resetTimers": 0,
+    "pendingOrders": 0,
+    "immediateCleanups": 0,
+    "templates": 0
+  },
+  "status": "passed",
+  "summary": {
+    "system": "NixOS X11",
+    "browser": "138.0.7204.49",
+    "ime": "IBus Hangul",
+    "orca": "47.2",
+    "composition": "passed",
+    "hydration": "passed",
+    "keyboard": "passed",
+    "atspi": "passed",
+    "orcaPresentation": "passed",
+    "audio": "disabled; generated speech messages checked"
+  },
+  "finishedUtc": "2026-09-12T05:59:06.149450+00:00",
+  "limitations": [
+    "XTEST sends OS keyboard input through IBus; this is not a physical keyboard or human usability session.",
+    "Speech synthesis and braille output are disabled; generated Orca presentation messages are checked.",
+    "This run covers the selected Linux headed Chromium GTK3 combination. Firefox and WebKit real OS composition remain unverified."
+  ],
+  "sourceSha256": {
+    "BUILD.bazel": "801ad692374dbc2d5324408b1a6faafa8a234a5b638662bf6db75b87e1e37ecd",
+    "Program.lean": "0f5fb74f623c4c9b7a071f2db56f691ce91759cf33c9b02a9ac65f2dca34a716",
+    "README.md": "ada1be3839c833446eb403093f5fc68881d6039fe596b671b697e41a0d9d14f0",
+    "atspi.py": "833210752518becd1cfe535fbc85b8e0b6c67500205faa30fc0ae24bd49ad9a3",
+    "checks.mjs": "4b37ca1c749d8cda3c71860e9ae648f99807064cc41da5b3a5df2f6cbd53d5ac",
+    "index.html": "464c97f9cf0537d0ad8528c7e871cff9f44847c18481be37c254fdbb176f12e3",
+    "main.mjs": "9d51d55919c7c36e4affbb100b54a731eb17241bc57f999da6d1a3d9cfaebb29",
+    "session.mjs": "25f588c52dce48f7c79f78914b7c4c6fd16287c585efd1fe3892006e9da5cc50",
+    "system.test.mjs": "2599d60d802c489c9aaa5eb15fe6f5183f3f4d3fb2d903ef05ce48b4edc84262",
+    "tools.bzl": "254ca0104be6e9b3644bcc0bad769dadb273d9a0fa8f2b1e64941f54d383561b"
+  }
+}

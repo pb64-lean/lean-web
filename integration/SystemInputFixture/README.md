@@ -1,0 +1,11 @@
+Run `bazel test //integration/SystemInputFixture:system_test --test_output=errors` on Linux with Nix. The manual target creates a private Xvfb display, D-Bus session, IBus service, and accessibility bus. It uses the repository's pinned Nix packages and leaves desktop preferences unchanged.
+
+The selected system combination is NixOS 25.11, X11/Xvfb 21.1.16, headed Chromium 138.0.7204.49 with GTK3, IBus 1.5.30 with Hangul 1.5.5 using the two-set Korean layout, AT-SPI 2.54.1, and Orca 47.2. The headed Chromium executable differs from the pinned Chromium headless shell used by the three-engine browser suite.
+
+XTEST keystrokes pass through the actual IBus engine. The combined editor checks composing drafts, deferred keyed movement, retained focus, native edit delivery, keyboard submission, and accessible validation errors. The server fixture activates an island during composition and checks live draft adoption, retained textarea identity, once-only activation, and disposal.
+
+The controls fixture uses all public Forms helpers. It checks keyboard editing and navigation, accessible names, roles, states, text, and AT-SPI actions. Orca runs with speech and braille output disabled; its generated speech messages are checked. The test enters Orca's sticky focus mode with Insert+A twice and requests text-field presentation with its keypad-Enter Where Am I command. Automatic announcements can differ with browser accessibility event ordering. These checks do not assess audible speech quality, a braille device, or human screen-reader usability.
+
+The retained results include the actual versions, browser event traces, accessible control data, and Orca presentation messages. Raw logs are written to Bazel's undeclared test outputs. Firefox real IME composition is unverified. The pinned WebKit package supplies the WPE headless executable and lacks the GTK executable needed for this headed test. Other operating systems, IME engines, and assistive technologies need separate checks.
+
+Relevant interfaces: [IBus input processing](https://ibus.github.io/docs/ibus-1.5/IBusEngine.html), [AT-SPI text and actions](https://gnome.pages.gitlab.gnome.org/at-spi2-core/libatspi/class.Accessible.html), and [Orca form navigation](https://gnome.pages.gitlab.gnome.org/orca/help/preferences_web.html).

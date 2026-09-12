@@ -2,6 +2,12 @@ load("@rules_lean//lean:defs.bzl", "lean_library")
 load("//build:javascript.bzl", "lean_js_module")
 load("//build:browser.bzl", "browser_test")
 
+filegroup(
+    name = "system_input_data",
+    srcs = [":program", "main.mjs", "index.html"],
+    visibility = ["//integration/SystemInputFixture:__pkg__"],
+)
+
 lean_library(
     name = "Program",
     srcs = ["Program.lean"],
