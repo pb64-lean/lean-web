@@ -269,7 +269,14 @@ def Numeric.clamp [ArithmeticDimension kind] (minimum preferred maximum : Numeri
 
 instance [ArithmeticDimension kind] : Add (Numeric kind) := ⟨Numeric.add⟩
 instance [ArithmeticDimension kind] : Sub (Numeric kind) := ⟨Numeric.sub⟩
-instance [ArithmeticDimension kind] : Neg (Numeric kind) := ⟨fun value => value.scale (number (-1))⟩
+def Numeric.neg [ArithmeticDimension kind] (value : Numeric kind) : Numeric kind :=
+  match value.value with
+  | .number scalar => ⟨.number (-scalar)⟩
+  | .dimension scalar unit => ⟨.dimension (-scalar) unit⟩
+  | .percentage scalar => ⟨.percentage (-scalar)⟩
+  | _ => value.scale (number (-1))
+
+instance [ArithmeticDimension kind] : Neg (Numeric kind) := ⟨Numeric.neg⟩
 
 private def length (unit : String) (value : Decimal) : Length := ⟨.dimension value unit⟩
 def px := length "px"
