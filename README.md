@@ -171,15 +171,15 @@ The performance fixtures retain a reproducible desktop simulation in
 [`profile.json`](integration/BenchmarkFixture/profile.json): Ryzen 9 7950X,
 Linux, pinned Chromium, 6× CPU slowdown, and a 10 Mbit/s, 100 ms network profile.
 This is a simulated configuration, not a physical low-end-device measurement.
-At revision `5fd884f`, the combined browser workload transferred 80,051 gzip bytes
-of JavaScript; counter startup median was 217 ms and keyed editing p95 was 76 ms.
+At revision `ea0279d`, the combined browser workload transferred 84,451 gzip bytes
+of JavaScript; counter startup median was 220.7 ms and keyed editing p95 was 84 ms.
 The fixed 6,000-cycle warmup followed by 1,000 measured mount/dispose cycles passed
 the total-heap trend check, with zero owned resources after every disposal.
-The SSR workload's three islands started in a median 632.1 ms, with editing p95
+The SSR workload's three islands started in a median 630.8 ms, with editing p95
 at the measurement's conservative 20 ms upper bound. Raw samples, dispersion,
 conditions, and measurement limits are retained in the
-[`browser`](integration/BenchmarkFixture/results/browser-5fd884f.json),
-[`SSR`](integration/BenchmarkFixture/results/ssr-5fd884f.json), and
+[`browser`](integration/BenchmarkFixture/results/browser-ea0279d.json),
+[`SSR`](integration/BenchmarkFixture/results/ssr-ea0279d.json), and
 [`warmup qualification`](integration/BenchmarkFixture/results/lifetime-qualification.json)
 results. These manual tests run with
 `bazel test //integration/BenchmarkFixture:benchmark_test` and
@@ -445,6 +445,12 @@ artifact. Optional `application`, `application_arguments`, and
 `LEAN_WEB_DEV_ARTIFACT`. Preview does not proxy API requests to that process.
 A replacement process starts after the old one stops; readiness failure shows an
 error and retains the static artifact, without restarting the old process.
+
+The [development measurements](integration/DevFixture/results/development-20260912.json)
+include initial build, source/asset rebuild, failed build, and recovery timings.
+They describe one run of each phase on the named host; dispersion is not estimated
+from a single run. The test copies declared SDK inputs into an isolated workspace
+and checks that unrelated theorem outputs stay cached during application edits.
 
 `createInspector` in `runtime/inspector.mjs` requires explicit `projectInput` and
 `projectState` functions for bounded snapshots. Pass its `trace` to the mount,
