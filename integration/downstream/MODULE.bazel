@@ -10,6 +10,33 @@ bazel_dep(name = "lean-web", version = "0.1.0", repo_name = "lean_web")
 local_path_override(module_name = "lean-web", path = "../..")
 
 # Bzlmod applies overrides only from the root module.
+bazel_dep(name = "http-lean", version = "0.1.0", repo_name = "http_lean")
+git_override(
+    module_name = "http-lean",
+    remote = "https://github.com/pb64-lean/http-lean.git",
+    commit = "6fa3cb38444ec7875c7d52e8de53082fc3e94222",
+    patches = ["//:http-lean.patch"],
+    patch_strip = 1,
+)
+
+bazel_dep(name = "lean-process", version = "0.1.0", repo_name = "lean_process")
+git_override(
+    module_name = "lean-process",
+    remote = "https://github.com/pb64-lean/lean-process.git",
+    commit = "58552baaf63760c521214291584be2b218b3b439",
+)
+
+git_override(
+    module_name = "http2-lean",
+    remote = "https://github.com/pb64-lean/http2-lean.git",
+    commit = "4dfaa5686ccdc3e90251d7146496a9708d2752d1",
+)
+git_override(
+    module_name = "tls13-lean",
+    remote = "https://github.com/pb64-lean/tls13-lean.git",
+    commit = "4fa14fe068d9ea17c85294a6a27c224b2de5cddb",
+)
+
 bazel_dep(name = "rules_lean", version = "0.1.0")
 archive_override(
     module_name = "rules_lean",

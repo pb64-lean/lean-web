@@ -4,6 +4,8 @@ load("@lean_web//build:node.bzl", "node_test")
 
 package(default_visibility = ["//visibility:private"])
 
+exports_files(["http-lean.patch"])
+
 lean_lsp_server(
     name = "lean_lsp",
     testonly = True,
