@@ -17,10 +17,8 @@ Bazel builds.
 
 HTTP header validation, URI encoding, origin parsing, bounded body collection,
 and response conversion use `http-lean`. Workspace persistence uses the native
-filesystem bindings from `lean-process`. Both dependencies are pinned. The
-[`http-lean` patch](third_party/http-lean.patch) supplies the shared HTTP helpers;
-Bazel applies it during dependency resolution, and `lake update` applies the
-same patch for editor builds.
+filesystem bindings from `lean-process`. Bazel and Lake pin both dependencies
+to their upstream commits.
 
 ```sh
 bazel build //...

@@ -11,9 +11,7 @@ bazel_dep(name = "http-lean", version = "0.1.0", repo_name = "http_lean")
 git_override(
     module_name = "http-lean",
     remote = "https://github.com/pb64-lean/http-lean.git",
-    commit = "6fa3cb38444ec7875c7d52e8de53082fc3e94222",
-    patches = ["//third_party:http-lean.patch"],
-    patch_strip = 1,
+    commit = "ef0930c6450e831770edae79796fcba2fd427822",
 )
 
 bazel_dep(name = "lean-process", version = "0.1.0", repo_name = "lean_process")

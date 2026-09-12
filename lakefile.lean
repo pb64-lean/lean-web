@@ -7,24 +7,9 @@ package «lean-web» where
   license := "Apache-2.0"
 
 require «http-lean» from git "https://github.com/pb64-lean/http-lean.git" @
-  "6fa3cb38444ec7875c7d52e8de53082fc3e94222"
+  "ef0930c6450e831770edae79796fcba2fd427822"
 require «lean-process» from git "https://github.com/pb64-lean/lean-process.git" @
   "58552baaf63760c521214291584be2b218b3b439"
-
-post_update pkg do
-  let some http := (← getWorkspace).packages.find? (fun dependency =>
-      dependency.baseName == Lean.Name.mkSimple "http-lean")
-    | error "HTTP dependency is missing"
-  let patch ← IO.FS.realPath (pkg.dir / "third_party" / "http-lean.patch")
-  let run (args : Array String) := IO.Process.output {
-    cmd := "git", args := #["-C", http.dir.toString, "apply"] ++ args ++ #[patch.toString] }
-  let checked ← run #["--check"]
-  if checked.exitCode == 0 then
-    let applied ← run #[]
-    unless applied.exitCode == 0 do error applied.stderr
-  else
-    let applied ← run #["--reverse", "--check"]
-    unless applied.exitCode == 0 do error "HTTP dependency differs from the pinned patch"
 
 @[default_target]
 lean_lib Web where

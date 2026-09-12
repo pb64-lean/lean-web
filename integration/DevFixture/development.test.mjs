@@ -39,7 +39,7 @@ test("real incremental Bazel development, errors, fresh reload and server lifeti
   const outputBase = join(directory, "bazel-output");
   await mkdir(join(workspace, "integration/DevFixture"), { recursive: true });
   for (const file of ["MODULE.bazel", "MODULE.bazel.lock", "BUILD.bazel", ".bazelversion", "lean-toolchain", "LICENSE", "README.md"]) await cp(new URL(file, sdk), join(workspace, file), { dereference: true });
-  for (const folder of ["lean", "runtime", "build", "third_party"]) await cp(new URL(folder, sdk), join(workspace, folder), { recursive: true, dereference: true });
+  for (const folder of ["lean", "runtime", "build"]) await cp(new URL(folder, sdk), join(workspace, folder), { recursive: true, dereference: true });
   for (const file of ["Program.lean", "Provider.lean", "provider.mjs", "main.mjs", "page.html", "style.css", "BUILD.bazel"]) await cp(new URL(file, import.meta.url), join(workspace, "integration/DevFixture", file), { dereference: true });
   assert.equal((await lstat(join(workspace, "integration/DevFixture/Program.lean"))).isSymbolicLink(), false);
   const moduleSources = JSON.parse(await readFile(new URL("development_modules.json", import.meta.url), "utf8"));

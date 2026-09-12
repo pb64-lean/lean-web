@@ -23,8 +23,6 @@ filegroup(
         "README.md",
         "lean-toolchain",
         "//build:sources",
-        "//third_party:http-lean.patch",
-        "//third_party:BUILD.bazel",
         "//lean/Web:sources",
         "//runtime:sources",
     ],
