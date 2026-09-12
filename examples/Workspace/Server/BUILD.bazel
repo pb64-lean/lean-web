@@ -1,0 +1,24 @@
+load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library")
+load("//build:native-server.bzl", "native_server")
+
+package(default_visibility = ["//visibility:public"])
+
+lean_library(
+    name = "Native",
+    srcs = ["Storage.lean", "Native.lean"],
+    strip_module_prefix = "examples",
+    deps = ["//examples/Workspace:Model", "//lean/Web/Server/Native", "//lean/Web/Codec", "@lean_process//lean/ProcessGuard:runtime"],
+)
+
+lean_binary(
+    name = "main",
+    srcs = ["Main.lean"],
+    strip_module_prefix = "examples",
+    deps = [":Native"],
+)
+
+native_server(
+    name = "server_artifact",
+    executable = ":main",
+    site = "//examples/Workspace:dist",
+)

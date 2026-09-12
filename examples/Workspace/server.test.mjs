@@ -1,14 +1,49 @@
 import assert from "node:assert/strict";
 import { request } from "node:http";
-import { mkdtemp, mkdir, readFile, readdir, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { cp, mkdtemp, mkdir, readFile, readdir, realpath, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import * as api from "./server_program.mjs";
-import { startWorkspaceServer } from "./server.mjs";
 
 const siteDirectory = fileURLToPath(new URL("./dist", import.meta.url));
+const executable = fileURLToPath(new URL("./Server/main", import.meta.url));
+
+async function startWorkspaceServer({ siteDirectory, dataFile, port = 0, hostname = "127.0.0.1",
+  program = executable, environment = process.env }) {
+  const child = spawn(program, ["--site", siteDirectory, "--host", hostname,
+    "--port", String(port), "--data", dataFile], { stdio: ["ignore", "pipe", "pipe"], env: environment });
+  let output = "", errors = "";
+  child.stderr.on("data", chunk => { errors += chunk; });
+  const url = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => { child.kill("SIGKILL"); reject(new Error("Server startup timed out: " + errors)); }, 15000);
+    child.once("error", error => { clearTimeout(timer); reject(error); });
+    child.once("exit", code => { clearTimeout(timer); reject(new Error("Server exited " + code + ": " + errors)); });
+    child.stdout.on("data", chunk => {
+      output += chunk;
+      if (output.includes("\n")) {
+        clearTimeout(timer);
+        try { resolve(JSON.parse(output.split("\n")[0]).url); } catch (error) { child.kill("SIGKILL"); reject(error); }
+      }
+    });
+  });
+  let stopped;
+  return { url, close() {
+    return stopped ??= (async () => {
+      if (child.exitCode === null && child.signalCode === null) {
+        const done = once(child, "exit");
+        child.kill("SIGTERM");
+        const timer = setTimeout(() => child.kill("SIGKILL"), 15000);
+        try { await done; } finally { clearTimeout(timer); }
+      }
+      assert.equal(child.exitCode, 0, errors);
+      assert.equal(errors, "");
+    })();
+  } };
+}
 
 async function fixture(run, initial) {
   const directory = await mkdtemp(join(tmpdir(), "lean-workspace-"));
@@ -44,6 +79,7 @@ test("compiled Lean mutations persist create, update, delete, and restore across
     let state = await workspace(f.server);
     assert.deepEqual(state, JSON.parse(api.initialWorkspace()));
     assert.equal(api.validateWorkspace(await readFile(f.dataFile, "utf8")), "");
+    assert.equal((await stat(f.dataFile)).mode & 0o777, 0o600);
     const nextId = state.nextId;
     let response = await send(f.server, command(state, "create", draft(state)), { origin: f.server.url });
     assert.equal(response.status, 200);
@@ -252,4 +288,34 @@ test("the same origin serves direct page routes and keeps private paths unavaila
     assert.match(response.headers.get("cache-control"), /immutable/);
     assert.equal(response.headers.get("x-content-type-options"), "nosniff");
   });
+});
+
+
+test("relocated native deployment saves and restores private data with an empty PATH", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "harbor-deployment-"));
+  const artifact = join(directory, "site");
+  const dataFile = join(directory, "private", "workspace.json");
+  let server;
+  try {
+    await cp(fileURLToPath(new URL("./Server/server_artifact", import.meta.url)), artifact,
+      { recursive: true, dereference: true });
+    const options = { siteDirectory: artifact, dataFile, hostname: "localhost",
+      program: join(artifact, "run"), environment: { PATH: "" } };
+    server = await startWorkspaceServer(options);
+    const before = await workspace(server);
+    const response = await send(server, command(before, "create", draft(before, "Saved by the native deployment")));
+    assert.equal(response.status, 200);
+    const saved = await response.json();
+    assert.equal(saved.revision, "1");
+    assert.deepEqual(JSON.parse(await readFile(dataFile, "utf8")), saved);
+    await server.close();
+    server = await startWorkspaceServer(options);
+    assert.deepEqual(await workspace(server), saved);
+    const page = await fetch(server.url + "/tasks", { headers: { accept: "text/html" } });
+    assert.equal(page.status, 200);
+    assert.match(await page.text(), /<html/i);
+  } finally {
+    await server?.close();
+    await rm(directory, { recursive: true, force: true });
+  }
 });

@@ -143,11 +143,20 @@ private def excluded (exclusions : List String) (path : String) : Bool :=
   exclusions.any fun excludedPath =>
     path == String.ofList (excludedPath.toList.take (excludedPath.length - 1)) || path.startsWith excludedPath
 
+def resolveDirectory (directory : System.FilePath) : IO System.FilePath := do
+  let assets ← IO.FS.realPath (directory / "manifests" / "assets.json")
+  let some manifests := assets.parent | throw <| IO.userError "WEB_SITE_DIRECTORY"
+  let some root := manifests.parent | throw <| IO.userError "WEB_SITE_DIRECTORY"
+  unless assets == root / "manifests" / "assets.json" &&
+      (← IO.FS.realPath (directory / "manifests" / "routes.json")) == root / "manifests" / "routes.json" do
+    throw <| IO.userError "WEB_SITE_MANIFEST_PATH: Static site manifests must come from the same artifact"
+  return root
+
 def load (directory : System.FilePath) (options : SiteOptions := {}) : IO Site := do
   let .ok () := options.limits.validate | throw <| IO.userError "WEB_SITE_LIMITS"
   unless options.maxAssets > 0 && options.totalBytes > 0 && options.manifest.maxBytes > 0 do
     throw <| IO.userError "WEB_SITE_LIMITS"
-  let root ← IO.FS.realPath directory
+  let root ← resolveDirectory directory
   unless ← root.isDir do throw <| IO.userError "WEB_SITE_DIRECTORY"
   let publicRoot ← IO.FS.realPath (root / "public")
   unless publicRoot == root / "public" && (← publicRoot.isDir) do
@@ -166,6 +175,8 @@ def load (directory : System.FilePath) (options : SiteOptions := {}) : IO Site :
   let mut total := 0
   for asset in assets do
     unless filePath asset.path && !(names.contains asset.path) do throw <| IO.userError "WEB_SITE_ASSET_PATH"
+    unless (← IO.FS.realPath (directory / "public" / asset.path)) == root / "public" / asset.path do
+      throw <| IO.userError "WEB_SITE_ASSET_PATH: Static site files must come from the same artifact"
     total := total + asset.bytes
     unless asset.bytes ≤ options.limits.responseBytes && total ≤ options.totalBytes do
       throw <| IO.userError "WEB_SITE_ASSET_LIMIT"
