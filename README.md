@@ -2,6 +2,9 @@
 
 A Lean 4 web library scaffold. The public module is `Web`.
 
+The [framework specification](SPEC.md) defines the intended architecture,
+runtime behavior, and implementation milestones.
+
 ## Build and test
 
 Bazel is the authoritative build. Install Bazelisk, Nix, and a C/C++ toolchain.
