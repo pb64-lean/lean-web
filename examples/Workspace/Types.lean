@@ -80,7 +80,7 @@ inductive Operation where
   | load
   | save (body : String)
 
-def effects : EffectSig := ⟨Operation, fun _ => Workspace, fun _ => String⟩
+def effects : EffectSig := ⟨Operation, fun _ => Except String Workspace, fun _ => String⟩
 
 inductive Msg where
   | navigate (path : String)

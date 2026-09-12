@@ -79,10 +79,14 @@ export function mountApplication(host, props, options = {}, application) {
     dispatch: (...args) => scheduler.dispatch(...args),
     onError: error => options.onCleanupError ? options.onCleanupError([error]) : report(error),
   });
+  let hostDisposed = false;
   const disposeHost = () => {
+    if (hostDisposed) return;
+    hostDisposed = true;
     observer?.disconnect();
     outputListeners.clear();
-    renderer.dispose();
+    try { renderer.dispose(); }
+    finally { options.onDispose?.(); }
   };
   const fallback = (error) => {
     disposeHost();

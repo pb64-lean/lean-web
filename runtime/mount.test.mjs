@@ -1,4 +1,5 @@
 import { mountComponent, MountError } from "./mount.mjs";
+import { startBrowserApplication } from "./application.mjs";
 import { VIEW_FORMAT } from "./version.mjs";
 
 const assert = (condition, message) => { if (!condition) throw new Error(message); };
@@ -23,6 +24,33 @@ const api = (overrides = {}) => ({
   ...overrides,
 });
 
+function applicationApi(overrides = {}) {
+  const element = (tag, attributes, children = []) => ({ kind: "element", tag, attributes, children });
+  return api({
+    appInit: () => 0,
+    appReceive: state => ({ state, plan: [], outputs: [] }),
+    appView: state => element("div", [], [
+      element("button", [["id", "application-open"]]),
+      ...(state ? [element("section", [["id", "application-dialog"]], [element("button", [["id", "application-close"]])])] : []),
+    ]),
+    htmlTag: view => view.tag, htmlNamespace: () => "html", htmlAttributes: view => view.attributes,
+    htmlProperties: () => [], htmlEvents: () => [], htmlChildren: view => view.children,
+    attributeName: value => value[0], attributeNamespace: () => "", attributeValue: value => value[1], attributePresent: () => 1,
+    application: () => ({}), applicationHost: () => "#application-host",
+    applicationEnvironment: () => 0, applicationProps: () => 0, applicationRoute: () => 1,
+    applicationRouteFocus: () => "", applicationPreferenceKeys: () => [], applicationHttpProviders: () => [],
+    applicationModalBackground: () => "#application-open", applicationModalBodyClass: () => "application-modal",
+    applicationPresentation: (_description, state) => state,
+    applicationTitle: () => "Application lifecycle fixture", applicationDialogs: state => state ? [{}] : [],
+    applicationDialogKey: () => "dialog", applicationDialogSelector: () => "#application-dialog",
+    applicationDialogInitialFocus: () => "#application-close", applicationDialogFallbackFocus: () => "#application-open",
+    applicationOutput: () => [], applicationKeyboard: key => key,
+    applicationOnKeyboard: () => ({}), applicationPreventDefault: () => 0, applicationStopPropagation: () => 0,
+    applicationCommands: () => [],
+    ...overrides,
+  });
+}
+
 export async function runMountTests() {
   const passed = [];
   async function test(name, run) {
@@ -37,6 +65,79 @@ export async function runMountTests() {
     try { await run(host, mount); passed.push(name); }
     finally { for (const value of mounts) value.dispose(); host.remove(); }
   }
+
+  await test("commit callbacks observe matching DOM before outputs", async (host, mount) => {
+    const calls = [];
+    const app = mount(api(), 2, {
+      onCommit(state) { calls.push(["commit", state, host.textContent]); },
+      onOutput(value) { calls.push(["output", value, host.textContent]); },
+    });
+    app.send(3);
+    await tick();
+    equal(JSON.stringify(calls), JSON.stringify([["commit", 2, "2"], ["commit", 5, "5"], ["output", 5, "5"]]),
+      "Each committed state reaches host callbacks after DOM commit and before outputs");
+    app.dispose();
+    app.send(4);
+    await tick();
+    equal(calls.length, 3, "Disposal prevents further commit callbacks");
+  });
+
+  await test("browser application releases modal and navigation state on direct disposal", async host => {
+    host.id = "application-host";
+    const session = startBrowserApplication(applicationApi());
+    try {
+      await tick();
+      const opener = host.querySelector("#application-open");
+      opener.focus();
+      session.app.send(1);
+      await tick();
+      equal(opener.inert, true, "An open dialog makes its background inert");
+      equal(document.activeElement.id, "application-close", "The declared control receives focus");
+      session.app.dispose();
+      equal(opener.inert, false, "Direct mount disposal restores background state");
+      equal(document.body.classList.contains("application-modal"), false, "Direct disposal clears the modal class");
+      const replacement = startBrowserApplication(applicationApi());
+      replacement.dispose();
+    } finally { session.dispose(); }
+  });
+
+  await test("browser application releases modal state when rendering fails", async host => {
+    host.id = "application-host";
+    const normal = applicationApi();
+    const session = startBrowserApplication(applicationApi({
+      appView(state) { if (state === 2) throw new Error("fixture rendering failure"); return normal.appView(state); },
+    }));
+    try {
+      await tick();
+      const opener = host.querySelector("#application-open");
+      session.app.send(1);
+      await tick();
+      session.app.send(1);
+      await tick();
+      equal(session.app.status, "failed", "The rendering failure reaches the mount");
+      equal(opener.inert, false, "Failure restores background state");
+      equal(document.body.classList.contains("application-modal"), false, "Failure clears modal state");
+      assert(host.querySelector("[data-web-error]"), "The failure remains visible after cleanup");
+      const replacement = startBrowserApplication(applicationApi());
+      replacement.dispose();
+    } finally { session.dispose(); }
+  });
+
+  await test("browser application does not attach after failed initialization", host => {
+    host.id = "application-host";
+    let keys = 0;
+    const session = startBrowserApplication(applicationApi({
+      appView() { throw new Error("fixture initialization failure"); },
+      applicationOnKeyboard() { keys++; return {}; },
+    }));
+    try {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "x", bubbles: true }));
+      equal(keys, 0, "Failed initialization installs no keyboard handler");
+      equal(session.app.status, "failed", "Initialization failure is observable");
+      const replacement = startBrowserApplication(applicationApi());
+      replacement.dispose();
+    } finally { session.dispose(); }
+  });
 
   await test("incompatible view formats preserve an unowned host", (host, mount) => {
     let initialized = 0;

@@ -23,25 +23,31 @@ a user identity. Projects and team members are predefined.
 
 `Model.lean` defines the data format, validation, and revision-checked mutations.
 `App.lean` handles component transitions and typed effects; `View.lean` constructs
-the rendered interface. Both browser and server use the compiled Lean model.
-`provider.mjs` supplies cancellable HTTP requests, while `server.mjs` serializes
-writes and replaces the data file atomically. Concurrent edits return a conflict;
-refreshing keeps the unsaved draft so it can be reviewed and submitted again.
+the rendered interface. `Main.lean` selects browser startup settings, shortcuts,
+preferences, page titles, and dialog behavior. `Provider.lean` defines requests
+and error messages using the shared HTTP adapter. The build generates the
+JavaScript entry; `style.css` supplies the stylesheet.
 
-The same server serves the API and declared public assets. The standalone
-deployment output is `bazel-bin/examples/Workspace/server`; copy the whole
-directory and run it with Node 22.16:
+Both browser and server use the Lean model. `Server/Native.lean` serves requests;
+`Server/Storage.lean` serializes writes and replaces the data file atomically.
+Concurrent edits return a conflict; refreshing keeps the unsaved draft so it can
+be reviewed and submitted again.
+
+The native server serves the API and declared public assets. Build the standalone
+deployment with `bazel build //examples/Workspace:server_artifact`. Copy the whole
+`bazel-bin/examples/Workspace/Server/server_artifact` directory, including its
+native runtime, and start its launcher:
 
 ```sh
-node /path/to/server/server/main.mjs --site /path/to/server --host 0.0.0.0 --port 8081 --data /path/to/workspace.json
+/path/to/server_artifact/run --host 0.0.0.0 --port 8081 --data /path/to/workspace.json
 ```
 
 Keep the data file outside the site's public directory. Build metadata, source
 maps, and server code remain private.
 
 ```sh
-bazel test //examples/Workspace:all
-lake build WorkspaceExample workspace_model_test workspace_app_test
+bazel test //examples/Workspace/...
+lake build WorkspaceExample workspace_model_test workspace_app_test workspace_main_test workspace_provider_test
 ```
 
 Tests cover the Lean model and transitions, file persistence and concurrent

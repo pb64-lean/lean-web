@@ -388,6 +388,8 @@ export function createScheduler(options) {
     if (status !== "running") return;
     state = frame.state;
     view = frame.view;
+    options.onCommit?.(state);
+    if (status !== "running") return;
     for (const [operation, directive] of mappings) operation.directive = directive;
     emitTrace({ kind: "render", state, view, scopes: [...scopes.values()].map(scope => scope.owner) });
     for (const output of outputs) if (!enqueue(output) && status !== "running") return;

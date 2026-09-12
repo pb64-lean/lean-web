@@ -2,7 +2,7 @@ load("//build:node.bzl", "node_test")
 
 package(default_visibility = ["//visibility:public"])
 
-exports_files(["dom.test.mjs", "http.test.mjs", "immediate.test.mjs", "inspector.test.mjs", "mount.test.mjs", "router.test.mjs", "version.mjs"])
+exports_files(["application.mjs", "dom.test.mjs", "http.test.mjs", "immediate.test.mjs", "inspector.test.mjs", "mount.test.mjs", "router.test.mjs", "version.mjs"])
 
 filegroup(
     name = "lean",
@@ -28,6 +28,7 @@ node_test(
 filegroup(
     name = "browser",
     srcs = [
+        "application.mjs",
         "bridge.mjs",
         "capability.mjs",
         "dom.mjs",
@@ -118,6 +119,7 @@ filegroup(
     name = "sources",
     srcs = [
         "BUILD.bazel",
+        "application.mjs",
         "arrays.mjs",
         "bridge.mjs",
         "capability.mjs",

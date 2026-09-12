@@ -24,8 +24,8 @@ private def runPlan (workspace : Workspace) (plan : Plan effects Msg) : IO Msg :
     | throw <| IO.userError "Expected one workspace operation"
   assertEqual "operation uses workspace key" key.value "workspace"
   let result := start.task.run (effects := effects) 1 fun (operation : Operation) => match operation with
-    | .load => .ok workspace
-    | .save body => applyCommand workspace body
+    | .load => .ok (.ok workspace)
+    | .save body => .ok (applyCommand workspace body)
   let some message := result | throw <| IO.userError "Workspace operation did not finish"
   return message
 

@@ -9,11 +9,11 @@ import test from "node:test";
 import { browserTools } from "../../runtime/Test/browser.mjs";
 
 const tools = await browserTools();
-const artifact = fileURLToPath(new URL("./server", import.meta.url));
+const artifact = fileURLToPath(new URL("./Server/server_artifact", import.meta.url));
 
 async function serve() {
   const directory = await mkdtemp(join(tmpdir(), "harbor-browser-"));
-  const child = spawn(process.execPath, [join(artifact, "server/main.mjs"), "--site", artifact,
+  const child = spawn(join(artifact, "run"), ["--site", artifact,
     "--host", "127.0.0.1", "--port", "0", "--data", join(directory, "workspace.json")], { stdio: ["ignore", "pipe", "pipe"] });
   let output = "", errors = "";
   child.stderr.on("data", chunk => { errors += chunk; });
@@ -63,12 +63,21 @@ for (const engine of ["chromium", "firefox", "webkit"]) {
       await page.locator("#filter-status").selectOption("all");
       await page.getByRole("button", { name: "Board view" }).click();
       assert.equal(await page.locator(".board-column").count(), 4);
+      await ready(page, server.url + "/projects/1");
+      assert.equal(await page.locator(".board-column").count(), 4);
       await page.getByRole("button", { name: "List view" }).click();
+      await page.keyboard.press("Control+k");
+      assert.equal(await page.locator("#global-search").evaluate(node => node === document.activeElement), true);
+      await page.locator("#global-search").fill("n");
+      assert.equal(await page.locator("[data-dialog]").count(), 0);
+      await page.locator("#global-search").fill("");
       if (process.env.TEST_UNDECLARED_OUTPUTS_DIR && engine === "chromium") {
         await mkdir(process.env.TEST_UNDECLARED_OUTPUTS_DIR, { recursive: true });
         await page.screenshot({ path: join(process.env.TEST_UNDECLARED_OUTPUTS_DIR, "desktop.png"), fullPage: true });
       }
       await page.getByRole("button", { name: "New task", exact: true }).click();
+      await page.locator("#task-title:focus").waitFor();
+      assert.equal(await page.locator(".workspace-main").evaluate(node => node.inert), true);
       await page.locator("#task-title").fill("   ");
       await page.getByRole("button", { name: "Create task", exact: true }).click();
       await page.locator('[data-dialog="editor"] [role="alert"]').waitFor();
@@ -92,6 +101,8 @@ for (const engine of ["chromium", "firefox", "webkit"]) {
       await page.keyboard.press("Escape");
       assert.equal(await page.locator('[data-dialog="delete"]').count(), 0);
       assert.equal(await page.locator('[data-dialog="editor"]').count(), 1);
+      await page.locator('[data-dialog="editor"] button:focus').waitFor();
+      assert.equal(await page.locator('[data-dialog="editor"]').evaluate(node => node.inert), false);
       await page.getByRole("button", { name: "Delete", exact: true }).click();
       await page.getByRole("button", { name: "Delete task", exact: true }).click();
       await page.locator("[data-dialog]").first().waitFor({ state: "detached" });
@@ -114,6 +125,7 @@ for (const engine of ["chromium", "firefox", "webkit"]) {
       await other.close();
       await page.getByRole("link", { name: "Projects", exact: true }).click();
       assert.equal(await page.locator("h1").textContent(), "Projects");
+      assert.equal(await page.title(), "Projects · Harbor");
       await page.goBack();
       assert.equal(await page.locator("h1").textContent(), "Website redesign");
       await page.getByRole("link", { name: "Activity", exact: true }).click();
@@ -149,7 +161,7 @@ for (const engine of ["chromium", "firefox", "webkit"]) {
       }
       await page.keyboard.press("Escape");
       assert.equal(await page.locator("[data-dialog]").count(), 0);
-      assert.deepEqual(await page.evaluate(() => harbor.errors), []);
+      assert.equal(await page.locator("[data-web-error]").count(), 0);
       assert.deepEqual(await page.evaluate(() => harborPolicyErrors), []);
       assert.deepEqual(errors, []);
     } finally { await browser.close(); await server.close(); }

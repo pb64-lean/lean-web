@@ -1,12 +1,13 @@
 load("@rules_lean//lean:defs.bzl", "lean_library", "lean_test")
 load("//build:javascript.bzl", "lean_js_module")
 load("//build:site.bzl", "static_site")
-load("//build:server.bzl", "node_server")
+load("//build:application.bzl", "browser_entry")
 load("//build:node.bzl", "node_test")
 load("//build:browser.bzl", "browser_test")
 
 lean_library(
     name = "Model",
+    visibility = ["//examples/Workspace/Server:__pkg__"],
     srcs = ["Model.lean"],
     strip_module_prefix = "examples",
     deps = ["//lean/Web/Codec"],
@@ -31,7 +32,7 @@ lean_library(
     name = "App",
     srcs = ["View.lean", "App.lean"],
     strip_module_prefix = "examples",
-    deps = [":Types", "//lean/Web/Compiler:CapabilityTypes"],
+    deps = [":Types", ":Provider"],
 )
 
 lean_test(
@@ -44,24 +45,54 @@ lean_test(
 
 lean_library(
     name = "Server",
-    visibility = ["//:__pkg__"],
+    visibility = ["//:__pkg__", "//examples/Workspace/Server:__pkg__"],
     srcs = ["Server.lean"],
     strip_module_prefix = "examples",
     deps = [":Model"],
 )
 
+lean_library(
+    name = "Provider",
+    srcs = ["Provider.lean"],
+    strip_module_prefix = "examples",
+    deps = [":Types", "//lean/Web/Remote:Provider", "//lean/Web/Remote"],
+)
+
+lean_library(
+    name = "Main",
+    srcs = ["Main.lean"],
+    strip_module_prefix = "examples",
+    deps = [":App", "//lean/Web/Browser/Application:Application"],
+)
+
+lean_test(
+    name = "main_test",
+    visibility = ["//:__pkg__"],
+    srcs = ["MainTest.lean"],
+    strip_module_prefix = "examples",
+    deps = [":Main"],
+)
+
+lean_test(
+    name = "provider_test",
+    visibility = ["//:__pkg__"],
+    srcs = ["ProviderTest.lean"],
+    strip_module_prefix = "examples",
+    deps = [":Provider"],
+)
+
 lean_js_module(
     name = "program",
-    imports = ["Workspace.App", "Browser.Exports"],
-    export_sets = ["Web.Browser.exports"],
+    imports = ["Workspace.Main", "Browser.Exports", "Browser.Application.Exports"],
+    export_sets = ["Web.Browser.exports", "Web.Browser.Application.exports"],
     exports = {name: "Web.Examples.Workspace." + name for name in [
         "props", "appInit", "appView", "appActivate", "appUpdate", "appReceive",
-        "routeSupported", "newTask", "closeEditor", "closeDelete", "setLayout", "taskCount",
+        "routeSupported", "newTask", "closeEditor", "closeDelete", "setLayout", "taskCount", "application",
     ]},
     runtime_module = "../../runtime/lean.mjs",
-    effect_providers = {"Web.Examples.Workspace.provider": ["provider.mjs", "createWorkspaceProvider"]},
-    effect_srcs = ["provider.mjs"],
-    deps = [":App", "//lean/Web/Browser:Exports"],
+    effect_providers = {"Web.Examples.Workspace.provider": ["//runtime/http-provider.mjs", "createHttpProvider"]},
+    effect_srcs = ["//runtime:browser"],
+    deps = [":Main", "//lean/Web/Browser:Exports", "//lean/Web/Browser/Application:Exports"],
 )
 
 lean_js_module(
@@ -73,31 +104,41 @@ lean_js_module(
     deps = [":Server"],
 )
 
+browser_entry(
+    name = "main",
+    module = ":program",
+    styles = ["style.css"],
+)
+
 static_site(
     name = "dist",
-    entry = "main.mjs",
+    visibility = ["//examples/Workspace/Server:__pkg__"],
+    entry = ":main",
     template = "page.html",
     srcs = ["style.css", ":program", "//runtime:browser"],
     source_maps = True,
 )
 
-node_server(
+alias(
     name = "server",
-    entry = "server.mjs",
-    srcs = [":server_program", "//build:static-handler.mjs", "//runtime:server"],
-    site = ":dist",
+    actual = "//examples/Workspace/Server:main",
+)
+
+alias(
+    name = "server_artifact",
+    actual = "//examples/Workspace/Server:server_artifact",
 )
 
 node_test(
     name = "server_test",
     size = "medium",
     src = "server.test.mjs",
-    data = ["server.mjs", ":server_program", ":dist", "//build:static-handler.mjs", "//runtime:server"],
+    data = ["//examples/Workspace/Server:main", "//examples/Workspace/Server:server_artifact", ":server_program", ":dist", "//runtime:lean"],
 )
 
 browser_test(
     name = "browser_test",
     size = "large",
     src = "browser.test.mjs",
-    data = [":server", "//runtime/Test:browser.mjs"],
+    data = [":server_artifact", "//runtime/Test:browser.mjs"],
 )

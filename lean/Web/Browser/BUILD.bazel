@@ -15,6 +15,7 @@ lean_library(
     ],
     strip_module_prefix = "lean/Web",
     deps = [
+        "//lean/Web/Browser/Application",
         "//lean/Web/Core",
         "//lean/Web/Html",
         "//lean/Web/Runtime",
@@ -69,6 +70,7 @@ filegroup(
         "Task.lean",
         "Tree.lean",
         "//lean/Web/Browser/Test:sources",
+        "//lean/Web/Browser/Application:sources",
     ],
     visibility = ["//visibility:public"],
 )

@@ -1,0 +1,21 @@
+load("@rules_lean//lean:defs.bzl", "lean_library")
+
+package(default_visibility = ["//visibility:public"])
+
+lean_library(
+    name = "Application",
+    srcs = ["Model.lean"],
+    strip_module_prefix = "lean/Web",
+)
+
+lean_library(
+    name = "Exports",
+    srcs = ["Exports.lean"],
+    strip_module_prefix = "lean/Web",
+    deps = [":Application", "//lean/Web/Compiler"],
+)
+
+filegroup(
+    name = "sources",
+    srcs = ["BUILD.bazel", "Model.lean", "Exports.lean"],
+)

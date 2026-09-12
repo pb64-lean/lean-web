@@ -149,6 +149,13 @@ task-management website with project pages, search, board and list views, editab
 tasks, and persistent server data. Run it with
 `bazel run //examples/Workspace:server -- --host 0.0.0.0 --port 8081`.
 
+[`Workspace/Main.lean`](examples/Workspace/Main.lean) supplies a typed
+`Web.Browser.Application.Description` for startup, keyboard actions, preferences,
+titles, and dialogs. `browser_entry` generates the module entry for
+`startBrowserApplication`; the shared runtime supplies DOM, history, storage,
+and HTTP access. Presentation callbacks run after each DOM commit. Disposing
+the mount also releases its navigation, keyboard, and modal state.
+
 [`BrowserFixture`](integration/BrowserFixture/BUILD.bazel) mounts a compiled Lean
 component with a counter, keyed editable rows, and asynchronous search.
 [`TreeBrowserFixture`](integration/TreeBrowserFixture/BUILD.bazel) uses typed child

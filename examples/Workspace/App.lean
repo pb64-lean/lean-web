@@ -1,5 +1,5 @@
 import Workspace.View
-import Compiler.CapabilityTypes
+import Workspace.Provider
 
 namespace Web.Examples.Workspace
 
@@ -13,8 +13,12 @@ def editorItem (editor : Editor) : WorkItem :=
     description := editingText editor.description
     due := (editingText editor.due).trimAscii.toString }
 
+def responseMessage : Except String Workspace → Msg
+  | .ok workspace => .loaded workspace
+  | .error message => .failed message
+
 def loadPlan : Plan effects Msg :=
-  .single (.start ⟨"workspace"⟩ (TaskStart.ofTask (Task.perform (effects := effects) .load) Msg.loaded Msg.failed))
+  .single (.start ⟨"workspace"⟩ (TaskStart.ofTask (Task.perform (effects := effects) .load) responseMessage Msg.failed))
 
 def submit (model : Model) (kind : String) (item : WorkItem) : Step effects Model Msg String :=
   if model.busy || !model.loaded then .stay model else
@@ -22,7 +26,7 @@ def submit (model : Model) (kind : String) (item : WorkItem) : Step effects Mode
   | .error error => .stay { model with error }
   | .ok body =>
     { state := { model with busy := true, error := "", notice := "", pending := kind, pendingItem := some item }
-      plan := .single (.start ⟨"workspace"⟩ (TaskStart.ofTask (Task.perform (effects := effects) (.save body)) Msg.loaded Msg.failed)) }
+      plan := .single (.start ⟨"workspace"⟩ (TaskStart.ofTask (Task.perform (effects := effects) (.save body)) responseMessage Msg.failed)) }
 
 def changeEditor (model : Model) (f : Editor → Editor) : Step effects Model Msg String :=
   .stay (if model.busy then model else { model with editor := model.editor.map f })
@@ -122,13 +126,6 @@ def component : Component effects Props Model Msg String (Html Msg) where
   update := update
   view _ := view
   activate _ _ := loadPlan
-
-def provider : Compiler.Capability.Provider effects .browser where
-  encode
-    | .load => .ok "load"
-    | .save body => .ok ("save:" ++ body)
-  success _ := decodeWorkspace
-  failure _ error := .ok error
 
 def props (path today : String) : Props := ⟨path, today⟩
 def appInit (props : Props) := component.initialState props
