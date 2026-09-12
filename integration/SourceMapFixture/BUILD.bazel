@@ -50,5 +50,5 @@ browser_test(
     name = "browser_test",
     size = "medium",
     src = "browser.test.mjs",
-    data = [":dist", "//runtime/Test:browser.mjs", "//build:serve.mjs"],
+    data = [":dist", "//runtime/Test:browser.mjs", "//build:serve.mjs", "//build:static-handler.mjs"],
 )

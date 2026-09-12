@@ -89,7 +89,7 @@ runfiles="${RUNFILES_DIR:-${TEST_SRCDIR:-$0.runfiles}}"
 exec "$runfiles/"%s --preserve-symlinks --preserve-symlinks-main "$runfiles/"%s "$runfiles/"%s "$@"
 """ % tuple([_quote(_runfile(ctx, file)) for file in [ctx.file._node, ctx.file._server, site]])
     ctx.actions.write(executable, script, is_executable = True)
-    return [DefaultInfo(executable = executable, runfiles = ctx.runfiles(files = [ctx.file._node, ctx.file._server, site]))]
+    return [DefaultInfo(executable = executable, runfiles = ctx.runfiles(files = [ctx.file._node, ctx.file._server, ctx.file._static_handler, site]))]
 
 _static_preview = rule(
     implementation = _static_preview_impl,
@@ -97,6 +97,7 @@ _static_preview = rule(
     attrs = {
         "site": attr.label(mandatory = True, allow_single_file = True),
         "_server": attr.label(default = Label("//build:serve.mjs"), allow_single_file = True),
+        "_static_handler": attr.label(default = Label("//build:static-handler.mjs"), allow_single_file = True),
         "_node": attr.label(default = Label("@lean_web_node//:bin/node"), allow_single_file = True, cfg = "exec"),
     },
 )

@@ -144,6 +144,11 @@ generated output. JavaScript tests use Node 22.16.0 from the pinned Nix package 
 
 ## Browser applications
 
+The [Harbor workspace example](examples/Workspace/README.md) is a complete shared
+task-management website with project pages, search, board and list views, editable
+tasks, and persistent server data. Run it with
+`bazel run //examples/Workspace:server -- --host 0.0.0.0 --port 8081`.
+
 [`BrowserFixture`](integration/BrowserFixture/BUILD.bazel) mounts a compiled Lean
 component with a counter, keyed editable rows, and asynchronous search.
 [`TreeBrowserFixture`](integration/TreeBrowserFixture/BUILD.bazel) uses typed child

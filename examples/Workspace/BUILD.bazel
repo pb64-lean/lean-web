@@ -1,0 +1,100 @@
+load("@rules_lean//lean:defs.bzl", "lean_library", "lean_test")
+load("//build:javascript.bzl", "lean_js_module")
+load("//build:site.bzl", "static_site")
+load("//build:server.bzl", "node_server")
+load("//build:node.bzl", "node_test")
+load("//build:browser.bzl", "browser_test")
+
+lean_library(
+    name = "Model",
+    srcs = ["Model.lean"],
+    strip_module_prefix = "examples",
+    deps = ["//lean/Web/Codec"],
+)
+
+lean_test(
+    name = "model_test",
+    srcs = ["ModelTest.lean"],
+    strip_module_prefix = "examples",
+    deps = [":Model"],
+)
+
+lean_library(
+    name = "Types",
+    srcs = ["Types.lean"],
+    strip_module_prefix = "examples",
+    deps = [":Model", "//lean/Web/Core", "//lean/Web/Forms:Controls"],
+)
+
+lean_library(
+    name = "App",
+    srcs = ["View.lean", "App.lean"],
+    strip_module_prefix = "examples",
+    deps = [":Types", "//lean/Web/Compiler:CapabilityTypes"],
+)
+
+lean_test(
+    name = "app_test",
+    srcs = ["AppTest.lean"],
+    strip_module_prefix = "examples",
+    deps = [":App"],
+)
+
+lean_library(
+    name = "Server",
+    srcs = ["Server.lean"],
+    strip_module_prefix = "examples",
+    deps = [":Model"],
+)
+
+lean_js_module(
+    name = "program",
+    imports = ["Workspace.App", "Browser.Exports"],
+    export_sets = ["Web.Browser.exports"],
+    exports = {name: "Web.Examples.Workspace." + name for name in [
+        "props", "appInit", "appView", "appActivate", "appUpdate", "appReceive",
+        "routeSupported", "newTask", "closeEditor", "closeDelete", "setLayout", "taskCount",
+    ]},
+    runtime_module = "../../runtime/lean.mjs",
+    effect_providers = {"Web.Examples.Workspace.provider": ["provider.mjs", "createWorkspaceProvider"]},
+    effect_srcs = ["provider.mjs"],
+    deps = [":App", "//lean/Web/Browser:Exports"],
+)
+
+lean_js_module(
+    name = "server_program",
+    imports = ["Workspace.Server"],
+    exports = {name: "Web.Examples.Workspace.Server." + name for name in ["initialWorkspace", "validateWorkspace", "applyRequest"]},
+    target = "server",
+    runtime_module = "../../runtime/lean.mjs",
+    deps = [":Server"],
+)
+
+static_site(
+    name = "dist",
+    entry = "main.mjs",
+    template = "page.html",
+    srcs = ["style.css", ":program", "//runtime:browser"],
+    source_maps = True,
+)
+
+node_server(
+    name = "server",
+    entry = "server.mjs",
+    srcs = [":server_program", "//build:static-handler.mjs", "//runtime:server"],
+    site = ":dist",
+)
+
+node_test(
+    name = "server_test",
+    size = "medium",
+    src = "server.test.mjs",
+    data = ["server.mjs", ":server_program", ":dist", "//build:static-handler.mjs", "//runtime:server"],
+)
+
+browser_test(
+    name = "browser_test",
+    size = "large",
+    src = "browser.test.mjs",
+    data = [":server", "//runtime/Test:browser.mjs"],
+)

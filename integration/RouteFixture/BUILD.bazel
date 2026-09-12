@@ -67,5 +67,5 @@ browser_test(
     name = "browser_test",
     size = "medium",
     src = "browser.test.mjs",
-    data = [":dist", ":program", ":native_values", "router.html", "style.css", "//build:serve.mjs", "//runtime:browser", "//runtime:router.test.mjs", "//runtime/Test:browser.mjs"],
+    data = [":dist", ":program", ":native_values", "router.html", "style.css", "//build:serve.mjs", "//build:static-handler.mjs", "//runtime:browser", "//runtime:router.test.mjs", "//runtime/Test:browser.mjs"],
 )

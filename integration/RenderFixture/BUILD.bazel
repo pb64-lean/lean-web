@@ -73,12 +73,12 @@ node_test(
     size = "small",
     src = "pages.test.mjs",
     data = [":native", ":program", ":static", ":interactive", ":client", "home.json", "guide.json", "cafe.json", "icon.svg", "test-utils.mjs",
-        "//lean/Web/Compiler/Tool:profile", "//:assurance_manifest", "//build:pages.mjs", "//build:formats.mjs", "//build:serve.mjs", "//runtime:lean"],
+        "//lean/Web/Compiler/Tool:profile", "//:assurance_manifest", "//build:pages.mjs", "//build:formats.mjs", "//build:serve.mjs", "//build:static-handler.mjs", "//runtime:lean"],
 )
 
 browser_test(
     name = "browser_test",
     size = "medium",
     src = "browser.test.mjs",
-    data = [":static", ":interactive", "test-utils.mjs", "//build:serve.mjs", "//runtime/Test:browser.mjs"],
+    data = [":static", ":interactive", "test-utils.mjs", "//build:serve.mjs", "//build:static-handler.mjs", "//runtime/Test:browser.mjs"],
 )

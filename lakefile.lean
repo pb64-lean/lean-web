@@ -347,3 +347,16 @@ lean_exe worker_fixture_native where
 lean_exe visual_test where
   srcDir := "lean/Web"
   root := `IR.Visual.ModelTest
+
+lean_lib WorkspaceExample where
+  srcDir := "examples"
+  roots := #[`Workspace.Model, `Workspace.Types, `Workspace.View, `Workspace.App, `Workspace.Server]
+  globs := #[.one `Workspace.Model, .one `Workspace.Types, .one `Workspace.View, .one `Workspace.App, .one `Workspace.Server]
+
+lean_exe workspace_model_test where
+  srcDir := "examples"
+  root := `Workspace.ModelTest
+
+lean_exe workspace_app_test where
+  srcDir := "examples"
+  root := `Workspace.AppTest
