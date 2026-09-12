@@ -141,6 +141,17 @@ test("native HTTP scopes, typed endpoints, streaming, public assets, disconnects
     assert.equal(failure.status, 500);
     assert.equal(failure.body.includes("private"), false);
     assert.equal((await request(port, "/too-large")).status, 500);
+    const headerCount = await request(port, "/header-count");
+    assert.equal(headerCount.status, 200);
+    assert.equal(headerCount.body, "count");
+    for (let index = 0; index < 64; index++) assert.equal(headerCount.headers[`x-${index}`], "value");
+    assert.equal(headerCount.headers["cache-control"], "no-store");
+    assert.equal(headerCount.headers["x-content-type-options"], "nosniff");
+    const headerBytes = await request(port, "/header-bytes");
+    assert.equal(headerBytes.status, 200);
+    assert.equal(headerBytes.body, "bytes");
+    assert.equal(headerBytes.headers["x-budget"], "x".repeat(4084));
+    assert.ok(headerBytes.headers["content-security-policy"].includes("default-src"));
     assert.equal((await request(port, "/cleanup-failure")).body, "cleaned");
     assert.equal((await request(port, "/invalid-stream")).status, 500);
     assert.equal((await request(port, "/late-stream")).status, 504);

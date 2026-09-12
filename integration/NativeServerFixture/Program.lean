@@ -83,6 +83,10 @@ private def handler (counts : Mutex Counts) (files : PublicFiles) : Handler := f
       response := { headers := if path == "/invalid-stream" then [("content-length", "1")] else [] }
       stream := some body }
   if path == "/too-large" then return full (String.ofList (List.replicate 4096 'x'))
+  if path == "/header-count" then
+    return .ok (.full { headers := (List.range 64).map fun n => ("x-" ++ toString n, "value"), body := "count".toUTF8 })
+  if path == "/header-bytes" then
+    return .ok (.full { headers := [("x-budget", String.ofList (List.replicate 4084 'x'))], body := "bytes".toUTF8 })
   if path == "/slow" || path == "/disconnect" || path == "/shutdown" then
     await (← scope.context.done)
     scope.check

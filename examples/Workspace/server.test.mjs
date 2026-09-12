@@ -14,7 +14,7 @@ const executable = fileURLToPath(new URL("./Server/main", import.meta.url));
 
 async function startWorkspaceServer({ siteDirectory, dataFile, port = 0, hostname = "127.0.0.1",
   program = executable, environment = process.env }) {
-  const child = spawn(program, ["--site", siteDirectory, "--host", hostname,
+  const child = spawn(program, [...(siteDirectory === undefined ? [] : ["--site", siteDirectory]), "--host", hostname,
     "--port", String(port), "--data", dataFile], { stdio: ["ignore", "pipe", "pipe"], env: environment });
   let output = "", errors = "";
   child.stderr.on("data", chunk => { errors += chunk; });
@@ -72,6 +72,23 @@ const draft = (state, title = "Prepare the customer interview") => ({ ...state.i
 const send = (server, body, headers = {}) => fetch(server.url + "/api/workspace", {
   method: "POST", headers: { "content-type": "application/json", ...headers },
   body: typeof body === "string" || body instanceof Uint8Array ? body : JSON.stringify(body),
+});
+
+test("native server finds its declared site without a site argument", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "lean-workspace-default-site-"));
+  let server;
+  try {
+    const environment = { ...process.env };
+    delete environment.LEAN_WEB_SERVER_ARTIFACT;
+    server = await startWorkspaceServer({ dataFile: join(directory, "workspace.json"), environment });
+    const page = await fetch(server.url + "/");
+    assert.equal(page.status, 200);
+    assert.match(await page.text(), /Harbor/);
+    assert.deepEqual(await workspace(server), JSON.parse(api.initialWorkspace()));
+  } finally {
+    await server?.close();
+    await rm(directory, { recursive: true, force: true });
+  }
 });
 
 test("compiled Lean mutations persist create, update, delete, and restore across a restart", async () => {

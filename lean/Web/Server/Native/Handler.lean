@@ -1,4 +1,6 @@
 import Server.Native.Body
+import HttpLean.Body
+import HttpLean.Response
 import Server.Model
 import Std.Http.Server.Handler
 
@@ -28,13 +30,11 @@ structure Options where
   onCleanupError : Array IO.Error → IO Unit := fun _ => pure ()
   onFailure : IO.Error → IO Unit := fun _ => pure ()
 
-private def responseHead (response : Web.Server.Response) : Except Failure Http.Response.Builder := do
-  let some status := Http.Status.ofCode none response.status.toUInt16 | throw .response
-  let mut builder := Http.Response.new.status status
-  for (name, value) in response.headers do
-    let some next := builder.header? name value | throw .response
-    builder := next
-  return builder
+private def responseHead (response : Web.Server.Response) (limits : Limits := {}) : Except Failure Http.Response.Builder :=
+  let policy := Web.Server.Response.policy limits
+  -- Response.validate checks application header budgets before adding framework defaults.
+  let policy := { policy with headers := { policy.headers with maxCount := none, maxBytes := none } }
+  (HttpLean.responseHead response.status response.headers policy).mapError fun _ => .response
 
 private def plain (response : Web.Server.Response) : Async (Http.Response Http.Body.Any) := do
   let response := match response.validate with | .ok response => response | .error failure => failure.toResponse
@@ -54,17 +54,17 @@ private def cancellationReason (scope : Scope) : IO (Option CloseReason) := do
     | _ => .cancelled)
 
 private def readRequest (scope : Scope) (request : Http.Request Http.Body.Stream) (limits : Limits) : Async (Except Failure Web.Server.Request) := do
-  let mut bytes := ByteArray.empty
-  while true do
+  let receive : Async (Except Failure (Option ByteArray)) := do
     scope.check
     let chunk ← Selectable.one #[
       .case (Http.Body.recvSelector request.body) pure,
       .case scope.context.doneSelector (fun _ => throw <| IO.userError "WEB_CANCELLED")]
-    match chunk with
-    | none => break
-    | some chunk =>
-      if bytes.size + chunk.data.size > limits.requestBytes then return .error .requestLimit
-      bytes := bytes ++ chunk.data
+    return .ok (chunk.map (·.data))
+  let collected ← HttpLean.Body.readBounded receive limits.requestBytes
+  let bytes ← match collected with
+    | .ok bytes => pure bytes
+    | .error .limit => return .error .requestLimit
+    | .error (.receive failure) => return .error failure
   let raw : RawRequest := {
     method := toString request.line.method
     target := toString request.line.uri
@@ -153,7 +153,7 @@ private def onRequest (self : NativeHandler) (request : Http.Request Http.Body.S
         body.close
         scope.close .failed
         return ← failureResponse .responseLimit
-    let .ok head := responseHead checked | scope.close .failed; return ← failureResponse .response
+    let .ok head := responseHead checked self.options.limits | scope.close .failed; return ← failureResponse .response
     let accepted ← phase.atomically do
       if (← get) == .expired then return false
       set Phase.sending

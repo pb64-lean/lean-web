@@ -10,7 +10,7 @@ private structure Options where
   site : String
   dataFile : String
 
-private def usage := "Usage: server --site DIST [--host ADDRESS] [--port PORT] [--data FILE]"
+private def usage := "Usage: server [--site DIST] [--host ADDRESS] [--port PORT] [--data FILE]"
 
 private def parse : List String → Options → Except String Options
   | [], options => if options.site.isEmpty then .error usage else .ok options
@@ -25,8 +25,9 @@ private def parse : List String → Options → Except String Options
 
 private def run (arguments : List String) : IO Unit := do
   let home := (← IO.getEnv "HOME").getD "."
+  let defaultSite := ((← IO.appDir) / ".." / "dist").toString
   let options ← match parse arguments {
-      site := (← IO.getEnv "LEAN_WEB_SERVER_ARTIFACT").getD "",
+      site := (← IO.getEnv "LEAN_WEB_SERVER_ARTIFACT").getD defaultSite,
       dataFile := ((System.FilePath.mk home) / ".local" / "share" / "lean-web" / "workspace.json").toString } with
     | .ok options => pure options
     | .error error => throw <| IO.userError error
