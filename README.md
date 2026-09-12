@@ -1,7 +1,8 @@
 # lean-web
 
 A Lean 4 library that compiles typed frontend transitions and component trees to
-JavaScript, with browser rendering, scoped effects, and static deployment output.
+JavaScript, with browser rendering, scoped effects, server rendering, and static
+deployment output.
 The public module is `Web`.
 
 The [framework specification](SPEC.md) defines the intended architecture,
@@ -32,8 +33,30 @@ bazel test //...
 | `//lean/Web/Route/Test:route_test` | Typed paths, queries, normalization, and overlap checks |
 | `//lean/Web/Syntax:syntax_test` | HTML and component syntax, source locations, and diagnostics |
 | `//lean/Web/IR:model_test` | View lowering and reference interpretation |
+| `//lean/Web/IR:patch_test` | Indexed patches and checked selection caching |
+| `//lean/Web/IR:keyed_test` | Retained keyed selections and changed-row rendering |
+| `//integration/OptimizedFixture:browser_test` | Sparse updates, static cloning, and retained browser nodes |
+| `//lean/Web/Html:immediate_test` | Typed immediate browser actions and handler mapping |
+| `//integration/ImmediateFixture:browser_test` | Activation timing, capability outcomes, and cleanup |
+| `//lean/Web/Remote/Test:remote_test` | Typed endpoint, schema, authorization, and retry checks |
+| `//integration/RemoteFixture:browser_test` | Compiled HTTP calls and cancellation in three browsers |
+| `//lean/Web/Server/Test:model_test` | Request limits, cookie origins, and response defaults |
+| `//integration/ServerModelFixture:roundtrip_test` | Shared server checks across native and JavaScript targets |
+| `//lean/Web/Server/Native:scope_test` | Native request cancellation and resource cleanup |
+| `//integration/NativeServerFixture:http_test` | Native HTTP, streaming, deadlines, disconnects, and shutdown |
+| `//integration/FullStackFixture:browser_test` | Native SSR, same-origin typed API calls, hydration, and shutdown |
+| `//integration/FullStackFixture:site_test` | Native hosting of asset and page manifests |
+| `//lean/Web/Render:model_test` | HTML serialization, parser contexts, and typed startup envelopes |
+| `//integration/HydrationFixture:browser_test` | Draft adoption, startup validation, and independent islands |
+| `//integration/RenderFixture:pages_test` | Deterministic native pages, declared inputs, and asset manifests |
+| `//integration/RenderFixture:browser_test` | Static navigation and lazy hydration from built output |
+| `//integration/BenchmarkFixture:ssr_smoke_test` | Native-rendered islands and scoped disposal |
+| `//integration/DevFixture:development_test` | Rebuild errors, reloads, and application process lifecycle |
 | `//lean/Web/Compiler:compiler_test` | Pinned Lean IR intake and dependency checks |
 | `//lean/Web/Compiler:emit_test` | JavaScript emission and unsupported-input diagnostics |
+| `//lean/Web/Compiler:source_map_test` | Source-map encoding and position checks |
+| `//integration/SourceMapFixture:source_map_test` | Generated and bundled mappings read by Node |
+| `//integration/SourceMapFixture:browser_test` | Mapped runtime diagnostics under CSP |
 | `//lean/Web/Browser/Test:bridge_test` | Generated browser accessors and runtime conversion |
 | `//lean/Web/Policy/Test:policy_test` | Typed queues, debounce, retry, and virtual-time execution |
 | `//integration/CompilerFixture:roundtrip_test` | Generated JavaScript compared with native Lean |
@@ -75,6 +98,22 @@ existing runtime import instead. See the
 The generated module exports functions, including memoized functions for
 zero-argument Lean values.
 
+`target` selects `browser` (default), `worker`, or `server`; all three JavaScript
+profiles use the pinned 64-bit ABI. Each module exports frozen
+`__leanWebProfile` metadata. `foreign_bindings`, `initializers`, and
+`foreign_callbacks` declare additional reachable roots and binding domains.
+Reachable foreign operations must match the target and the supported runtime
+symbol list. IO initialization remains unsupported.
+
+Set `source_map = True` on `lean_js_module` to emit a sibling `.mjs.map` and include
+Lean declaration spans in runtime diagnostics. Set `source_maps = True` on
+`static_site` to compose those mappings through bundling into the private `maps/`
+directory. Set `publish_source_maps = True` to include linked maps in public assets.
+The
+[source-map format](https://tc39.es/ecma426/) maps generated lines to declaration
+starts; the pinned IR does not retain expression spans. Logical `lean:///` source
+paths identify modules without embedding source text or workspace paths.
+
 The backend requires the pinned 64-bit Lean compiler. Its supported primitives
 cover integers, floating-point values, strings, arrays, and closures. Unsupported
 native functions, IO initialization, and IR struct/union types produce build
@@ -95,6 +134,27 @@ and operation generations. Rendering preserves keyed nodes and tracks editing
 drafts, selection, composition, and deferred moves. `Web.Policy` supplies typed
 sequential and bounded queues, debounce, retry, and timer tasks. Applications
 select operation interpreters and retry behavior explicitly.
+
+`Web.IR.SelectedView` checks selection equality before reusing a region. Its render
+function receives the selected values, including values captured by handlers.
+`Web.IR.KeyedCache` retains each row's checked tree when its key and selected
+values agree. Changed rows refresh their handlers; structural changes use the
+keyed patch path. `Web.IR.ViewStep` pairs a transition with a checked patch, so
+`appTransition` and `appPropsTransition` can compute state and rendering together.
+`mountCompiledComponent` in `runtime/patch.mjs` consumes the compiled patch exports;
+dynamic views use the same reference meaning. Static cloning applies to inert
+templates, with normal rendering for controls, custom elements, and properties.
+
+`Html.EventBinding.immediate` selects typed focus, window, clipboard, or extension
+actions during the native event callback. Outcomes enter the component queue.
+Custom capabilities use an explicit `immediateRegistry`, typed text decoding,
+owner checks, and scoped cleanup.
+
+`Web.Remote.Endpoint` defines versioned request, response, and application-error
+schemas. Its HTTP interpreter requires explicit origin and authentication policy.
+Cookie authorization remains a server decision. Request-version failures use the
+versioned `web.remote.failure` envelope and a distinct media type; ordinary 409
+application responses retain their declared decoding behavior.
 
 `Web.Forms` keeps drafts, validation, editing revisions, composition, and deferred
 list order in pure state. Invalid drafts survive validation and props changes.
@@ -130,11 +190,131 @@ Browser tests use Playwright 1.50.1 with pinned Chromium 133.0.6943.16, Firefox
 browser packages and Mesa software rendering. Asset bundling uses esbuild 0.24.0.
 Synthetic composition tests do not establish real OS IME behavior. The pinned
 Linux WebKit fixture matches plain-input behavior but does not expose native undo;
-Chromium and Firefox exercise undo and redo. Optimized
-view patches, development inspection, SSR, hydration, workers, and
-application-server adapters remain specified work.
+Chromium and Firefox exercise undo and redo. Worker and WebAssembly backends are
+unsupported.
+
+## Server rendering and hydration
+
+`Web.Render.html` serializes a pure `Html` view; `initialHtml` renders a component's
+initial state without calling `activate` or interpreting browser plans.
+`Render.root` adds root/version attributes, and `Render.inlineEnvelope` emits
+script-safe JSON using explicit codecs for public initialization and snapshot
+data. `Render.Envelope` includes build, ABI, protocol, schema, root, template, view
+format, and deterministic boundary paths from `Render.paths`.
+
+Envelope mode is explicit: `initialize` derives state with `init`; `restore`
+uses validated snapshot restoration and skips `init`. Export
+`Web.Render.exports` alongside `Web.Browser.exports`, plus the application's
+`decodeEnvelope`, `appInit`, `appRestore`, view, activation, and transition
+functions. [`HydrationFixture`](integration/HydrationFixture/BUILD.bazel) supplies
+the complete native and browser wiring.
+
+```js
+import { hydrateComponent } from "./runtime/hydrate.mjs";
+
+const app = hydrateComponent(host, api, envelopeText, {
+  build: "site-build", schema: 1, template: "page-v1", registry,
+  onError: error => report(error),
+});
+```
+
+Hydration checks the payload and parsed DOM before attaching routing, adopts live
+form values and selection through pure inputs, and computes activation from the
+adopted state. Browser plans start after commit, once. A mismatch preserves the
+static root by default; `mismatch: "replace"` permits remounting after payload and
+identity validation. `drafts: "replace"` explicitly discards edits made before
+startup. Without an early composition tracker, a focused control is treated as
+possibly composing until a reliable event resolves it. Clicks and submissions
+are not replayed.
+
+`createIslands(document, options)` in `runtime/islands.mjs` registers roots with
+`{ load, envelope, strategy }`, where `load` returns the compiled module and
+`envelope` supplies its JSON text. Strategies are `eager`, `visible`, `idle`, and
+`manual`; the returned handle provides `activate()` and `dispose()`. Each island
+has its own tracker, runtime lifetime, and failure handling. Disposal invalidates
+pending loads and releases its mounted resources without stopping sibling roots.
+
+Serialization preserves supported table, namespace, raw-text, and leading-newline
+behavior. Unsupported trees and properties return source/path diagnostics.
+Controlled values must agree with explicitly representable native reset defaults;
+for example, a textarea's initial text must match its controlled value. Foreign
+regions emit empty hosts; retaining external foreign descendants requires an
+explicit `hydrate` adapter. SSR buffers complete output; streaming HTML and
+incremental hydration are unsupported.
+
+`static_pages` in [`build/pages.bzl`](build/pages.bzl) maps declared JSON files to
+a finite route list. Its native renderer receives `INPUT_JSON CANONICAL_ROUTE`
+and writes JSON `{format: 1, route, title, language, body, client}` to stdout;
+construct `body` with `Web.Render`. Supply time, locale, randomness, and fetched
+data as inputs. Optional `client_site` and `client_routes` attach a `static_site`
+bundle only to declared interactive pages. Publish `public/`; input hashes,
+build metadata, and assurance output remain private. Source maps are private
+unless publication is explicitly enabled. See
+[`RenderFixture`](integration/RenderFixture/BUILD.bazel).
+
+```sh
+bazel build //integration/RenderFixture:interactive
+bazel run //integration/RenderFixture:preview -- 8080
+```
+
+## Native HTTP server
+
+`Web.Server.Native.serve` starts the pinned `Std.Http` adapter and returns a
+`RunningServer`. A `Handler` receives a request `Scope`, an `Authority`,
+and validated `Request`, returning `Except Failure Reply` in `Std.Async`.
+`Options.authenticate` runs per request; `Native.endpoint` connects a typed
+`Web.Remote.Endpoint` to its implementation. Limits cover request and response
+bytes, headers, connections, and deadlines. `Reply.full` sends a buffered
+response; `Reply.stream` accepts a scoped HTTP body. HTTP body streaming does not
+change the buffered SSR behavior. The adapter serves plain HTTP; TLS termination
+belongs outside it.
+
+Register resources with `Scope.acquire`, which returns an idempotent release
+action. Completion, failure, deadline, disconnect, and shutdown close the scope
+and release remaining resources in reverse acquisition order. Resources acquired
+after closure are released immediately; streaming responses retain their scope
+until body completion or cancellation. Handlers must use
+`Scope.check` and cancellation-aware waits: cancellation cannot forcibly stop
+arbitrary IO or undo an external write. A TCP write half-close preserves pending
+responses. Reset/read errors, failed writes, deadlines, and shutdown cancel
+requests; an orderly EOF alone cannot show whether the peer still reads.
+`RunningServer.stop` signals shutdown;
+`stopAndWait` waits for managed connection handling and scoped cleanup, not
+uncooperative handler continuations.
+
+`PublicFiles.load` copies only explicit manifest entries from a public directory
+at startup; request paths do not become filesystem paths. `PublicFiles.respond`
+serves matching GET/HEAD requests. `Site.load` reads a generated site's private
+asset and route manifests, validates paths, references, byte counts, and configured
+limits, and loads only declared public files. It validates hash syntax without
+recomputing file hashes. `Site.respond` applies SPA negotiation or exact static
+routes, canonical redirects, and asset cache settings; `Site.assetResponse`
+supports applications that supply their own page and API routing. The
+[`native server fixture`](integration/NativeServerFixture/Program.lean) demonstrates
+typed endpoints, authentication, public files, streaming, and shutdown.
 
 ## Development
+
+Run the development example with:
+
+```sh
+bazel run //integration/DevFixture:dev
+```
+
+`development` in [`build/dev.bzl`](build/dev.bzl) takes an explicit build `target`
+and `watch` paths. It serves a localhost preview, shows build diagnostics, and
+reloads the browser after a successful rebuild. Failed builds retain the serving
+artifact. Optional `application`, `application_arguments`, and
+`application_ready` configure a child application process; it receives
+`LEAN_WEB_DEV_ARTIFACT`. Preview does not proxy API requests to that process.
+A replacement process starts after the old one stops; readiness failure shows an
+error and retains the static artifact, without restarting the old process.
+
+`createInspector` in `runtime/inspector.mjs` requires explicit `projectInput` and
+`projectState` functions for bounded snapshots. Pass its `trace` to the mount,
+call `connect(app)`, and use `mountInspector` for the panel. Optional `projectView`
+supplies named regions for change display. See
+[`DevFixture/main.mjs`](integration/DevFixture/main.mjs) for cleanup on reload.
 
 The Lean source root is `lean/Web/`. The public entry point is
 `lean/Web/Web.lean`, built by `//lean/Web:Web` and exposed through `//:lean_web`.
@@ -163,12 +343,15 @@ lake exe html_test
 lake exe ir_test
 lake exe compiler_test
 lake exe compiler_emit_test
+lake exe source_map_test
 lake exe browser_test
 lake exe policy_test
 lake exe codec_test
 lake exe forms_test
 lake exe route_test
 lake exe syntax_test
+lake exe render_test
+lake exe native_scope_test
 ```
 
 The Bazel toolchain is pinned to Lean commit

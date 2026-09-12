@@ -1,3 +1,6 @@
+import { initiateImmediate, immediateError } from "./immediate.mjs";
+import { verifyHydration, hydrationPaths, HydrationError } from "./hydration-dom.mjs";
+
 const namespaces = Object.freeze({
   html: "http://www.w3.org/1999/xhtml",
   svg: "http://www.w3.org/2000/svg",
@@ -139,6 +142,7 @@ function normalize(view, adapters, path = [], source = null, visiting = new Set(
   if (view === null || typeof view !== "object" || !own(view, "kind")) fail("invalid-view", "A view must have its own kind field");
   if (visiting.has(view)) fail("cyclic-view", "A view cannot contain itself");
   visiting.add(view);
+  if (view.source !== undefined) source = freeze({ ...view.source });
   const kind = view.kind;
   const child = (value, index) => normalize(value, adapters, [...path, index], source, visiting, baseURL);
   const url = value => {
@@ -229,6 +233,8 @@ function normalize(view, adapters, path = [], source = null, visiting = new Set(
       const fields = element();
       const events = (view.events ?? []).map((binding) => {
         if (!binding || typeof binding.type !== "string" || !binding.type || typeof binding.handler !== "function") fail("invalid-event", "An event needs a type and handler");
+        if (binding.action !== undefined && typeof binding.action !== "function") fail("invalid-event", "An immediate action selector must be callable");
+        if (binding.action && binding.immediate) fail("invalid-event", "An event cannot combine typed and low-level immediate actions");
         const policy = typeof binding.policy === "function" ? binding.policy : freeze({
           capture: !!binding.capture, passive: !!binding.passive, preventDefault: !!binding.preventDefault,
           propagation: binding.propagation ?? "normal", ...(binding.policy ?? {}),
@@ -299,6 +305,14 @@ function normalize(view, adapters, path = [], source = null, visiting = new Set(
       break;
     default: fail("unknown-view", `Unknown view kind ${kind}`);
   }
+  if (view.template !== undefined) {
+    const template = view.template;
+    if (!template || typeof template.identity !== "string" || !template.identity ||
+      (template.parent != null && (typeof template.parent.tag !== "string" || typeof template.parent.namespace !== "string")))
+      fail("invalid-template", "A static template needs an identity and optional insertion parent");
+    result.template = freeze({ identity: template.identity, parent: template.parent == null ? null
+      : freeze({ tag: template.parent.tag, namespace: ns(template.parent.namespace) }) });
+  }
   visiting.delete(view);
   return freeze({ ...result, path: freeze(path), source });
 }
@@ -333,24 +347,40 @@ function nested(entry, visit) {
   if (entry.child) nested(entry.child, visit);
 }
 
+const componentSummaries = new WeakMap();
+
 function validateComponents(view, seen = new Set()) {
+  const cached = componentSummaries.get(view);
+  if (cached) {
+    for (const [key, origin, kind] of cached) {
+      if (seen.has(key)) throw new DomError(`duplicate-${kind}`, `Duplicate ${kind} identity`, origin.path, origin.source);
+      seen.add(key);
+    }
+    return cached;
+  }
+  const summary = [];
+  const append = child => { for (const item of validateComponents(child, seen)) summary.push(item); };
   for (const kind of ["control", "form"]) {
     if (!view[kind]) continue;
     const key = JSON.stringify([kind, view.owner?.session?.toString(), view.owner?.generation?.toString(), view[kind].identity]);
     if (seen.has(key)) throw new DomError(`duplicate-${kind}`, `Duplicate ${kind} identity ${view[kind].identity}`, view.path, view.source);
     seen.add(key);
+    summary.push([key, view, kind]);
   }
   if (view.kind === "component") {
     const key = JSON.stringify([view.slot, view.key]);
     if (seen.has(key)) throw new DomError("duplicate-component", `Duplicate component in slot ${view.slot} with key ${view.key}`, view.path, view.source);
     seen.add(key);
+    summary.push([key, view, "component"]);
     validateComponents(view.view, new Set());
   } else if (view.kind === "keyed") {
-    for (const child of view.children) validateComponents(child.view, seen);
+    for (const child of view.children) append(child.view);
   } else {
-    for (const child of view.children ?? []) validateComponents(child, seen);
-    if (view.view) validateComponents(view.view, seen);
+    for (const child of view.children ?? []) append(child);
+    if (view.view) append(view.view);
   }
+  componentSummaries.set(view, summary);
+  return summary;
 }
 
 export function createRenderer(host, options = {}) {
@@ -363,14 +393,22 @@ export function createRenderer(host, options = {}) {
   const formEntries = new Set();
   const pendingOrders = new Set();
   const prepared = new WeakSet();
+  const hydrationChecks = new WeakMap();
   const foreignEntries = new Set();
+  const templates = new Map();
+  const checkedTemplateParents = new WeakMap();
+  const work = { mounts: 0, patches: 0, kept: 0, fields: 0, templateClones: 0, templateBuilds: 0 };
   let current = null;
+  let checkedStructure = null;
   let version = 0;
   let disposed = false;
   let failed = false;
+  let hydrating = false;
   let context = options.context ?? null;
   let nextDraft = 0;
   let cleanupDepth = 0;
+  let immediateCleanups = 0;
+  const immediateResources = new Set();
   const cleanupErrors = [];
   const report = (error) => {
     try { options.onError?.(error); } catch { }
@@ -379,7 +417,7 @@ export function createRenderer(host, options = {}) {
     if (disposed || failed) throw new DomError("inactive-renderer", "The renderer is inactive");
   };
   const notifyDraft = () => options.onDraftChange?.(inspectDrafts());
-  const live = (entry) => !disposed && !failed && !entry.disposed && (!options.isHostLive || options.isHostLive()) && (!context?.isLive || context.isLive(entry.view.owner ?? context.root));
+  const live = (entry) => !disposed && !failed && !hydrating && !entry.disposed && (!options.isHostLive || options.isHostLive()) && (!context?.isLive || context.isLive(entry.view.owner ?? context.root));
   const policy = (binding) => typeof binding.policy === "function" ? {
     capture: !!binding.capture, passive: !!binding.passive,
   } : binding.policy;
@@ -412,11 +450,59 @@ export function createRenderer(host, options = {}) {
     else report(error);
   }
 
-  function invoke(binding, event, snapshot) {
+  function invoke(binding, event, snapshot, entry) {
     if (disposed || failed) return;
     const action = {
       snapshot: () => snapshot ?? snapshotEvent(event), message: (snapshot) => binding.handler(snapshot),
       policy: binding.policy, immediate: binding.immediate, outcome: binding.outcome,
+    };
+    if (binding.action) {
+      let request;
+      let selected = false;
+      const owner = binding.owner ?? context?.root;
+      const isLive = () => !disposed && !failed && (!options.isHostLive || options.isHostLive()) &&
+        (context?.isLive ? context.isLive(owner) : !entry || live(entry));
+      action.immediate = snapshot => {
+        request = binding.action(snapshot);
+        if (request == null) { selected = true; return undefined; }
+        if (!request.operation || typeof request.outcome !== "function") throw new TypeError("An immediate request needs an operation and outcome handler");
+        selected = true;
+        return initiateImmediate(request.operation, { host, currentTarget: event.currentTarget, owner, isLive,
+          onCleanup(fn) {
+            if (typeof fn !== "function") throw new TypeError("An immediate cleanup must be callable");
+            if (!isLive()) { fn(); return () => false; }
+            let active = true;
+            let unregister;
+            immediateCleanups++;
+            const release = () => {
+              if (!active) return;
+              active = false;
+              immediateResources.delete(unregister);
+              immediateCleanups--;
+              fn();
+            };
+            try {
+              if (context?.acquire) unregister = context.acquire(owner, release);
+              else {
+                if (!entry) throw new TypeError("A standalone immediate action needs an owning element");
+                unregister = cleanup(entry, release);
+              }
+              if (active) immediateResources.add(unregister);
+              return unregister;
+            } catch (error) { release(); throw error; }
+          },
+        }, options.immediateRegistry);
+      };
+      action.outcome = result => {
+        if (!selected) throw result.error;
+        return request == null || !isLive() ? null : request.outcome(result.ok ? result
+          : { ok: false, error: immediateError(result.error) });
+      };
+    }
+    const deliver = result => {
+      if (!action.outcome) { if (!result.ok) throw result.error; return; }
+      const message = action.outcome(result);
+      if (message !== null && message !== undefined) options.enqueue?.(message, binding.owner);
     };
     const externalDispatch = context?.dispatch ?? options.dispatch;
     if (externalDispatch) {
@@ -430,29 +516,29 @@ export function createRenderer(host, options = {}) {
         const decision = typeof binding.policy === "function" ? binding.policy(snapshot, options.state?.()) : binding.policy;
         applyPolicy(event, decision);
         if (message !== undefined && message !== null) options.enqueue?.(message, binding.owner);
-        if (binding.immediate) {
+        if (action.immediate) {
           let outcome;
-          try { outcome = binding.immediate(snapshot, options.state?.()); }
+          try { outcome = action.immediate(snapshot, options.state?.()); }
           catch (error) {
-            if (!binding.outcome) throw error;
-            options.enqueue?.(binding.outcome({ ok: false, error }), binding.owner);
+            if (!action.outcome) throw error;
+            deliver({ ok: false, error });
             return;
           }
           if (outcome && typeof outcome.then === "function") {
             Promise.resolve(outcome).then((value) => {
-              if (!disposed && !failed && binding.outcome) options.enqueue?.(binding.outcome({ ok: true, value }), binding.owner);
+              if (!disposed && !failed) deliver({ ok: true, value });
             }, (error) => {
               if (disposed || failed) return;
-              if (binding.outcome) options.enqueue?.(binding.outcome({ ok: false, error }), binding.owner);
-              else fail(error);
+              deliver({ ok: false, error });
             }).catch(fail);
-          } else if (binding.outcome) options.enqueue?.(binding.outcome({ ok: true, value: outcome }), binding.owner);
+          } else deliver({ ok: true, value: outcome });
         }
       } catch (error) { fail(error); }
     }
   }
 
   function syncEvents(entry, view) {
+    if (hydrating) return;
     const old = entry.listeners ?? [];
     const next = [];
     for (let index = 0; index < view.events.length; index++) {
@@ -462,7 +548,7 @@ export function createRenderer(host, options = {}) {
       if (!listener || listener.binding.type !== binding.type || !!policy(listener.binding).capture !== !!settings.capture || !!policy(listener.binding).passive !== !!settings.passive) {
         if (listener) entry.node.removeEventListener(listener.binding.type, listener.callback, !!policy(listener.binding).capture);
         listener = { binding, callback: null };
-        listener.callback = (event) => { if (live(entry)) invoke(listener.binding, event); };
+        listener.callback = (event) => { if (live(entry)) invoke(listener.binding, event, undefined, entry); };
         entry.node.addEventListener(binding.type, listener.callback, { capture: !!settings.capture, passive: !!settings.passive });
       }
       listener.binding = binding;
@@ -545,10 +631,16 @@ export function createRenderer(host, options = {}) {
       try { update(event); } catch (error) { fail(error); }
     };
     entry.draftListeners = ["input", "change", "beforeinput", "paste", "compositionstart", "compositionend", "select", "selectionchange", "blur"].map((type) => {
-      node.addEventListener(type, observe, true);
       return [type, observe];
     });
+    activateDraft(entry);
     syncReset(entry);
+  }
+
+  function activateDraft(entry) {
+    if (hydrating || entry.draftRouting || !entry.draftListeners) return;
+    for (const [type, listener] of entry.draftListeners) entry.node.addEventListener(type, listener, true);
+    entry.draftRouting = true;
   }
 
   function controlObservation(entry, kind, event = {}) {
@@ -574,7 +666,7 @@ export function createRenderer(host, options = {}) {
   }
 
   function setupForm(entry) {
-    if (entry.node.localName !== "form") return;
+    if (hydrating || entry.node.localName !== "form") return;
     const listener = event => {
       if (!live(entry) || !entry.view.form) return;
       const submitter = event.submitter;
@@ -643,7 +735,7 @@ export function createRenderer(host, options = {}) {
   }
 
   function syncReset(entry) {
-    if (!entry.draft || entry.resetGroup?.form === entry.node.form) return;
+    if (hydrating || !entry.draft || entry.resetGroup?.form === entry.node.form) return;
     removeReset(entry);
     const form = entry.node.form;
     if (!form) return;
@@ -755,7 +847,55 @@ export function createRenderer(host, options = {}) {
     return release;
   }
 
+  function inert(view) {
+    return view.kind === "text" || (view.kind === "element" && !view.tag.includes("-") &&
+      !["input", "textarea", "select", "option", "form", "button", "iframe", "object", "embed", "audio", "video", "style", "link"].includes(view.tag.toLowerCase()) &&
+      !view.control && !view.form && !view.draft && !view.events.length && !Object.keys(view.properties).length && view.children.every(inert));
+  }
+
+  function templateShape(view) {
+    return view.kind === "text" ? ["text", view.value] :
+      [view.namespace, view.tag, view.attributes.map(item => [item.namespace, item.name, item.value]), view.children.map(templateShape)];
+  }
+
+  function staticNode(view) {
+    if (view.kind === "text") return document.createTextNode(view.value);
+    const node = document.createElementNS(view.namespace, view.tag);
+    for (const attribute of view.attributes) if (attribute.value !== null) {
+      if (attribute.namespace) node.setAttributeNS(attribute.namespace, attribute.name, attribute.value);
+      else node.setAttribute(attribute.name, attribute.value);
+    }
+    for (const child of view.children) node.appendChild(staticNode(child));
+    return node;
+  }
+
+  function staticEntry(view, node) {
+    const entry = { view, kind: view.kind, node, disposed: false, defaults: Object.create(null), cleanups: [] };
+    if (view.kind === "element") entry.children = view.children.map((child, index) => staticEntry(child, node.childNodes[index]));
+    return entry;
+  }
+
+  function mountTemplate(view, parent, before) {
+    if (!view.template || !inert(view)) return null;
+    const key = JSON.stringify([view.template.identity, parent.namespaceURI, parent.localName]);
+    const shape = JSON.stringify(templateShape(view));
+    let cached = templates.get(key);
+    if (!cached || cached.shape !== shape) {
+      cached = { shape, node: staticNode(view) };
+      if (templates.size >= 64) templates.delete(templates.keys().next().value);
+      templates.set(key, cached);
+      work.templateBuilds++;
+    }
+    const node = cached.node.cloneNode(true);
+    parent.insertBefore(node, before);
+    work.templateClones++;
+    return staticEntry(view, node);
+  }
+
   function mount(view, parent, before) {
+    work.mounts++;
+    const cached = mountTemplate(view, parent, before);
+    if (cached) return cached;
     const entry = { view, kind: view.kind, disposed: false, defaults: Object.create(null), cleanups: [] };
     if (view.kind === "text") {
       entry.node = document.createTextNode(view.value);
@@ -783,27 +923,8 @@ export function createRenderer(host, options = {}) {
           syncEvents(entry, view);
         } catch (error) { disposeEntry(entry); throw error; }
       } else {
-        foreignEntries.add(entry);
-        const api = freeze({
-          owner: view.owner ?? context?.root,
-          onCleanup: (fn) => {
-            if (!live(entry)) throw new DomError("inactive-foreign", "The foreign boundary is inactive", view.path, view.source);
-            if (typeof fn !== "function") throw new DomError("invalid-cleanup", "A cleanup must be callable", view.path, view.source);
-            return cleanup(entry, fn);
-          },
-          emit: (message) => {
-            if (!live(entry) || !host.contains(entry.node)) return false;
-            if (context?.enqueue) return context.enqueue({ target: entry.view.owner ?? context.root, message });
-            options.enqueue?.(message, entry.view.owner);
-            return true;
-          },
-          isLive: () => live(entry) && host.contains(entry.node),
-        });
-        entry.api = api;
-        try {
-          entry.handle = view.implementation.mount(entry.node, view.props, api);
-          cleanup(entry, () => view.implementation.dispose(entry.handle, entry.node));
-        } catch (error) { disposeEntry(entry); throw error; }
+        if (hydrating) entry.hydrationPending = "mount";
+        else setupForeign(entry, false);
       }
       return entry;
     }
@@ -973,7 +1094,7 @@ export function createRenderer(host, options = {}) {
     } else if (view.kind === "foreign") {
       setAttributes(entry, view);
       setProperties(entry, view);
-      view.implementation.update?.(entry.handle, view.props, entry.node, entry.api);
+      if (!entry.hydrationPending) view.implementation.update?.(entry.handle, view.props, entry.node, entry.api);
     } else if (view.kind === "keyed") patchKeyed(entry, view, parent);
     else if (view.kind === "fragment") entry.children = patchChildren(entry.children, view.children, parent, entry.end);
     else if (view.kind === "conditional" && entry.view.condition !== view.condition) {
@@ -981,6 +1102,131 @@ export function createRenderer(host, options = {}) {
       entry.child = mount(view.view, parent, entry.end);
     } else entry.child = patch(entry.child, view.view, parent, entry.end);
     entry.view = view;
+    return entry;
+  }
+
+  function templateContexts(view, parent) {
+    const checked = checkedTemplateParents.get(view);
+    if (checked?.namespace === parent.namespace && checked?.tag === parent.tag) return;
+    if (view.template?.parent && (view.template.parent.namespace !== parent.namespace || view.template.parent.tag !== parent.tag))
+      throw new DomError("template-context", "A static template has a different insertion parent", view.path, view.source);
+    const childParent = view.kind === "element" ? { namespace: view.namespace, tag: view.tag } : parent;
+    for (const child of view.children ?? []) templateContexts(child.view ?? child, childParent);
+    if (view.view) templateContexts(view.view, childParent);
+    checkedTemplateParents.set(view, parent);
+  }
+
+  function prepareSparse(update, before, path = [], source = null) {
+    source = before?.source ?? source;
+    const invalid = message => { throw new DomError("invalid-patch", message, path, source); };
+    if (!update || typeof update !== "object" || typeof update.kind !== "string") invalid("A patch needs a kind");
+    if (update.kind === "keep") {
+      if (!before) invalid("A retained subtree must exist");
+      return freeze({ kind: "keep", view: before });
+    }
+    if (update.kind === "replace") return freeze({ kind: "replace", view: normalize(update.view, adapters, path, source, new Set(), document.baseURI) });
+    before ??= normalize({ kind: "fragment", children: [] }, adapters, path, source);
+    if (update.kind === "control" || update.kind === "form") {
+      const child = prepareSparse(update.patch, before, path, source);
+      if (child.view.kind !== "element") invalid("A semantic binding patch needs an element");
+      const fields = normalize({ ...child.view, [update.kind]: update.binding, children: [], template: undefined }, adapters, path, source, new Set(), document.baseURI);
+      if (before[update.kind]?.identity !== fields[update.kind]?.identity) invalid("A semantic binding identity change needs a replacement");
+      const view = freeze({ ...child.view, [update.kind]: fields[update.kind], template: undefined });
+      return freeze({ kind: update.kind, child, view });
+    }
+    if (update.kind !== before.kind) invalid("A sparse patch must match the current node kind");
+    let view;
+    let children;
+    let child;
+    let fields;
+    const base = { ...before, template: undefined };
+    if (update.kind === "text") {
+      if (typeof update.value !== "string") invalid("A text patch needs text");
+      view = freeze({ ...base, value: update.value });
+    } else if (update.kind === "element" || update.kind === "fragment") {
+      if (!Array.isArray(update.children)) invalid("A child patch list must be an array");
+      children = freeze(update.children.map((item, index) => prepareSparse(item, before.children[index], [...path, index], source)));
+      if (update.kind === "element") {
+        fields = freeze(Object.fromEntries(["attributes", "properties", "events"].filter(name => own(update, name)).map(name => [name, update[name]])));
+        const checked = Object.keys(fields).length ? normalize({ ...base, ...fields, children: [] }, adapters, path, source, new Set(), document.baseURI) : base;
+        view = freeze({ ...checked, children: freeze(children.map(item => item.view)) });
+      } else view = freeze({ ...base, children: freeze(children.map(item => item.view)) });
+    } else if (update.kind === "keyed") {
+      if (!Array.isArray(update.children)) invalid("A keyed patch list must be an array");
+      const old = new Map(before.children.map(item => [item.key, item.view]));
+      const keys = new Set();
+      children = freeze(update.children.map((item, index) => {
+        if (typeof item?.key !== "string" || keys.has(item.key)) invalid("A keyed patch needs distinct string keys");
+        keys.add(item.key);
+        return freeze({ key: item.key, patch: prepareSparse(item.patch, old.get(item.key), [...path, index], source) });
+      }));
+      view = freeze({ ...base, children: freeze(children.map(item => freeze({ key: item.key, view: item.patch.view }))) });
+    } else if (["component", "conditional"].includes(update.kind)) {
+      child = prepareSparse(update.patch, before.view, [...path, update.kind], source);
+      view = freeze({ ...base, view: child.view });
+    } else invalid("This node requires a replacement patch");
+    return freeze({ kind: update.kind, view, children, child, fields });
+  }
+
+  function applySparse(entry, update, parent, before) {
+    if (!entry) return mount(update.view, parent, before);
+    if (update.kind === "keep") { work.kept++; return entry; }
+    work.patches++;
+    if (update.kind === "replace") return patch(entry, update.view, parent, before);
+    if (update.kind === "control" || update.kind === "form") {
+      const previous = entry.view;
+      entry = applySparse(entry, update.child, parent, before);
+      if (update.kind === "control") {
+        entry.view = { ...entry.view, control: previous.control };
+        setControl(entry, update.view);
+      }
+      entry.view = update.view;
+      return entry;
+    }
+    if (update.kind === "text") {
+      if (entry.node.data !== update.view.value) entry.node.data = update.view.value;
+    } else if (update.kind === "element" || update.kind === "fragment") {
+      const target = update.kind === "element" ? entry.node : parent;
+      const end = update.kind === "element" ? null : entry.end;
+      if (update.kind === "element") {
+        if (own(update.fields, "attributes")) { setAttributes(entry, update.view); work.fields++; }
+        if (own(update.fields, "properties")) { setProperties(entry, update.view); work.fields++; }
+        if (own(update.fields, "events")) { syncEvents(entry, update.view); work.fields++; }
+      }
+      const previous = entry.children;
+      const components = new Map(previous.map(item => [componentKey(item.view), item]).filter(([key]) => key !== null));
+      const retained = new Set();
+      const matched = update.children.map((item, index) => {
+        const key = componentKey(item.view);
+        const candidate = key === null ? previous[index] : components.get(key);
+        const old = candidate && !retained.has(candidate) && (key !== null || componentKey(candidate.view) === null) ? candidate : null;
+        if (old) retained.add(old);
+        return old;
+      });
+      for (const removed of previous) if (!retained.has(removed)) disposeEntry(removed);
+      entry.children = update.children.map((item, index) => applySparse(matched[index], item, target, end));
+      if (previous.length !== entry.children.length || entry.children.some((item, index) => item !== previous[index])) arrange(entry.children, target, end);
+    } else if (update.kind === "keyed") {
+      const old = new Map(entry.children.map(item => [item.key, item.entry]));
+      const keys = new Set(update.children.map(item => item.key));
+      for (const [key, removed] of old) if (!keys.has(key)) disposeEntry(removed);
+      const desired = update.children.map(item => ({ key: item.key, entry: applySparse(old.get(item.key), item.patch, parent, entry.end) }));
+      const reordered = desired.length !== entry.children.length || desired.some((item, index) => item.key !== entry.children[index].key || item.entry !== entry.children[index].entry);
+      const sameKeys = old.size === desired.length && desired.every(item => old.has(item.key));
+      if (reordered && sameKeys && options.composition !== "replace" && !canPreserve(parent, desired.map(item => item.entry)) && desired.some(item => hasComposition(item.entry))) {
+        const byKey = new Map(desired.map(item => [item.key, item]));
+        entry.children = entry.children.map(item => byKey.get(item.key));
+        entry.pendingOrder = desired.map(item => item.key);
+        pendingOrders.add(entry);
+        notifyDraft();
+      } else {
+        entry.children = desired;
+        entry.pendingOrder = null;
+        pendingOrders.delete(entry);
+        if (reordered) arrange(desired.map(item => item.entry), parent, entry.end);
+      }
+    } else entry.child = applySparse(entry.child, update.child, parent, entry.end);
+    entry.view = update.view;
     return entry;
   }
 
@@ -1005,17 +1251,129 @@ export function createRenderer(host, options = {}) {
   }
 
   function checkAttached(entry, parent) {
+    if (observer?.takeRecords().length) checkedStructure = null;
+    if (observer && checkedStructure === entry) return;
     checkChildren(parent, [entry], entry.view);
+    checkedStructure = entry;
   }
 
   function prepare(view) {
     ensureLive();
-    const normalized = normalize(view, adapters, [], null, new Set(), document.baseURI);
+    if (view?.kind === "patch" && !current) throw new DomError("missing-patch-base", "A sparse patch needs a mounted view");
+    const sparse = view?.kind === "patch" ? prepareSparse(view.patch, current.view, [], current.view.source) : null;
+    const normalized = sparse?.view ?? normalize(view, adapters, [], null, new Set(), document.baseURI);
     validateComponents(normalized);
+    templateContexts(normalized, { namespace: host.namespaceURI, tag: host.localName });
     if (current) checkAttached(current, host);
-    const value = freeze({ view: normalized, version });
+    const value = freeze({ view: normalized, patch: sparse, version });
     prepared.add(value);
     return value;
+  }
+
+  function preflightHydration(view, hydrationOptions = {}) {
+    ensureLive();
+    if (current) throw new HydrationError("already-mounted");
+    const value = prepare(view);
+    prepared.delete(value);
+    const verified = verifyHydration(host, value.view, hydrationOptions);
+    const token = freeze({ view: value.view, controls: freeze(verified.controls.map(freeze)), forms: freeze(verified.forms.map(freeze)),
+      paths: freeze(hydrationPaths(value.view).map(freeze)), version });
+    hydrationChecks.set(token, { verified, options: hydrationOptions });
+    return token;
+  }
+
+  function prepareHydration(token, view) {
+    ensureLive();
+    const checked = hydrationChecks.get(token);
+    if (!checked || current || token.version !== version) throw new HydrationError("stale-preparation");
+    checked.verified.check();
+    const value = prepare(view);
+    prepared.delete(value);
+    const result = freeze({ view: value.view, hydration: token, version });
+    prepared.add(result);
+    return result;
+  }
+
+  function setupForeign(entry, adoption) {
+    const view = entry.view;
+    foreignEntries.add(entry);
+    entry.api = freeze({ owner: view.owner ?? context?.root,
+      onCleanup(fn) {
+        if (!live(entry)) throw new DomError("inactive-foreign", "The foreign boundary is inactive", view.path, view.source);
+        if (typeof fn !== "function") throw new DomError("invalid-cleanup", "A cleanup must be callable", view.path, view.source);
+        return cleanup(entry, fn);
+      },
+      emit(message) {
+        if (!live(entry) || !host.contains(entry.node)) return false;
+        if (context?.enqueue) return context.enqueue({ target: entry.view.owner ?? context.root, message });
+        options.enqueue?.(message, entry.view.owner);
+        return true;
+      },
+      isLive: () => live(entry) && host.contains(entry.node),
+    });
+    try {
+      entry.handle = (adoption ? view.implementation.hydrate ?? view.implementation.mount : view.implementation.mount)(entry.node, view.props, entry.api);
+      cleanup(entry, () => view.implementation.dispose(entry.handle, entry.node));
+      entry.hydrationPending = null;
+    } catch (error) { disposeEntry(entry); throw error; }
+  }
+
+  function adoptEntry(entry, hydrationOptions) {
+    if (entry.kind === "text") {
+      if (!entry.node) {
+        entry.node = document.createTextNode("");
+        entry.parent.insertBefore(entry.node, entry.emptyBefore);
+        delete entry.parent;
+        delete entry.emptyBefore;
+      }
+      return;
+    }
+    if (entry.kind !== "element" && entry.kind !== "foreign") return;
+    for (const name of Object.keys(entry.view.properties)) entry.defaults[name] = entry.node[name];
+    if (entry.kind === "foreign") {
+      entry.hydrationPending = "hydrate";
+      return;
+    }
+    setupDraft(entry);
+    if (entry.draft && entry.hydrationSnapshot) entry.draft.composing = entry.hydrationSnapshot.composition !== "inactive";
+    delete entry.hydrationSnapshot;
+    entry.controlMounted = hydrationOptions.drafts !== "replace";
+    if (entry.node.localName === "form") {
+      formEntries.add(entry);
+      cleanup(entry, () => formEntries.delete(entry));
+      setupForm(entry);
+    }
+    syncEvents(entry, entry.view);
+  }
+
+  function commitHydration(value, nextContext, beginCommit = () => {}) {
+    ensureLive();
+    const checked = hydrationChecks.get(value.hydration);
+    if (!prepared.has(value) || !checked || current || value.version !== version) throw new HydrationError("stale-preparation");
+    checked.verified.check();
+    prepared.delete(value);
+    hydrationChecks.delete(value.hydration);
+    if (nextContext !== undefined) context = nextContext;
+    beginCommit();
+    current = checked.verified.tree;
+    hydrating = true;
+    try {
+      nested(current, entry => { if (entry.kind === "text") adoptEntry(entry, checked.options); });
+      for (const marker of checked.verified.removals) marker.remove();
+      nested(current, entry => { if (entry.kind !== "text") adoptEntry(entry, checked.options); });
+      current = cleanupGroup(() => patch(current, value.view, host, null));
+      hydrating = false;
+      nested(current, entry => {
+        if (entry.kind !== "element") return;
+        activateDraft(entry);
+        if (entry.node.localName === "form") setupForm(entry);
+        syncEvents(entry, entry.view);
+      });
+      nested(current, syncReset);
+      nested(current, entry => { if (entry.hydrationPending) setupForeign(entry, entry.hydrationPending === "hydrate"); });
+      version++;
+      return inspectDrafts();
+    } catch (error) { hydrating = false; fail(error); throw error; }
   }
 
   function commit(value, nextContext) {
@@ -1026,7 +1384,7 @@ export function createRenderer(host, options = {}) {
     try {
       if (current) checkAttached(current, host);
       else host.replaceChildren();
-      current = cleanupGroup(() => patch(current, value.view, host, null));
+      current = cleanupGroup(() => value.patch ? applySparse(current, value.patch, host, null) : patch(current, value.view, host, null));
       nested(current, syncReset);
       version++;
       return inspectDrafts();
@@ -1038,6 +1396,21 @@ export function createRenderer(host, options = {}) {
       inputs: freeze([...drafts.values()].map(draftSnapshot)),
       orders: freeze([...pendingOrders].map((entry) => freeze({ identity: entry.view.identity, path: entry.view.path, rendered: freeze(entry.children.map((child) => child.key)), pending: freeze([...entry.pendingOrder]) }))),
     });
+  }
+
+  function inspectResources() {
+    let entries = 0;
+    let eventBindings = 0;
+    let cleanupSlots = 0;
+    if (current) nested(current, entry => {
+      entries++;
+      eventBindings += entry.listeners?.length ?? 0;
+      cleanupSlots += entry.cleanups?.length ?? 0;
+    });
+    return freeze({ entries, eventBindings, cleanupSlots, drafts: drafts.size, forms: formEntries.size,
+      foreignRegions: foreignEntries.size, resetForms: resetGroups.size,
+      resetTimers: [...resetGroups.values()].reduce((count, group) => count + group.timers.size, 0),
+      pendingOrders: pendingOrders.size, immediateCleanups, templates: templates.size });
   }
 
   function draftSnapshot(draft) {
@@ -1065,6 +1438,7 @@ export function createRenderer(host, options = {}) {
   }
 
   const observer = typeof document.defaultView?.MutationObserver === "function" ? new document.defaultView.MutationObserver(() => {
+    checkedStructure = null;
     if (disposed || failed) return;
     for (const entry of foreignEntries) if (!host.contains(entry.node)) {
       fail(new DomError("detached-foreign", "A foreign boundary was removed outside its renderer", entry.view.path, entry.view.source));
@@ -1073,7 +1447,8 @@ export function createRenderer(host, options = {}) {
   }) : null;
   observer?.observe(host, { subtree: true, childList: true });
   const api = freeze({
-    prepare, commit, inspectDrafts, reconcileDrafts,
+    prepare, commit, preflightHydration, prepareHydration, commitHydration, inspectDrafts, reconcileDrafts, inspectResources,
+    inspectWork: () => freeze({ ...work }),
     dispose() {
       if (disposed) return;
       disposed = true;
@@ -1081,8 +1456,11 @@ export function createRenderer(host, options = {}) {
       cleanupGroup(() => {
         if (current) disposeEntry(current);
         for (const entry of [...foreignEntries]) disposeEntry(entry);
+        for (const release of [...immediateResources]) release();
       });
       current = null;
+      checkedStructure = null;
+      templates.clear();
       if (owners.get(host) === api) owners.delete(host);
     },
   });

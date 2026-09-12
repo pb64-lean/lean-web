@@ -75,14 +75,16 @@ export async function runMountTests() {
     equal(host.textContent, "5", "Rejected second mount preserves the first");
   });
 
-  await test("initialization failure releases ownership and uses an escaped fallback", (host, mount) => {
+  await test("initialization failure releases ownership and exposes a stable error ID", (host, mount) => {
     const errors = [];
     const failed = mount(api({ appInit() { throw new Error("<img src=x onerror=alert(1)>"); } }), 0, { onError: error => errors.push(error) });
     equal(failed.status, "failed", "Initialization exceptions fail their root");
     equal(failed.send(1), false, "A failed startup cannot accept messages");
     equal(errors.length, 1, "Initialization failure reaches the host once");
     equal(host.querySelector("img"), null, "Fallback text does not execute markup");
-    assert(host.textContent.includes("<img"), "Fallback includes literal diagnostic text");
+    equal(host.textContent, "The application could not continue. [WEB_APP_FAILURE]", "Fallback omits application exception details");
+    equal(host.querySelector("[role=alert]").dataset.webError, "WEB_APP_FAILURE", "Fallback identifies the failure");
+    assert(errors[0].message.includes("<img"), "Explicit error handler receives the exception");
     const restarted = mount(api(), 7);
     equal(restarted.status, "running", "Fresh explicit initialization can reuse the released host");
     equal(host.textContent, "7", "Fresh state is mounted");

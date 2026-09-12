@@ -16,7 +16,7 @@ export async function serveStatic(directory, options = {}) {
   const root = await realpath(resolve(location, "public"));
   const routes = JSON.parse(await readFile(resolve(location, "manifests/routes.json"), "utf8"));
   const manifest = JSON.parse(await readFile(resolve(location, "manifests/assets.json"), "utf8"));
-  if (routes.mode !== "spa" || routes.fallback !== "index.html" ||
+  if (!["spa", "static"].includes(routes.mode) || (routes.mode === "spa" ? routes.fallback !== "index.html" : routes.fallback !== null) ||
       !Array.isArray(routes.exclude) || !routes.exclude.every(path => typeof path === "string" && path.startsWith("/")) ||
       !Array.isArray(routes.methods) || routes.methods.some(method => !["GET", "HEAD"].includes(method)) ||
       routes.accepts !== "text/html") throw new Error("Unsupported static route manifest");
@@ -31,6 +31,24 @@ export async function serveStatic(directory, options = {}) {
     assets.set(asset.path, asset.immutable);
   }
   const immutable = new Set([...assets].filter(([, value]) => value).map(([path]) => resolve(root, path)));
+  const pages = new Map();
+  const pageFiles = new Map();
+  if (routes.mode === "static") {
+    if (!Array.isArray(routes.pages) || !routes.pages.length) throw new Error("Unsupported static page manifest");
+    for (const page of routes.pages) {
+      let decoded;
+      try { decoded = decodeURIComponent(page.path); } catch { throw new Error("Invalid static page path"); }
+      const canonical = decoded.split("/").map(segment => encodeURIComponent(segment).replace(/[!'()*]/g,
+        character => "%" + character.charCodeAt(0).toString(16).toUpperCase())).join("/");
+      if (typeof page.path !== "string" || !page.path.startsWith("/") || !page.path.endsWith("/") ||
+          page.path !== canonical || /[?#]/.test(page.path) || /[\\\u0000-\u001f\u007f]/.test(decoded) || /%2f|%5c/i.test(page.path) ||
+          decoded.split("/").slice(1, -1).some(part => !part || part === "." || part === "..") ||
+          page.file !== decoded.slice(1) + "index.html" || !assets.has(page.file) || pages.has(decoded) ||
+          routes.exclude.some(prefix => decoded === prefix.replace(/\/$/, "") || decoded.startsWith(prefix))) throw new Error("Invalid static page mapping");
+      pages.set(decoded, page);
+      pageFiles.set("/" + page.file, page);
+    }
+  }
   const inside = path => path.startsWith(root + sep);
   const excluded = path => assets.has(path.slice(1)) ||
     routes.exclude.some(prefix => path === prefix.replace(/\/$/, "") || path.startsWith(prefix));
@@ -63,14 +81,24 @@ export async function serveStatic(directory, options = {}) {
         return;
       }
       let pathname;
-      try { pathname = decodeURIComponent(new URL(request.url, "http://localhost").pathname); }
+      let url;
+      try { url = new URL(request.url, "http://localhost"); pathname = decodeURIComponent(url.pathname); }
       catch { response.writeHead(400).end("Invalid path"); return; }
       if (pathname.includes("\0") || pathname.includes("\\")) {
         response.writeHead(400).end("Invalid path");
         return;
       }
-      let found = await find(pathname);
-      if (!found && routes.methods.includes(request.method) && !excluded(pathname) && acceptsHtml(request)) {
+      let page;
+      if (routes.mode === "static") {
+        if (/%2f|%5c/i.test(url.pathname)) { response.writeHead(400).end("Invalid path"); return; }
+        page = pages.get(pathname) ?? pages.get(pathname + "/") ?? pageFiles.get(pathname);
+        if (page && url.pathname !== page.path) {
+          response.writeHead(308, { Location: page.path + url.search, "Cache-Control": "no-cache" }).end();
+          return;
+        }
+      }
+      let found = await find(page ? "/" + page.file : pathname);
+      if (!found && routes.mode === "spa" && routes.methods.includes(request.method) && !excluded(pathname) && acceptsHtml(request)) {
         found = await find("/" + routes.fallback);
       }
       if (!found || found.forbidden) {

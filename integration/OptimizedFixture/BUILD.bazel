@@ -1,0 +1,71 @@
+load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library")
+load("//build:javascript.bzl", "lean_js_module")
+load("//build:node.bzl", "node_test")
+load("//build:browser.bzl", "browser_test")
+
+lean_library(
+    name = "Program",
+    srcs = ["Program.lean"],
+    strip_module_prefix = "integration",
+    deps = ["//lean/Web/IR", "//lean/Web/Core", "//lean/Web/Browser:IR"] ,
+)
+
+lean_binary(
+    name = "native",
+    srcs = ["Native.lean"],
+    strip_module_prefix = "integration",
+    deps = [":Program"],
+)
+
+genrule(
+    name = "native_values",
+    outs = ["native.json"],
+    cmd = "$(location :native) $@",
+    tools = [":native"],
+)
+
+lean_js_module(
+    name = "program",
+    imports = ["OptimizedFixture.Program", "Browser.Exports", "Browser.IRExports"],
+    export_sets = ["Web.Browser.exports", "Web.Browser.irExports"],
+    exports = {
+        "formView": "Web.Integration.OptimizedFixture.formView",
+        "viewPatch": "Web.Integration.OptimizedFixture.viewPatch",
+        "messageLabel": "Web.Integration.OptimizedFixture.messageLabel",
+        "appView": "Web.Integration.OptimizedFixture.appView",
+        "appInit": "Web.Integration.OptimizedFixture.appInit",
+        "appViewIR": "Web.Integration.OptimizedFixture.appViewIR",
+        "appPatch": "Web.Integration.OptimizedFixture.appPatch",
+        "appActivate": "Web.Integration.OptimizedFixture.appActivate",
+        "appUpdate": "Web.Integration.OptimizedFixture.appUpdate",
+        "appReceive": "Web.Integration.OptimizedFixture.appReceive",
+        "add": "Web.Integration.OptimizedFixture.add",
+        "reverse": "Web.Integration.OptimizedFixture.reverse",
+        "noise": "Web.Integration.OptimizedFixture.noise",
+        "stateCount": "Web.Integration.OptimizedFixture.stateCount",
+        "stateNoise": "Web.Integration.OptimizedFixture.stateNoise",
+        "patchReuses": "Web.Integration.OptimizedFixture.patchReuses",
+        "resultValues": "Web.Integration.OptimizedFixture.resultValues",
+    },
+    runtime_module = "../../runtime/lean.mjs",
+    deps = [":Program", "//lean/Web/Browser:Exports", "//lean/Web/Browser:IRExports"],
+)
+
+node_test(
+    name = "roundtrip_test",
+    size = "small",
+    src = "roundtrip.test.mjs",
+    data = [":native_values", ":program", "//runtime:browser"],
+)
+
+filegroup(
+    name = "site",
+    srcs = ["index.html", "main.mjs", ":program", "//runtime:browser"],
+)
+
+browser_test(
+    name = "browser_test",
+    size = "medium",
+    src = "browser.test.mjs",
+    data = [":site", "//runtime/Test:browser.mjs"],
+)

@@ -9,6 +9,7 @@ lean_library(
     deps = [
         "//lean/Web/Browser",
         "//lean/Web/Browser:Exports",
+        "//lean/Web/Browser:IRExports",
         "//lean/Web/Compiler",
         "//lean/Web/Codec",
         "//lean/Web/Core",
@@ -17,9 +18,15 @@ lean_library(
         "//lean/Web/Html",
         "//lean/Web/IR",
         "//lean/Web/Policy",
+        "//lean/Web/Remote",
+        "//lean/Web/Remote:Exports",
+        "//lean/Web/Render",
+        "//lean/Web/Render:Exports",
         "//lean/Web/Route",
         "//lean/Web/Route:Exports",
         "//lean/Web/Runtime",
+        "//lean/Web/Server",
+        "//lean/Web/Server/Native",
         "//lean/Web/Syntax",
     ],
 )

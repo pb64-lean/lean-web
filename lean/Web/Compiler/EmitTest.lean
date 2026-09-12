@@ -1,8 +1,41 @@
 import Compiler.Emit
+import Lean.Elab.Command
 
 open Lean IR Web.Compiler Web.Compiler.Pinned Web.Compiler.JavaScript
 
 namespace Web.Compiler.JavaScript.Test
+
+@[extern "lean_nat_add"]
+def classifiedAdd (left right : Nat) : Nat := left + right
+
+def portableIdentity (value : Nat) : Nat := value
+
+run_cmd do
+  if validateHost.isOk then
+    let env ← Lean.getEnv
+    let exports : Array Export := #[⟨``classifiedAdd, "add", #[]⟩]
+    let identity : Array Export := #[⟨``portableIdentity, "identity", #[]⟩]
+    for target in [TargetDomain.browser, .worker, .server] do
+      for implementation in [TargetDomain.shared, .browser, .worker, .server] do
+        let options : Options := { target, foreignBindings := #[⟨``classifiedAdd, "lean_nat_add", implementation⟩] }
+        let result := compileEnvironment env exports options
+        match result with
+        | .ok _ => unless target.accepts implementation do throwError "wrong-domain registered implementation was compiled"
+        | .error diagnostic =>
+          unless !target.accepts implementation && diagnostic.failure == .foreignDomain implementation target do
+            throwError diagnostic.message
+        if !target.accepts implementation then
+          for roots in [({ options with initializers := #[``classifiedAdd] } : Options),
+              { options with foreignCallbacks := #[``classifiedAdd] }] do
+            match compileEnvironment env identity roots with
+            | .error diagnostic =>
+              unless diagnostic.failure == .foreignDomain implementation target &&
+                  diagnostic.entryPoint == toString ``classifiedAdd do throwError diagnostic.message
+            | .ok _ => throwError "wrong-domain auxiliary root was omitted"
+      match compileEnvironment env #[⟨``IO.getEnv, "readEnvironment", #[]⟩] { target } with
+      | .error { failure := .missingForeignBinding, .. } => pure ()
+      | .error diagnostic => throwError diagnostic.message
+      | .ok _ => throwError "unsupported native operation was compiled"
 
 private def parameter (id : Nat) (type : IRType := .object) : Param := ⟨⟨id⟩, false, type⟩
 
@@ -94,8 +127,45 @@ private def allocationCases : IO Unit := do
   ensure (source.contains "export {f0 as \"phantom\"};")
     "unused explicit parameters must stay visible without an omission request"
 
+private def targetCases : IO Unit := do
+  let external := IR.Decl.extern `entry #[parameter 0, parameter 1] .object
+    { entries := [.standard `all "lean_nat_add"] }
+  let exports : Array Export := #[⟨`entry, "entry", #[]⟩]
+  for target in [TargetDomain.browser, .worker, .server] do
+    let profile := javascriptProfile target
+    for implementation in [TargetDomain.shared, .browser, .worker, .server] do
+      let program : ReachableProgram := {
+        profile, declarations := #[external], foreignBindings := #[⟨`entry, "lean_nat_add", implementation⟩] }
+      match emitModule program exports { target } with
+      | .ok source =>
+        ensure (target.accepts implementation) "wrong-domain foreign implementation was emitted"
+        ensure (source.contains s!"\"target\":\"{target.label}\"") "generated target metadata is incorrect"
+        ensure (source.contains "\"wordBits\":64") "JavaScript target lost its 64-bit profile"
+        ensure (source.contains "rt.assertAbi(1)") "target omitted its ABI check"
+      | .error diagnostic =>
+        ensure (!target.accepts implementation && diagnostic.failure == .foreignDomain implementation target)
+          diagnostic.message
+    let missing : ReachableProgram := {
+      profile, declarations := #[external], foreignBindings := #[⟨`entry, "unsupported_native_io", target⟩] }
+    match emitModule missing exports { target } with
+    | .error diagnostic => ensure (diagnostic.failure == .missingForeignBinding) diagnostic.message
+    | .ok _ => throw (IO.userError "target allowed an unsupported runtime symbol")
+    let initialized : ReachableProgram := { profile, declarations := #[external], initializers := #[`initializeIO] }
+    match emitModule initialized exports { target } with
+    | .error diagnostic => ensure (diagnostic.failure == .unsupportedInstruction "IO global initialization") diagnostic.message
+    | .ok _ => throw (IO.userError "target silently omitted runtime initialization")
+    for input in [browserProfile, workerProfile, serverProfile] do
+      if input.domain != target then
+        match emitModule { profile := input } exports { target } with
+        | .error { failure := .profile mismatch, .. } =>
+          ensure (mismatch.field == "domain" && mismatch.expected == target.label) "wrong target mismatch"
+        | _ => throw (IO.userError "emitter accepted IR selected for another target")
+  expectFailure { declarations := #[external] } (.unsupportedInstruction "invalid JavaScript export name")
+    #[⟨`entry, "__leanWebProfile", #[]⟩]
+
 end Web.Compiler.JavaScript.Test
 
 def main : IO Unit := do
   Web.Compiler.JavaScript.Test.rejectionCases
   Web.Compiler.JavaScript.Test.allocationCases
+  Web.Compiler.JavaScript.Test.targetCases

@@ -57,12 +57,17 @@ export function mountApplication(host, props, options = {}, application) {
   let scheduler;
   let observer;
   let attached = !!host?.isConnected;
+  let commitStarted = false;
   const hostLive = () => !attached || host.isConnected;
   const report = (error) => {
-    try { (options.onError ?? console.error)(error); } catch (reportError) { console.error(reportError); }
+    try {
+      if (options.onError) options.onError(error);
+      else console.error("WEB_APP_FAILURE");
+    } catch { console.error("WEB_ERROR_HANDLER_FAILURE"); }
   };
   const renderer = createRenderer(host, {
     ...options.renderer,
+    immediateRegistry: options.immediateRegistry ?? options.renderer?.immediateRegistry,
     isHostLive: hostLive,
     enqueue: (message, target = owner) => scheduler.enqueue({ target, message }),
     dispatch: (...args) => scheduler.dispatch(...args),
@@ -75,9 +80,11 @@ export function mountApplication(host, props, options = {}, application) {
   };
   const fallback = (error) => {
     disposeHost();
+    if (options.preserveInitialDomOnFailure && !commitStarted) return;
     const message = host.ownerDocument.createElement("pre");
     message.setAttribute("role", "alert");
-    message.textContent = "Application failed: " + (error instanceof Error ? error.message : String(error));
+    message.setAttribute("data-web-error", "WEB_APP_FAILURE");
+    message.textContent = "The application could not continue. [WEB_APP_FAILURE]";
     host.replaceChildren(message);
   };
   let initialProps;
@@ -93,13 +100,23 @@ export function mountApplication(host, props, options = {}, application) {
       state: undefined,
       taskAdapter: application.taskAdapter,
       onError: report,
+      onCleanupError: errors => {
+        if (options.onCleanupError) options.onCleanupError(errors);
+        else report(errors);
+      },
       onOutput(output) {
         for (const listener of [...outputListeners]) if (outputListeners.has(listener)) listener(output);
       },
       prepare: (state, input) => application.prepare(state, input, owner),
       dom: {
-        prepare: (view, _previous, context) => renderer.prepare(view, context),
-        commit: (patch, context) => renderer.commit(patch, context),
+        prepare: (view, previous, context) => application.prepareDom
+          ? application.prepareDom(renderer, view, previous, context) : renderer.prepare(view, context),
+        commit: (patch, context) => {
+          const beginCommit = () => { commitStarted = true; };
+          if (application.commitDom) return application.commitDom(renderer, patch, context, beginCommit);
+          beginCommit();
+          return renderer.commit(patch, context);
+        },
         dispose: disposeHost,
         fallback,
       },
@@ -124,7 +141,7 @@ export function mountApplication(host, props, options = {}, application) {
     observer.observe(host.ownerDocument.documentElement, { childList: true, subtree: true });
   }
   try {
-    scheduler.start(application.initialize(initialProps, owner));
+    scheduler.start(application.initialize(initialProps, owner, renderer));
   } catch (error) { scheduler.context.fail(error); }
   return Object.freeze({
     updateProps(value) {

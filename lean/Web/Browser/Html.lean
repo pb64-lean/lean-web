@@ -2,7 +2,7 @@ import Html.Model
 
 namespace Web.Browser
 
-def browserViewFormat : Nat := 2
+def browserViewFormat : Nat := 3
 
 def htmlKind : Html Msg → String
   | .text _ => "text"

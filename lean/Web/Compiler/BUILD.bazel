@@ -14,6 +14,7 @@ lean_library(
         "Emit.lean",
         "Foreign.lean",
         "Pinned.lean",
+        "SourceMap.lean",
     ],
     strip_module_prefix = "lean/Web",
     deps = [":Profile"],
@@ -31,6 +32,14 @@ lean_test(
     name = "emit_test",
     size = "small",
     srcs = ["EmitTest.lean"],
+    strip_module_prefix = "lean/Web",
+    deps = [":Compiler"],
+)
+
+lean_test(
+    name = "source_map_test",
+    size = "small",
+    srcs = ["SourceMapTest.lean"],
     strip_module_prefix = "lean/Web",
     deps = [":Compiler"],
 )

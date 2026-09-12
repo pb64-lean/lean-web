@@ -1,0 +1,970 @@
+{
+  "format": 1,
+  "selectedWarmupCycles": 6000,
+  "validationMeasuredCycles": 1000,
+  "selection": {
+    "basis": "Fixed 6000-cycle diagnostic selected before independent validation. Application object, array, closure, string, bigint and shape categories remain identical at all four snapshots; native timing categories settle by cycle 1000. Total-heap slopes approach zero over the final two fixed 1000-cycle intervals.",
+    "limit": "Compiled code and engine metadata still increase by 44,648 bytes between snapshots 3000 and 6000. The selection supplies a fixed warmup for independent validation; it does not establish that the total-heap requirement passes.",
+    "policy": "Keep every 100-cycle total-usedSize sample and every-cycle zero-owned-resource checks, measure 1000 further cycles after 6000 warmup cycles, retain the total-heap trend assertion, and do not change warmup in response to validation outcomes."
+  },
+  "fixture": {
+    "helper": "integration/BenchmarkFixture/lifetime.mjs",
+    "helperSha256": "d8df6537669361567f738242c30bb9829c968debd0f36ae0d6e510bd9c341ee6"
+  },
+  "qualification": {
+    "startedAt": "2026-09-12T05:13:08.720Z",
+    "cycles": 6000,
+    "batch": 100,
+    "snapshotCycles": [
+      300,
+      1000,
+      3000,
+      6000
+    ],
+    "method": "Static bundled helper; one event-loop yield after every disposal and a final cleanup drain; forced GC each100 cycles; snapshots at fixed milestones. No CPU or network throttle.",
+    "environment": {
+      "cpu": "AMD Ryzen 9 7950X 16-Core Processor",
+      "kernel": "6.12.70",
+      "node": "v22.22.0",
+      "browser": "133.0.6943.16",
+      "playwright": "1.50.1"
+    },
+    "samples": [
+      {
+        "cycle": 100,
+        "usedSize": 4134300,
+        "totalSize": 7757824,
+        "dom": {
+          "documents": 1,
+          "nodes": 13,
+          "jsEventListeners": 0
+        }
+      },
+      {
+        "cycle": 200,
+        "usedSize": 4203660,
+        "totalSize": 10379264,
+        "dom": {
+          "documents": 1,
+          "nodes": 13,
+          "jsEventListeners": 0
+        }
+      },
+      {
+        "cycle": 300,
+        "usedSize": 4275072,
+        "totalSize": 9854976,
+        "dom": {
+          "documents": 1,
+          "nodes": 13,
+          "jsEventListeners": 0
+        }
+      },
+      {
+        "cycle": 400,
+        "usedSize": 4296816,
+        "totalSize": 6447104,
+        "dom": {
+          "documents": 1,
+          "nodes": 13,
+          "jsEventListeners": 0
+        }
+      },
+      {
+        "cycle": 500,
+        "usedSize": 4404108,
+        "totalSize": 7233536,
+        "dom": {
+          "documents": 1,
+          "nodes": 13,
+          "jsEventListeners": 0
+        }
+      },
+      {
+        "cycle": 600,
+        "usedSize": 4532296,
+        "totalSize": 7495680,
+        "dom": {
+          "documents": 1,
+          "nodes": 13,
+          "jsEventListeners": 0
+        }
+      },
+      {
+        "cycle": 700,
+        "usedSize": 4549400,
+        "totalSize": 7757824,
+        "dom": {
+          "documents": 1,
+          "nodes": 13,
+          "jsEventListeners": 0
+        }
+      },
+      {
+        "cycle": 800,
+        "usedSize": 4540984,
+        "totalSize": 7233536,
+        "dom": {
+          "documents": 1,
+          "nodes": 13,
+          "jsEventListeners": 0
+        }
+      },
+      {
+        "cycle": 900,
+        "usedSize": 4601372,
+        "totalSize": 6709248,
+        "dom": {
+          "documents": 1,
+          "nodes": 13,
+          "jsEventListeners": 0
+        }
+      },
+      {
+        "cycle": 1000,
+        "usedSize": 4605920,
+        "totalSize": 7233536,
+        "dom": {
+          "documents": 1,
+          "nodes": 13,
+          "jsEventListeners": 0
+        }
+      },
+      {
+        "cycle": 1100,
+        "usedSize": 4659540,
+        "totalSize": 6971392,
+        "dom": {
+          "documents": 1,
+          "nodes": 13,
+          "jsEventListeners": 0
+        }
+      },
+      {
+        "cycle": 1200,
+        "usedSize": 4658348,
+        "totalSize": 7233536,
+        "dom": {
+          "documents": 1,
+          "nodes": 13,
+          "jsEventListeners": 0
+        }
+      },
+      {
+        "cycle": 1300,
+        "usedSize": 4678156,
+        "totalSize": 6971392,
+        "dom": {
+          "documents": 1,
+          "nodes": 13,
+          "jsEventListeners": 0
+        }
+      },
+      {
+        "cycle": 1400,
+        "usedSize": 4678304,
+        "totalSize": 6971392,
+        "dom": {
+          "documents": 1,
+          "nodes": 13,
+          "jsEventListeners": 0
+        }
+      },
+      {
+        "cycle": 1500,
+        "usedSize": 4696400,
+        "totalSize": 6971392,
+        "dom": {
+          "documents": 1,
+          "nodes": 13,
+          "jsEventListeners": 0
+        }
+      },
+      {
+        "cycle": 1600,
+        "usedSize": 4699880,
+        "totalSize": 7495680,
+        "dom": {
+          "documents": 1,
+          "nodes": 13,
+          "jsEventListeners": 0
+        }
+      },
+      {
+        "cycle": 1700,
+        "usedSize": 4823852,
+        "totalSize": 7233536,
+        "dom": {
+          "documents": 1,
+          "nodes": 13,
+          "jsEventListeners": 0
+        }
+      },
+      {
+        "cycle": 1800,
+        "usedSize": 4815096,
+        "totalSize": 6709248,
+        "dom": {
+          "documents": 1,
+          "nodes": 13,
+          "jsEventListeners": 0
+        }
+      },
+      {
+        "cycle": 1900,
+        "usedSize": 4812632,
+        "totalSize": 7233536,
+        "dom": {
+          "documents": 1,
+          "nodes": 13,
+          "jsEventListeners": 0
+        }
+      },
+      {
+        "cycle": 2000,
+        "usedSize": 4813812,
+        "totalSize": 7233536,
+        "dom": {
+          "documents": 1,
+          "nodes": 13,
+          "jsEventListeners": 0
+        }
+      },
+      {
+        "cycle": 2100,
+        "usedSize": 4908812,
+        "totalSize": 7757824,
+        "dom": {
+          "documents": 1,
+          "nodes": 13,
+          "jsEventListeners": 0
+        }
+      },
+      {
+        "cycle": 2200,
+        "usedSize": 4904924,
+        "totalSize": 7495680,
+        "dom": {
+          "documents": 1,
+          "nodes": 13,
+          "jsEventListeners": 0
+        }
+      },
+      {
+        "cycle": 2300,
+        "usedSize": 4933184,
+        "totalSize": 7233536,
+        "dom": {
+          "documents": 1,
+          "nodes": 13,
+          "jsEventListeners": 0
+        }
+      },
+      {
+        "cycle": 2400,
+        "usedSize": 4928496,
+        "totalSize": 7495680,
+        "dom": {
+          "documents": 1,
+          "nodes": 13,
+          "jsEventListeners": 0
+        }
+      },
+      {
+        "cycle": 2500,
+        "usedSize": 4943640,
+        "totalSize": 7233536,
+        "dom": {
+          "documents": 1,
+          "nodes": 13,
+          "jsEventListeners": 0
+        }
+      },
+      {
+        "cycle": 2600,
+        "usedSize": 4958016,
+        "totalSize": 7233536,
+        "dom": {
+          "documents": 1,
+          "nodes": 13,
+          "jsEventListeners": 0
+        }
+      },
+      {
+        "cycle": 2700,
+        "usedSize": 4959728,
+        "totalSize": 8019968,
+        "dom": {
+          "documents": 1,
+          "nodes": 13,
+          "jsEventListeners": 0
+        }
+      },
+      {
+        "cycle": 2800,
+        "usedSize": 4956672,
+        "totalSize": 6971392,
+        "dom": {
+          "documents": 1,
+          "nodes": 13,
+          "jsEventListeners": 0
+        }
+      },
+      {
+        "cycle": 2900,
+        "usedSize": 4961528,
+        "totalSize": 7233536,
+        "dom": {
+          "documents": 1,
+          "nodes": 13,
+          "jsEventListeners": 0
+        }
+      },
+      {
+        "cycle": 3000,
+        "usedSize": 4964196,
+        "totalSize": 7495680,
+        "dom": {
+          "documents": 1,
+          "nodes": 13,
+          "jsEventListeners": 0
+        }
+      },
+      {
+        "cycle": 3100,
+        "usedSize": 4967068,
+        "totalSize": 7233536,
+        "dom": {
+          "documents": 1,
+          "nodes": 13,
+          "jsEventListeners": 0
+        }
+      },
+      {
+        "cycle": 3200,
+        "usedSize": 4958820,
+        "totalSize": 7233536,
+        "dom": {
+          "documents": 1,
+          "nodes": 13,
+          "jsEventListeners": 0
+        }
+      },
+      {
+        "cycle": 3300,
+        "usedSize": 4972048,
+        "totalSize": 7495680,
+        "dom": {
+          "documents": 1,
+          "nodes": 13,
+          "jsEventListeners": 0
+        }
+      },
+      {
+        "cycle": 3400,
+        "usedSize": 4979536,
+        "totalSize": 7495680,
+        "dom": {
+          "documents": 1,
+          "nodes": 13,
+          "jsEventListeners": 0
+        }
+      },
+      {
+        "cycle": 3500,
+        "usedSize": 5006832,
+        "totalSize": 7495680,
+        "dom": {
+          "documents": 1,
+          "nodes": 13,
+          "jsEventListeners": 0
+        }
+      },
+      {
+        "cycle": 3600,
+        "usedSize": 4990248,
+        "totalSize": 6971392,
+        "dom": {
+          "documents": 1,
+          "nodes": 13,
+          "jsEventListeners": 0
+        }
+      },
+      {
+        "cycle": 3700,
+        "usedSize": 5003004,
+        "totalSize": 7233536,
+        "dom": {
+          "documents": 1,
+          "nodes": 13,
+          "jsEventListeners": 0
+        }
+      },
+      {
+        "cycle": 3800,
+        "usedSize": 4998612,
+        "totalSize": 7233536,
+        "dom": {
+          "documents": 1,
+          "nodes": 13,
+          "jsEventListeners": 0
+        }
+      },
+      {
+        "cycle": 3900,
+        "usedSize": 4998396,
+        "totalSize": 6971392,
+        "dom": {
+          "documents": 1,
+          "nodes": 13,
+          "jsEventListeners": 0
+        }
+      },
+      {
+        "cycle": 4000,
+        "usedSize": 4997024,
+        "totalSize": 6971392,
+        "dom": {
+          "documents": 1,
+          "nodes": 13,
+          "jsEventListeners": 0
+        }
+      },
+      {
+        "cycle": 4100,
+        "usedSize": 5009900,
+        "totalSize": 7233536,
+        "dom": {
+          "documents": 1,
+          "nodes": 13,
+          "jsEventListeners": 0
+        }
+      },
+      {
+        "cycle": 4200,
+        "usedSize": 5009420,
+        "totalSize": 7233536,
+        "dom": {
+          "documents": 1,
+          "nodes": 13,
+          "jsEventListeners": 0
+        }
+      },
+      {
+        "cycle": 4300,
+        "usedSize": 5026328,
+        "totalSize": 7233536,
+        "dom": {
+          "documents": 1,
+          "nodes": 13,
+          "jsEventListeners": 0
+        }
+      },
+      {
+        "cycle": 4400,
+        "usedSize": 5015496,
+        "totalSize": 7233536,
+        "dom": {
+          "documents": 1,
+          "nodes": 13,
+          "jsEventListeners": 0
+        }
+      },
+      {
+        "cycle": 4500,
+        "usedSize": 5023788,
+        "totalSize": 6971392,
+        "dom": {
+          "documents": 1,
+          "nodes": 13,
+          "jsEventListeners": 0
+        }
+      },
+      {
+        "cycle": 4600,
+        "usedSize": 5016064,
+        "totalSize": 6971392,
+        "dom": {
+          "documents": 1,
+          "nodes": 13,
+          "jsEventListeners": 0
+        }
+      },
+      {
+        "cycle": 4700,
+        "usedSize": 5019572,
+        "totalSize": 6971392,
+        "dom": {
+          "documents": 1,
+          "nodes": 13,
+          "jsEventListeners": 0
+        }
+      },
+      {
+        "cycle": 4800,
+        "usedSize": 5006476,
+        "totalSize": 7233536,
+        "dom": {
+          "documents": 1,
+          "nodes": 13,
+          "jsEventListeners": 0
+        }
+      },
+      {
+        "cycle": 4900,
+        "usedSize": 5010856,
+        "totalSize": 7233536,
+        "dom": {
+          "documents": 1,
+          "nodes": 13,
+          "jsEventListeners": 0
+        }
+      },
+      {
+        "cycle": 5000,
+        "usedSize": 5009564,
+        "totalSize": 7495680,
+        "dom": {
+          "documents": 1,
+          "nodes": 13,
+          "jsEventListeners": 0
+        }
+      },
+      {
+        "cycle": 5100,
+        "usedSize": 5013996,
+        "totalSize": 6709248,
+        "dom": {
+          "documents": 1,
+          "nodes": 13,
+          "jsEventListeners": 0
+        }
+      },
+      {
+        "cycle": 5200,
+        "usedSize": 5015672,
+        "totalSize": 6971392,
+        "dom": {
+          "documents": 1,
+          "nodes": 13,
+          "jsEventListeners": 0
+        }
+      },
+      {
+        "cycle": 5300,
+        "usedSize": 5022636,
+        "totalSize": 7757824,
+        "dom": {
+          "documents": 1,
+          "nodes": 13,
+          "jsEventListeners": 0
+        }
+      },
+      {
+        "cycle": 5400,
+        "usedSize": 5013240,
+        "totalSize": 7757824,
+        "dom": {
+          "documents": 1,
+          "nodes": 13,
+          "jsEventListeners": 0
+        }
+      },
+      {
+        "cycle": 5500,
+        "usedSize": 5020924,
+        "totalSize": 7233536,
+        "dom": {
+          "documents": 1,
+          "nodes": 13,
+          "jsEventListeners": 0
+        }
+      },
+      {
+        "cycle": 5600,
+        "usedSize": 5007984,
+        "totalSize": 7233536,
+        "dom": {
+          "documents": 1,
+          "nodes": 13,
+          "jsEventListeners": 0
+        }
+      },
+      {
+        "cycle": 5700,
+        "usedSize": 5025732,
+        "totalSize": 7233536,
+        "dom": {
+          "documents": 1,
+          "nodes": 13,
+          "jsEventListeners": 0
+        }
+      },
+      {
+        "cycle": 5800,
+        "usedSize": 5021088,
+        "totalSize": 7495680,
+        "dom": {
+          "documents": 1,
+          "nodes": 13,
+          "jsEventListeners": 0
+        }
+      },
+      {
+        "cycle": 5900,
+        "usedSize": 5015228,
+        "totalSize": 6971392,
+        "dom": {
+          "documents": 1,
+          "nodes": 13,
+          "jsEventListeners": 0
+        }
+      },
+      {
+        "cycle": 6000,
+        "usedSize": 5008868,
+        "totalSize": 7233536,
+        "dom": {
+          "documents": 1,
+          "nodes": 13,
+          "jsEventListeners": 0
+        }
+      }
+    ],
+    "snapshots": {
+      "300": {
+        "totals": {
+          "synthetic": {
+            "count": 31,
+            "bytes": 0
+          },
+          "hidden": {
+            "count": 9761,
+            "bytes": 443708
+          },
+          "string": {
+            "count": 9269,
+            "bytes": 216624
+          },
+          "code": {
+            "count": 29150,
+            "bytes": 2335520
+          },
+          "array": {
+            "count": 1822,
+            "bytes": 1187988
+          },
+          "object shape": {
+            "count": 2253,
+            "bytes": 141332
+          },
+          "number": {
+            "count": 37,
+            "bytes": 444
+          },
+          "symbol": {
+            "count": 18,
+            "bytes": 288
+          },
+          "object": {
+            "count": 6591,
+            "bytes": 157852
+          },
+          "closure": {
+            "count": 4384,
+            "bytes": 132288
+          },
+          "native": {
+            "count": 531,
+            "bytes": 27248
+          },
+          "bigint": {
+            "count": 1204,
+            "bytes": 19000
+          },
+          "concatenated string": {
+            "count": 333,
+            "bytes": 6660
+          }
+        },
+        "file": "heap-300.json",
+        "sha256": "31b6fb4cb1106ad25e1e9f5bb5a40213a4e8fa9fa404988dbc5dc8e747e1040a"
+      },
+      "1000": {
+        "totals": {
+          "synthetic": {
+            "count": 31,
+            "bytes": 0
+          },
+          "hidden": {
+            "count": 10156,
+            "bytes": 472960
+          },
+          "string": {
+            "count": 9269,
+            "bytes": 216624
+          },
+          "code": {
+            "count": 30385,
+            "bytes": 2637128
+          },
+          "array": {
+            "count": 1822,
+            "bytes": 1187988
+          },
+          "object shape": {
+            "count": 2253,
+            "bytes": 141332
+          },
+          "number": {
+            "count": 36,
+            "bytes": 432
+          },
+          "symbol": {
+            "count": 18,
+            "bytes": 288
+          },
+          "object": {
+            "count": 6591,
+            "bytes": 157852
+          },
+          "native": {
+            "count": 1548,
+            "bytes": 116656
+          },
+          "closure": {
+            "count": 4384,
+            "bytes": 132288
+          },
+          "bigint": {
+            "count": 1204,
+            "bytes": 19000
+          },
+          "concatenated string": {
+            "count": 333,
+            "bytes": 6660
+          }
+        },
+        "file": "heap-1000.json",
+        "sha256": "9cd75497f26c260f7eae5e3e15f1cee26ed918c5ac03876727373cecdefd2cdc"
+      },
+      "3000": {
+        "totals": {
+          "synthetic": {
+            "count": 31,
+            "bytes": 0
+          },
+          "hidden": {
+            "count": 10551,
+            "bytes": 486176
+          },
+          "string": {
+            "count": 9269,
+            "bytes": 216624
+          },
+          "code": {
+            "count": 32041,
+            "bytes": 2982188
+          },
+          "array": {
+            "count": 1822,
+            "bytes": 1187988
+          },
+          "object shape": {
+            "count": 2253,
+            "bytes": 141332
+          },
+          "number": {
+            "count": 36,
+            "bytes": 432
+          },
+          "symbol": {
+            "count": 18,
+            "bytes": 288
+          },
+          "object": {
+            "count": 6591,
+            "bytes": 157852
+          },
+          "native": {
+            "count": 1548,
+            "bytes": 116656
+          },
+          "closure": {
+            "count": 4384,
+            "bytes": 132288
+          },
+          "bigint": {
+            "count": 1204,
+            "bytes": 19000
+          },
+          "concatenated string": {
+            "count": 333,
+            "bytes": 6660
+          }
+        },
+        "file": "heap-3000.json",
+        "sha256": "df4bb32ab84ecd817af2ef7088db87bd807bb927ae1d91c4138fcc3dbf8f6e0b"
+      },
+      "6000": {
+        "totals": {
+          "synthetic": {
+            "count": 31,
+            "bytes": 0
+          },
+          "hidden": {
+            "count": 10550,
+            "bytes": 502688
+          },
+          "string": {
+            "count": 9269,
+            "bytes": 216624
+          },
+          "code": {
+            "count": 32025,
+            "bytes": 3010324
+          },
+          "array": {
+            "count": 1822,
+            "bytes": 1187988
+          },
+          "object shape": {
+            "count": 2253,
+            "bytes": 141332
+          },
+          "number": {
+            "count": 38,
+            "bytes": 456
+          },
+          "symbol": {
+            "count": 18,
+            "bytes": 288
+          },
+          "object": {
+            "count": 6591,
+            "bytes": 157852
+          },
+          "native": {
+            "count": 1548,
+            "bytes": 116656
+          },
+          "closure": {
+            "count": 4384,
+            "bytes": 132288
+          },
+          "bigint": {
+            "count": 1204,
+            "bytes": 19000
+          },
+          "concatenated string": {
+            "count": 333,
+            "bytes": 6660
+          }
+        },
+        "file": "heap-6000.json",
+        "sha256": "f0c82c714e1c14bf2f341325094939b1afe5c7445844ed4ca482f83f01105fbf"
+      }
+    },
+    "errors": [],
+    "finishedAt": "2026-09-12T05:16:23.898Z",
+    "resources": {
+      "widgets": 0,
+      "listeners": 0,
+      "scopes": 0,
+      "scopeResources": 0,
+      "renderer": {
+        "entries": 0,
+        "eventBindings": 0,
+        "cleanupSlots": 0,
+        "drafts": 0,
+        "forms": 0,
+        "foreignRegions": 0,
+        "resetForms": 0,
+        "resetTimers": 0,
+        "pendingOrders": 0,
+        "immediateCleanups": 0,
+        "templates": 0
+      },
+      "elements": 0
+    },
+    "conditions": {
+      "cpuSlowdown": 1,
+      "networkThrottled": false,
+      "headless": true,
+      "viewport": {
+        "width": 1280,
+        "height": 720
+      },
+      "freshBrowserContext": true,
+      "collectionEveryCycles": 100,
+      "taskYieldEveryCycles": 1,
+      "cleanupDrainAtBatchEnd": true
+    }
+  },
+  "fixedWindows": [
+    {
+      "from": 300,
+      "through": 1000,
+      "count": 8,
+      "slopeBytesPerCycle": 507.9104761904762,
+      "standardError": 76.31205116583364,
+      "delta": 330848
+    },
+    {
+      "from": 1000,
+      "through": 2000,
+      "count": 11,
+      "slopeBytesPerCycle": 221.36727272727273,
+      "standardError": 28.752105655952505,
+      "delta": 207892
+    },
+    {
+      "from": 2000,
+      "through": 3000,
+      "count": 11,
+      "slopeBytesPerCycle": 109.14872727272727,
+      "standardError": 25.05277919006204,
+      "delta": 150384
+    },
+    {
+      "from": 3000,
+      "through": 4000,
+      "count": 11,
+      "slopeBytesPerCycle": 43.76836363636364,
+      "standardError": 9.3620241985685,
+      "delta": 32828
+    },
+    {
+      "from": 4000,
+      "through": 5000,
+      "count": 11,
+      "slopeBytesPerCycle": 4.068,
+      "standardError": 8.233004752257143,
+      "delta": 12540
+    },
+    {
+      "from": 5000,
+      "through": 6000,
+      "count": 11,
+      "slopeBytesPerCycle": 1.693818181818182,
+      "standardError": 5.984012241999234,
+      "delta": -696
+    },
+    {
+      "from": 3000,
+      "through": 6000,
+      "count": 31,
+      "slopeBytesPerCycle": 15.619403225806451,
+      "standardError": 2.442342801072668,
+      "delta": 44672
+    },
+    {
+      "from": 4000,
+      "through": 6000,
+      "count": 21,
+      "slopeBytesPerCycle": 2.8,
+      "standardError": 2.6182843032739758,
+      "delta": 11844
+    }
+  ]
+}

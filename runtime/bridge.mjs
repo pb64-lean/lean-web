@@ -109,6 +109,20 @@ export function createBridge(api, routing = {}) {
             const messages = api.eventMessages(binding, eventInput(snapshot));
             return messages.length ? messages[0] : null;
           },
+          action(snapshot) {
+            const request = api.eventImmediate(binding, eventInput(snapshot))[0];
+            if (request === undefined) return null;
+            return {
+              operation: { kind: api.immediateKind(request), target: api.immediateTarget(request),
+                value: api.immediateValue(request), name: api.immediateName(request),
+                preventScroll: Boolean(api.immediatePreventScroll(request)) },
+              outcome(result) {
+                const messages = result.ok ? api.immediateSuccess(request, stringFromJs(result.value))
+                  : api.immediateFailure(request, result.error.kind, stringFromJs(result.error.message));
+                return messages[0] ?? null;
+              },
+            };
+          },
         })),
       };
       case "conditional": {

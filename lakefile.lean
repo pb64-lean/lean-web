@@ -9,7 +9,7 @@ package «lean-web» where
 @[default_target]
 lean_lib Web where
   srcDir := "lean/Web"
-  roots := #[`Web, `Core, `Html, `IR, `Runtime, `Compiler, `Browser, `Policy, `Codec, `Forms, `Route, `Syntax]
+  roots := #[`Web, `Core, `Html, `IR, `Runtime, `Compiler, `Browser, `Policy, `Codec, `Forms, `Route, `Remote, `Render, `Server, `Syntax]
   globs := #[
     .one `Web,
     .one `Browser.Browser,
@@ -17,6 +17,8 @@ lean_lib Web where
     .one `Browser.Exports,
     .one `Browser.Forms,
     .one `Browser.Html,
+    .one `Browser.IR,
+    .one `Browser.IRExports,
     .one `Browser.Program,
     .one `Browser.Task,
     .one `Browser.Tree,
@@ -39,6 +41,8 @@ lean_lib Web where
     .one `Forms.ModelTheorems,
     .one `Forms.Controls,
     .one `Html.Forms,
+    .one `Html.Immediate,
+    .one `Html.ImmediateTheorems,
     .one `Html.Map,
     .one `Html.Model,
     .one `Html.ModelTheorems,
@@ -46,6 +50,14 @@ lean_lib Web where
     .one `Html.Types,
     .one `IR.Model,
     .one `IR.ModelTheorems,
+    .one `IR.Patch,
+    .one `IR.PatchTheorems,
+    .one `IR.Selector,
+    .one `IR.SelectorTheorems,
+    .one `IR.Keyed,
+    .one `IR.KeyedTheorems,
+    .one `IR.Transition,
+    .one `IR.TransitionTheorems,
     .one `Policy.Policy,
     .one `Policy.Types,
     .one `Policy.Queue,
@@ -60,6 +72,33 @@ lean_lib Web where
     .one `Route.Model,
     .one `Route.Navigation,
     .one `Route.Theorems,
+    .one `Remote.Types,
+    .one `Remote.Model,
+    .one `Remote.Bridge,
+    .one `Remote.Theorems,
+    .one `Remote.Remote,
+    .one `Remote.Exports,
+    .one `Render.Types,
+    .one `Render.Serialize,
+    .one `Render.Envelope,
+    .one `Render.Model,
+    .one `Render.ModelTheorems,
+    .one `Render.Paths,
+    .one `Render.Page,
+    .one `Render.Browser,
+    .one `Render.Exports,
+    .one `Server.Types,
+    .one `Server.Model,
+    .one `Server.ModelTheorems,
+    .one `Server.Native.Scope,
+    .one `Server.Native.Selector,
+    .one `Server.Native.Transport,
+    .one `Server.Native.Body,
+    .one `Server.Native.Handler,
+    .one `Server.Native.Server,
+    .one `Server.Native.Endpoint,
+    .one `Server.Native.Static,
+    .one `Server.Native.Site,
     .one `Runtime.Delivery,
     .one `Runtime.DeliveryTheorems,
     .one `Runtime.Component,
@@ -81,7 +120,8 @@ lean_lib Web where
     .one `Compiler.Emit,
     .one `Compiler.Foreign,
     .one `Compiler.Pinned,
-    .one `Compiler.Profile
+    .one `Compiler.Profile,
+    .one `Compiler.SourceMap
   ]
 
 lean_exe web_test where
@@ -116,6 +156,34 @@ lean_exe compiler_emit_test where
   srcDir := "lean/Web"
   root := `Compiler.EmitTest
 
+lean_exe source_map_test where
+  srcDir := "lean/Web"
+  root := `Compiler.SourceMapTest
+
+lean_exe immediate_test where
+  srcDir := "lean/Web"
+  root := `Html.ImmediateTest
+
+lean_exe patch_test where
+  srcDir := "lean/Web"
+  root := `IR.PatchTest
+
+lean_exe remote_test where
+  srcDir := "lean/Web"
+  root := `Remote.Test.Main
+
+lean_exe server_model_test where
+  srcDir := "lean/Web"
+  root := `Server.Test.Main
+
+lean_exe render_test where
+  srcDir := "lean/Web"
+  root := `Render.ModelTest
+
+lean_exe native_scope_test where
+  srcDir := "lean/Web"
+  root := `Server.Native.ScopeTest
+
 lean_exe compiler_profile where
   srcDir := "lean/Web"
   root := `Compiler.Tool.Profile
@@ -149,13 +217,24 @@ lean_lib BrowserTestFixture where
   roots := #[`Browser.Test.Fixture]
   globs := #[.one `Browser.Test.Fixture]
 
+lean_lib ServerTestFixture where
+  srcDir := "lean/Web"
+  roots := #[`Server.Test.Cases]
+  globs := #[.one `Server.Test.Cases]
+
 lean_lib IntegrationFixture where
   srcDir := "integration"
   roots := #[`CompilerFixture.Program, `BrowserFixture.Program, `TreeBrowserFixture.Program, `PolicyFixture.Program,
-    `StringFixture.Program, `CodecFixture.Program, `RouteFixture.Program, `SyntaxFixture.Program]
+    `StringFixture.Program, `CodecFixture.Program, `RouteFixture.Program, `SyntaxFixture.Program,
+    `SourceMapFixture.Program, `ImmediateFixture.Program, `RemoteFixture.Program, `OptimizedFixture.Program,
+    `DevFixture.Program, `BenchmarkFixture.Program, `HydrationFixture.Program, `RenderFixture.Program,
+    `NativeServerFixture.Program, `FullStackFixture.Program]
   globs := #[.one `CompilerFixture.Program, .one `BrowserFixture.Program, .one `TreeBrowserFixture.Program,
     .one `PolicyFixture.Program, .one `StringFixture.Program, .one `CodecFixture.Program,
-    .one `RouteFixture.Program, .one `SyntaxFixture.Program]
+    .one `RouteFixture.Program, .one `SyntaxFixture.Program, .one `SourceMapFixture.Program,
+    .one `ImmediateFixture.Program, .one `RemoteFixture.Program, .one `OptimizedFixture.Program,
+    .one `DevFixture.Program, .one `BenchmarkFixture.Program, .one `HydrationFixture.Program, .one `RenderFixture.Program,
+    .one `NativeServerFixture.Program, .one `FullStackFixture.Program]
 
 lean_exe compiler_fixture_native where
   srcDir := "integration"
@@ -176,3 +255,43 @@ lean_exe route_fixture_native where
 lean_exe syntax_fixture_native where
   srcDir := "integration"
   root := `SyntaxFixture.Native
+
+lean_exe remote_fixture_native where
+  srcDir := "integration"
+  root := `RemoteFixture.Native
+
+lean_exe optimized_fixture_native where
+  srcDir := "integration"
+  root := `OptimizedFixture.Native
+
+lean_exe server_model_fixture_native where
+  srcDir := "integration"
+  root := `ServerModelFixture.Native
+
+lean_exe hydration_fixture_native where
+  srcDir := "integration"
+  root := `HydrationFixture.Native
+
+lean_exe render_fixture_native where
+  srcDir := "integration"
+  root := `RenderFixture.Native
+
+lean_exe native_server_fixture where
+  srcDir := "integration"
+  root := `NativeServerFixture.Main
+
+lean_exe keyed_test where
+  srcDir := "lean/Web"
+  root := `IR.KeyedTest
+
+lean_exe ssr_benchmark_native where
+  srcDir := "integration"
+  root := `BenchmarkFixture.SSRNative
+
+lean_exe full_stack_fixture_server where
+  srcDir := "integration"
+  root := `FullStackFixture.Main
+
+lean_exe site_fixture_server where
+  srcDir := "integration"
+  root := `FullStackFixture.SiteMain

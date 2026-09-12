@@ -7,15 +7,39 @@ lean_library(
     srcs = [
         "Model.lean",
         "ModelTheorems.lean",
+        "Patch.lean",
+        "PatchTheorems.lean",
+        "Selector.lean",
+        "SelectorTheorems.lean",
+        "Keyed.lean",
+        "KeyedTheorems.lean",
+        "Transition.lean",
+        "TransitionTheorems.lean",
     ],
     strip_module_prefix = "lean/Web",
-    deps = ["//lean/Web/Html:Html"],
+    deps = ["//lean/Web/Html:Html", "//lean/Web/Core"],
 )
 
 lean_test(
     name = "model_test",
     size = "small",
     srcs = ["ModelTest.lean"],
+    strip_module_prefix = "lean/Web",
+    deps = [":IR"],
+)
+
+lean_test(
+    name = "patch_test",
+    size = "small",
+    srcs = ["PatchTest.lean"],
+    strip_module_prefix = "lean/Web",
+    deps = [":IR"],
+)
+
+lean_test(
+    name = "keyed_test",
+    size = "small",
+    srcs = ["KeyedTest.lean"],
     strip_module_prefix = "lean/Web",
     deps = [":IR"],
 )

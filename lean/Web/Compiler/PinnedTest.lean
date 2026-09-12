@@ -106,6 +106,45 @@ private def reachabilityCases : IO Unit := do
   | .error diagnostic => throw (IO.userError diagnostic.message)
   | .ok selected => ensure (selected.declarations.size == 1) "recursive implementation was duplicated"
 
+private def targetCases : IO Unit := do
+  let closure := function `root
+    (.vdecl (varId 0) .object (.pap `callback #[]) (.ret (.var (varId 0))))
+  let declarations := #[closure, function `callback (call `foreign), external `foreign, leaf `plain]
+  for target in [TargetDomain.browser, .worker, .server] do
+    let selected := { config with target, inputProfile := javascriptProfile target }
+    for implementation in [TargetDomain.shared, .browser, .worker, .server] do
+      let binding : ForeignBinding := ⟨`foreign, "lean_nat_add", implementation⟩
+      let configured := { selected with foreignBindings := #[binding] }
+      let result := collect (resolver declarations) configured { exports := #[`root] }
+      if target.accepts implementation then
+        let program ← match result with
+          | .ok program => pure program
+          | .error diagnostic => throw (IO.userError diagnostic.message)
+        ensure (program.profile == javascriptProfile target) "collected target profile was lost"
+        ensure (program.foreignBindings.size == 1) "reachable closure binding was omitted"
+      else
+        expectFailure result (.foreignDomain implementation target) ["root", "callback", "foreign"]
+        let lookup := { resolver declarations with
+          findInitializer name := if name == `plain then some `callback else none }
+        expectFailure (collect lookup configured { exports := #[`plain] })
+          (.foreignDomain implementation target) ["plain", "callback", "foreign"]
+        expectFailure (collect (resolver declarations) configured { exports := #[`plain], initializers := #[`callback] })
+          (.foreignDomain implementation target) ["callback", "foreign"]
+        expectFailure (collect (resolver declarations) configured { exports := #[`plain], foreignCallbacks := #[`callback] })
+          (.foreignDomain implementation target) ["callback", "foreign"]
+    expectFailure (collect (resolver declarations) selected { exports := #[`root] })
+      .missingForeignBinding ["root", "callback", "foreign"]
+    for input in [browserProfile, workerProfile, serverProfile] do
+      if input.domain != target then
+        expectFailure (collect (resolver declarations) { selected with inputProfile := input } { exports := #[`plain] })
+          (.profile ⟨"domain", target.label, input.domain.label⟩) ["plain"]
+    expectFailure (collect (resolver declarations)
+      { selected with inputProfile.wordBits := 32 } { exports := #[`plain] })
+      (.profile ⟨"wordBits", "64", "32"⟩) ["plain"]
+  expectFailure (collect (resolver declarations)
+    { config with target := .shared, inputProfile := javascriptProfile .shared } { exports := #[`plain] })
+    (.profile ⟨"domain", "browser, worker, or server", "shared"⟩) ["plain"]
+
 private def failureCases : IO Unit := do
   let declarations := #[function `root (call `middle), function `middle (call `missing)]
   expectFailure (collect (resolver declarations) config { exports := #[`root] })
@@ -155,6 +194,7 @@ private def failureCases : IO Unit := do
 def run : IO Unit := do
   profileCases
   reachabilityCases
+  targetCases
   failureCases
 
 end Web.Compiler.Test

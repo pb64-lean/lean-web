@@ -53,13 +53,13 @@ def attr (name value : String) : Html.Attribute := .text ⟨none, name⟩ (some 
 
 def button (identity label : String) (message : Msg) : Html Msg :=
   .element ⟨.html, "button"⟩ [attr "id" identity, attr "type" "button"] []
-    [⟨.click, {}, fun _ => some message⟩] [.text label]
+    [{ eventType := .click, handle := fun _ => some message }] [.text label]
 
 def rowView (row : Row) : Html Msg :=
   .element ⟨.html, "li"⟩ [attr "data-key" (toString row.key)] [] [] [
     .element ⟨.html, "label"⟩ [attr "for" s!"row-{row.key}"] [] [] [.text s!"Row {row.key}"],
     .element ⟨.html, "input"⟩ [attr "id" s!"row-{row.key}", attr "autocomplete" "off"] [.value row.draft]
-      [⟨.input, {}, fun event => some (.edit row.key event.value)⟩] [],
+      [{ eventType := .input, handle := fun event => some (.edit row.key event.value) }] [],
     button s!"remove-{row.key}" "Remove" (.remove row.key)]
 
 def view (limit : Nat) (state : Model) : Html Msg :=
@@ -75,7 +75,7 @@ def view (limit : Nat) (state : Model) : Html Msg :=
       .keyed "editable-rows" (state.rows.map fun row => (toString row.key, rowView row))],
     .element ⟨.html, "label"⟩ [attr "for" "search"] [] [] [.text "Search"],
     .element ⟨.html, "input"⟩ [attr "id" "search"] [.value state.query]
-      [⟨.input, {}, fun event => some (.search event.value)⟩] [],
+      [{ eventType := .input, handle := fun event => some (.search event.value) }] [],
     .element ⟨.html, "output"⟩ [attr "id" "result", attr "aria-live" "polite"] [] [] [.text state.result]]
 
 def component : Component effects Nat Model Msg Empty (Html Msg) where

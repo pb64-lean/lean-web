@@ -1,0 +1,58 @@
+load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library")
+load("//build:javascript.bzl", "lean_js_module")
+load("//build:site.bzl", "static_site")
+load("//build:browser.bzl", "browser_test")
+load("//build:node.bzl", "node_test")
+
+lean_library(
+    name = "Program",
+    srcs = ["Program.lean"],
+    strip_module_prefix = "integration",
+    deps = ["//lean/Web/Render", "//lean/Web/Browser", "//lean/Web/Forms:Controls", "//lean/Web/Remote", "//lean/Web/Route"],
+)
+
+lean_binary(
+    name = "server",
+    srcs = ["Main.lean"],
+    strip_module_prefix = "integration",
+    deps = [":Program", "//lean/Web/Server/Native"],
+)
+
+lean_binary(
+    name = "site_server",
+    srcs = ["SiteMain.lean"],
+    strip_module_prefix = "integration",
+    deps = ["//lean/Web/Server/Native"],
+)
+
+node_test(
+    name = "site_test",
+    size = "medium",
+    src = "site.test.mjs",
+    data = [":site_server", ":client", "//integration/RenderFixture:interactive", "//integration/RenderFixture:static"],
+)
+
+lean_js_module(
+    name = "program",
+    imports = ["FullStackFixture.Program", "Browser.Exports", "Render.Exports", "Remote.Exports"],
+    export_sets = ["Web.Browser.exports", "Web.Render.exports", "Web.Remote.exports"],
+    exports = {name: "Web.Integration.FullStackFixture." + name for name in [
+        "appInit", "appRestore", "appView", "appActivate", "appUpdate", "appReceive", "decodeEnvelope", "pageHref", "pageCount",
+    ]},
+    runtime_module = "../../runtime/lean.mjs",
+    deps = [":Program", "//lean/Web/Browser:Exports", "//lean/Web/Render:Exports", "//lean/Web/Remote:Exports"],
+)
+
+static_site(
+    name = "client",
+    entry = "main.mjs",
+    template = "client.html",
+    srcs = ["style.css", ":program", "//runtime:browser"],
+)
+
+browser_test(
+    name = "browser_test",
+    size = "medium",
+    src = "browser.test.mjs",
+    data = [":server", ":client", "//runtime/Test:browser.mjs"],
+)

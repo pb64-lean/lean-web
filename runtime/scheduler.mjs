@@ -376,7 +376,7 @@ export function createScheduler(options) {
     state = frame.state;
     view = frame.view;
     for (const [operation, directive] of mappings) operation.directive = directive;
-    emitTrace({ kind: "render", view, scopes: [...scopes.values()].map(scope => scope.owner) });
+    emitTrace({ kind: "render", state, view, scopes: [...scopes.values()].map(scope => scope.owner) });
     for (const output of outputs) if (!enqueue(output) && status !== "running") return;
     for (const notification of notifications) if (!enqueue(notification) && status !== "running") return;
     for (const output of externalOutputs) {
@@ -442,7 +442,8 @@ export function createScheduler(options) {
               if (!outcome.ok) throw outcome.error;
               return;
             }
-            enqueue({ target, message: invoke(description.outcome, outcome, snapshot) });
+            const message = invoke(description.outcome, outcome, snapshot);
+            if (message !== null && message !== undefined) enqueue({ target, message });
           } catch (error) { fail(error); }
         };
         let result;

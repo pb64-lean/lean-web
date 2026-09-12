@@ -1,4 +1,5 @@
 import Forms.Types
+import Html.Immediate
 
 namespace Web.Html
 
@@ -142,9 +143,11 @@ structure EventBinding (Msg : Type) where
   eventType : EventType
   policy : EventPolicy := {}
   handle : eventType.Payload → Option Msg
+  immediate : eventType.Payload → Option (Immediate.Request Msg) := fun _ => none
 
 def EventBinding.map (f : α → β) (binding : EventBinding α) : EventBinding β :=
-  { binding with handle := fun payload => (binding.handle payload).map f }
+  { binding with handle := fun payload => (binding.handle payload).map f
+                 immediate := fun payload => (binding.immediate payload).map (.map f) }
 
 structure ComponentBoundary where
   slot : String

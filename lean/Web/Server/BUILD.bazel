@@ -1,0 +1,10 @@
+load("@rules_lean//lean:defs.bzl", "lean_library")
+
+package(default_visibility = ["//visibility:public"])
+
+lean_library(
+    name = "Server",
+    srcs = ["Types.lean", "Model.lean", "ModelTheorems.lean"],
+    strip_module_prefix = "lean/Web",
+    deps = ["//lean/Web/Remote", "//lean/Web/Route"],
+)

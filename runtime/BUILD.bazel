@@ -2,7 +2,7 @@ load("//build:node.bzl", "node_test")
 
 package(default_visibility = ["//visibility:public"])
 
-exports_files(["dom.test.mjs", "mount.test.mjs", "router.test.mjs", "version.mjs"])
+exports_files(["dom.test.mjs", "http.test.mjs", "immediate.test.mjs", "inspector.test.mjs", "mount.test.mjs", "router.test.mjs", "version.mjs"])
 
 filegroup(
     name = "lean",
@@ -31,7 +31,14 @@ filegroup(
         "bridge.mjs",
         "dom.mjs",
         "effects.mjs",
+        "http.mjs",
+        "hydration-dom.mjs",
+        "hydrate.mjs",
+        "immediate.mjs",
+        "inspector.mjs",
+        "islands.mjs",
         "mount.mjs",
+        "patch.mjs",
         "router.mjs",
         "scheduler.mjs",
         "tree.mjs",

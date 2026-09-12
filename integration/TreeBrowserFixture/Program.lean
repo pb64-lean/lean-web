@@ -105,7 +105,7 @@ def attr (name value : String) : Html.Attribute := .text ⟨none, name⟩ (some 
 
 def button (identity label : String) (message : Msg) : Html Msg :=
   .element ⟨.html, "button"⟩ [attr "id" identity, attr "type" "button"] []
-    [⟨.click, {}, fun _ => some message⟩] [.text label]
+    [{ eventType := .click, handle := fun _ => some message }] [.text label]
 
 def app : Component effects Props AppState AppMsg String (TreeView family .app) where
   init _ := {}

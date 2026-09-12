@@ -89,4 +89,43 @@ private def eventPayload (input : EventInput) : (eventType : Html.EventType) →
 def eventMessages (binding : Html.EventBinding Msg) (input : EventInput) : Array Msg :=
   (binding.handle (eventPayload input binding.eventType)).toArray
 
+def eventImmediate (binding : Html.EventBinding Msg) (input : EventInput) :
+    Array (Html.Immediate.Request Msg) :=
+  (binding.immediate (eventPayload input binding.eventType)).toArray
+
+def immediateKind (request : Html.Immediate.Request Msg) : String :=
+  match request.operation with
+  | .focus .. => "focus"
+  | .openWindow .. => "openWindow"
+  | .writeClipboard .. => "writeClipboard"
+  | .extension .. => "extension"
+
+def immediateTarget (request : Html.Immediate.Request Msg) : String :=
+  match request.operation with
+  | .focus .current _ => "current"
+  | .focus (.id _) _ => "id"
+  | _ => ""
+
+def immediateValue (request : Html.Immediate.Request Msg) : String :=
+  match request.operation with
+  | .focus (.id value) _ | .openWindow value | .writeClipboard value => value
+  | .extension _ args => args
+  | _ => ""
+
+def immediateName (request : Html.Immediate.Request Msg) : String :=
+  match request.operation with
+  | .extension name _ => name
+  | _ => ""
+
+def immediatePreventScroll (request : Html.Immediate.Request Msg) : Bool :=
+  match request.operation with
+  | .focus _ value => value
+  | _ => false
+
+def immediateSuccess (request : Html.Immediate.Request Msg) (value : String) : Array Msg :=
+  (request.success value).toArray
+
+def immediateFailure (request : Html.Immediate.Request Msg) (kind value : String) : Array Msg :=
+  (request.failure kind value).toArray
+
 end Web.Browser

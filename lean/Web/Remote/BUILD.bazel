@@ -1,0 +1,17 @@
+load("@rules_lean//lean:defs.bzl", "lean_library")
+
+lean_library(
+    name = "Remote",
+    srcs = ["Types.lean", "Model.lean", "Bridge.lean", "Theorems.lean", "Remote.lean"],
+    strip_module_prefix = "lean/Web",
+    deps = ["//lean/Web/Core", "//lean/Web/Codec", "//lean/Web/Route"],
+    visibility = ["//visibility:public"],
+)
+
+lean_library(
+    name = "Exports",
+    srcs = ["Exports.lean"],
+    strip_module_prefix = "lean/Web",
+    deps = [":Remote", "//lean/Web/Compiler"],
+    visibility = ["//visibility:public"],
+)

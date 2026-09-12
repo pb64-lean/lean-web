@@ -320,6 +320,19 @@ test("events omit absent messages while retaining constructor zero and immediate
   assert.deepEqual(scheduler.state, ["outcome", 0]);
 });
 
+test("immediate results may omit a message without dropping constructor zero", async () => {
+  const { scheduler, errors } = harness();
+  scheduler.start(frame([]));
+  for (const value of [null, undefined, 0]) scheduler.dispatch(root, {}, {
+    snapshot: () => ({}), message: () => null, immediate: () => value, outcome: result => result.value,
+  });
+  scheduler.dispatch(root, {}, { snapshot: () => ({}), message: () => null,
+    immediate: () => Promise.resolve("ignored"), outcome: () => null });
+  await ticks();
+  assert.deepEqual(scheduler.state, [0]);
+  assert.deepEqual(errors, []);
+});
+
 test("all replaced operation revisions change before any foreign cleanup can emit", () => {
   const emits = [];
   const stopped = [];

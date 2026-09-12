@@ -131,7 +131,7 @@ def run : IO Unit := do
     assertEqual "optional attribute absence" (attributes.map Html.Attribute.serializedValue) [some "root", none]
     assertEqual "typed properties" properties [.value "draft", .tabIndex 2]
     match binding with
-    | ⟨.input, _, handler⟩ =>
+    | ⟨.input, _, handler, _⟩ =>
       assertEqual "typed event payload" (handler { facts := {}, value := "edited", inputType := "insertText" })
         (some (.edit "edited"))
     | _ => throw <| IO.userError "wrong typed event"

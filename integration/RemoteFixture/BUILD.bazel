@@ -1,0 +1,56 @@
+load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library")
+load("//build:javascript.bzl", "lean_js_module")
+load("//build:node.bzl", "node_test")
+load("//build:browser.bzl", "browser_test")
+
+lean_library(
+    name = "Program",
+    srcs = ["Program.lean"],
+    strip_module_prefix = "integration",
+    deps = ["//lean/Web/Remote"],
+)
+
+lean_binary(
+    name = "native",
+    srcs = ["Native.lean"],
+    strip_module_prefix = "integration",
+    deps = [":Program"],
+)
+
+genrule(
+    name = "native_values",
+    outs = ["native.json"],
+    cmd = "$(location :native) $@",
+    tools = [":native"],
+)
+
+lean_js_module(
+    name = "program",
+    imports = ["RemoteFixture.Program", "Remote.Exports", "Browser.Exports"],
+    export_sets = ["Web.Remote.exports", "Web.Browser.exports"],
+    exports = {
+        "task": "Web.Integration.RemoteFixture.task",
+        "serverAccept": "Web.Integration.RemoteFixture.serverAccept",
+        "responseText": "Web.Integration.RemoteFixture.responseText",
+        "applicationText": "Web.Integration.RemoteFixture.applicationText",
+        "inspect": "Web.Integration.RemoteFixture.inspect",
+        "corpusResults": "Web.Integration.RemoteFixture.corpusResults",
+        "versionFailureText": "Web.Integration.RemoteFixture.versionFailureText",
+    },
+    runtime_module = "../../runtime/lean.mjs",
+    deps = [":Program", "//lean/Web/Remote:Exports", "//lean/Web/Browser:Exports"],
+)
+
+node_test(
+    name = "remote_test",
+    size = "small",
+    src = "remote.test.mjs",
+    data = [":native_values", ":program", "server.mjs", "client.mjs", "//runtime:browser", "//runtime:http.test.mjs"],
+)
+
+browser_test(
+    name = "browser_test",
+    size = "small",
+    src = "browser.test.mjs",
+    data = [":native_values", ":program", "server.mjs", "client.mjs", "index.html", "//runtime:browser", "//runtime:http.test.mjs", "//runtime/Test:browser.mjs"],
+)

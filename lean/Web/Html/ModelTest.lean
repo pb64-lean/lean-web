@@ -59,7 +59,7 @@ def run : IO Unit := do
   match ((page true).map (fun _ => "event")).interpret with
   | .element _ _ _ _ [.element _ _ _ _ [.element _ _ _ (first :: _) []], _] =>
     match first with
-    | ⟨.input, policy, handle⟩ =>
+    | ⟨.input, policy, handle, _⟩ =>
       assertEqual "mapped event policy" policy input.policy
       assertEqual "mapped tree event" (handle payload) (some "event")
     | _ => throw <| IO.userError "mapped input event type changed"

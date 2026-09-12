@@ -1,0 +1,96 @@
+import Render.Page
+import Render.ModelTheorems
+
+open Web Web.Render
+
+private def ensure (condition : Bool) (message : String) : IO Unit :=
+  unless condition do throw (IO.userError message)
+private def element (name : String) (children : List (Html Unit)) : Html Unit := .element ⟨.html, name⟩ [] [] [] children
+private def success (value : Except Diagnostic String) : IO String :=
+  match value with | .ok value => pure value | .error error => throw (IO.userError (reprStr error))
+private def rejected (view : Html Unit) (code : String) : IO Unit :=
+  match html view with
+  | .ok _ => throw (IO.userError s!"Expected {code}")
+  | .error error => ensure (error.code == code) s!"Expected {code}, received {error.code}"
+private def identity : Identity := ⟨"build-a", 1, 1, 2, "counter", "counter-v1", 3⟩
+
+private def serialization : IO Unit := do
+  let value ← success (html (element "p" [.text "<&>\r🦊"]))
+  ensure (value == "<p><!--web:text-->&lt;&amp;&gt;&#13;🦊</p>") "Text escaping changed scalar values"
+  ensure (escapeAttribute "\"<&\r" == "&quot;&lt;&amp;&#13;") "Attribute escaping is not context-specific"
+  ensure (markerValue "a--🦊" == "97.45.45.129418") "Boundary identities are not comment-safe"
+  let textarea ← success (html (element "textarea" [.text "\n<&"]))
+  ensure (textarea == "<textarea>\n\n&lt;&amp;</textarea>") "Textarea initial LF or RCDATA escaping changed"
+  let pre ← success (html (element "pre" [.text "\nline"]))
+  ensure (pre == "<pre><!--web:text-->\nline</pre>") "The pre marker must precede the first LF"
+  let table ← success (html (element "table" [element "tbody" [element "tr" [element "td" [.text "cell"]]]]))
+  ensure (table.contains "<tbody><tr><td>") "Explicit table groups were changed"
+  rejected (element "table" [element "tr" []]) "element-context"
+  rejected (element "table" [.text "fostered"]) "table-text"
+  rejected (element "p" [element "div" []]) "element-context"
+  rejected (element "button" [element "button" []]) "element-context"
+  rejected (element "nobr" [element "nobr" []]) "element-context"
+  rejected (element "dl" [element "dt" [element "dd" []]]) "element-context"
+  rejected (element "1invalid" []) "element-context"
+  rejected (.element ⟨.mathml, "math"⟩ [] [] [] [.element ⟨.mathml, "div"⟩ [] [] [] []]) "element-context"
+  rejected (element "textarea" [element "span" []]) "text-element-children"
+  rejected (element "textarea" [.fragment [.text "marker"]]) "text-element-children"
+  rejected (element "style" [.text "</StYlE><script>x</script>"]) "raw-text-end"
+  rejected (element "input" [.text "lost"]) "void-children"
+  rejected (.element ⟨.html, "input"⟩ [] [.value "draft"] [] []) "value-default-mismatch"
+  let input ← success (html (.element ⟨.html, "input"⟩ [.text ⟨none, "value"⟩ (some "draft")] [.value "draft"] [] [] : Html Unit))
+  ensure (input == "<input value=\"draft\">") "A declared native default should serialize"
+  let svg : Html Unit := .element ⟨.svg, "svg"⟩ [.text ⟨none, "viewBox"⟩ (some "0 0 1 1")] [] [] [
+    .element ⟨.svg, "foreignObject"⟩ [] [] [] [element "p" [.text "HTML"]]]
+  let _ ← success (html svg)
+  rejected (.element ⟨.svg, "svg"⟩ [.text ⟨none, "viewbox"⟩ (some "0 0 1 1")] [] [] []) "attr-case"
+  let source : Html.SourceLocation := ⟨"Example.lean", 8, 3⟩
+  match html (.located source (element "p" [element "div" []])) with
+  | .error error => ensure (error.source == some source) "Unrepresentable content lost its source location"
+  | .ok _ => throw (IO.userError "Invalid nesting was accepted")
+  let option (value : String) (selected : Bool) : Html Unit :=
+    .element ⟨.html, "option"⟩ [.text ⟨none, "value"⟩ (some value), .boolean ⟨none, "selected"⟩ selected] [] [] [.text value]
+  let select (values : List String) (multiple : Bool) (children : List (Html Unit)) : Html Unit :=
+    .control { identity := "choice", state := { snapshot := { draft := .options values } }, handle := fun _ => none }
+      (.element ⟨.html, "select"⟩ [.boolean ⟨none, "multiple"⟩ multiple] [] [] children)
+  let _ ← success (html (select ["first"] false [option "first" false, option "second" false]))
+  let _ ← success (html (select ["second"] false [option "first" true, option "second" true]))
+  let _ ← success (html (select ["first", "second"] true [option "first" true, option "second" true]))
+  rejected (select ["second"] false [option "first" false, option "second" false]) "value-default-mismatch"
+  rejected (select [] false [option "first" false]) "value-default-mismatch"
+  let _ ← success (html (.element ⟨.html, "input"⟩ [.text ⟨none, "checked"⟩ (some "checked")] [.checked true] [] [] : Html Unit))
+  ensure (!(html (element "div" []) {} { parent := ⟨.html, "p"⟩ }).isOk) "Insertion context must include its parent"
+
+private def envelopes : IO Unit := do
+  let envelope : Envelope String Nat := ⟨identity, .restore "</script>🦊" 42, [["component", "counter"]]⟩
+  let .ok text := envelope.encode Codec.string Codec.natString | throw (IO.userError "Envelope encoding failed")
+  ensure (!text.contains "</script>" && text.contains "\\u003C/script>") "Envelope serialization is not script-safe"
+  let .ok decoded := Envelope.decode identity Codec.string Codec.natString text | throw (IO.userError "Envelope decoding failed")
+  ensure (decoded.identity == identity && decoded.paths == envelope.paths) "Envelope identity or paths changed"
+  match decoded.payload with
+  | .restore input snapshot => ensure (input == "</script>🦊" && snapshot == 42) "Restoration data changed"
+  | _ => throw (IO.userError "Restoration mode changed")
+  for changed in [{ identity with build := "build-b" }, { identity with root := "other" },
+      { identity with runtimeAbi := 2 }, { identity with protocol := 2 }, { identity with schema := 3 },
+      { identity with viewFormat := 4 }, { identity with template := "other" }] do
+    ensure (!(Envelope.decode changed Codec.string Codec.natString text).isOk) "Stale identity was accepted"
+  let bad := text.replace "\"mode\":\"restore\"" "\"mode\":\"initialize\""
+  ensure (!(Envelope.decode identity Codec.string Codec.natString bad).isOk) "Initialization accepted a snapshot"
+  let .ok script := inlineEnvelope Codec.string Codec.natString envelope | throw (IO.userError "Inline envelope failed")
+  ensure (script.endsWith "</script>" && !(script.dropEnd 9).toString.contains "</script>") "Inline data terminated its script element"
+
+private def startupModes : IO Unit := do
+  let component : Component EffectSig.empty Nat Nat Empty Empty (Html Empty) := {
+    init := (· + 1), activate := fun _ _ => .empty,
+    receive := fun _ props _ => .stay props, update := fun _ _ message => Empty.elim message,
+    view := fun _ state => .text (toString state) }
+  let restore := fun (_ : Nat) (snapshot : Nat) => (Except.ok snapshot : Except String Nat)
+  ensure (((startup component restore (.initialize 10)).toOption.map (·.state)) == some 11) "Initialization did not use supplied data"
+  ensure (((startup component restore (.restore 10 7)).toOption.map (·.state)) == some 7) "Restoration also ran initialization"
+  let .ok rendered := initialHtml component 10 | throw (IO.userError "Server rendering failed")
+  ensure (rendered == "<!--web:text-->11") "Server rendering changed the initial view"
+
+def main : IO Unit := do
+  serialization
+  envelopes
+  startupModes

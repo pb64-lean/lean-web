@@ -1,0 +1,100 @@
+load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library")
+load("//build:javascript.bzl", "lean_js_module")
+load("//build:site.bzl", "static_site")
+load("//build:browser.bzl", "browser_test")
+
+lean_library(
+    name = "Program",
+    srcs = ["Program.lean"],
+    strip_module_prefix = "integration",
+    deps = ["//lean/Web/Browser:IR", "//lean/Web/Core", "//lean/Web/IR", "//lean/Web/Policy"],
+)
+
+lean_js_module(
+    name = "program",
+    imports = ["BenchmarkFixture.Program", "Browser.Exports", "Browser.IRExports"],
+    export_sets = ["Web.Browser.exports", "Web.Browser.irExports"],
+    exports = {
+        "appInit": "Web.Integration.BenchmarkFixture.appInit",
+        "appActivate": "Web.Integration.BenchmarkFixture.appActivate",
+        "appReceive": "Web.Integration.BenchmarkFixture.appReceive",
+        "appUpdate": "Web.Integration.BenchmarkFixture.appUpdate",
+        "appViewIR": "Web.Integration.BenchmarkFixture.appViewIR",
+        "appPatch": "Web.Integration.BenchmarkFixture.appPatch",
+        "appTransition": "Web.Integration.BenchmarkFixture.appTransition",
+        "appPropsTransition": "Web.Integration.BenchmarkFixture.appPropsTransition",
+        "widgetChanged": "Web.Integration.BenchmarkFixture.widgetChanged",
+        "edit": "Web.Integration.BenchmarkFixture.edit",
+        "operationMilliseconds": "Web.Integration.BenchmarkFixture.operationMilliseconds",
+        "operationUnit": "Web.Integration.BenchmarkFixture.operationUnit",
+        "mode": "Web.Integration.BenchmarkFixture.mode",
+        "rowValue": "Web.Integration.BenchmarkFixture.rowValue",
+    },
+    runtime_module = "../../runtime/lean.mjs",
+    deps = [":Program", "//lean/Web/Browser:Exports", "//lean/Web/Browser:IRExports"],
+)
+
+static_site(
+    name = "dist",
+    entry = "main.mjs",
+    template = "page.html",
+    srcs = ["lifetime.mjs", ":program", "//runtime:browser"],
+)
+
+browser_test(
+    name = "benchmark_test",
+    size = "enormous",
+    timeout = "eternal",
+    tags = ["manual", "local"],
+    src = "browser.test.mjs",
+    data = [":dist", "profile.json", "results/lifetime-qualification.json", "//runtime/Test:browser.mjs"],
+)
+
+lean_binary(
+    name = "ssr_native",
+    srcs = ["SSRNative.lean"],
+    strip_module_prefix = "integration",
+    deps = ["//integration/HydrationFixture:Program"],
+)
+
+genrule(
+    name = "ssr_page",
+    srcs = ["ssr.html"],
+    outs = ["ssr-generated.html"],
+    tools = [":ssr_native"],
+    cmd = "$(location :ssr_native) $(location ssr.html) $@",
+)
+
+lean_js_module(
+    name = "ssr_program",
+    imports = ["HydrationFixture.Program", "Browser.Exports", "Render.Exports"],
+    export_sets = ["Web.Browser.exports", "Web.Render.exports"],
+    exports = {name: "Web.Integration.HydrationFixture." + name for name in [
+        "appInit", "appRestore", "appView", "appActivate", "appUpdate", "appReceive",
+        "decodeEnvelope", "operationRoot", "draftText",
+    ]},
+    runtime_module = "../../runtime/lean.mjs",
+    deps = ["//integration/HydrationFixture:Program", "//lean/Web/Browser:Exports", "//lean/Web/Render:Exports"],
+)
+
+static_site(
+    name = "ssr_dist",
+    entry = "ssr-main.mjs",
+    template = ":ssr_page",
+    srcs = [":ssr_program", "//runtime:browser"],
+)
+
+browser_test(
+    name = "ssr_smoke_test",
+    size = "small",
+    src = "ssr-smoke.test.mjs",
+    data = [":ssr_dist", "ssr-support.mjs", "//runtime/Test:browser.mjs"],
+)
+
+browser_test(
+    name = "ssr_benchmark_test",
+    size = "large",
+    tags = ["manual", "local"],
+    src = "ssr.test.mjs",
+    data = [":ssr_dist", "ssr-support.mjs", "profile.json", "//runtime/Test:browser.mjs"],
+)

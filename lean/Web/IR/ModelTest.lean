@@ -25,7 +25,7 @@ private def checkHandler (view : View String) (expected : String) : IO Unit := d
   match view.interpret with
   | .element _ _ _ [event] _ =>
     match event with
-    | ⟨.click, _, handler⟩ =>
+    | ⟨.click, _, handler, _⟩ =>
       assertEqual "handler uses selected state" (handler ⟨{}, 0, {}⟩) (some expected)
     | _ => throw <| IO.userError "unexpected event kind"
   | _ => throw <| IO.userError "missing routed handler"

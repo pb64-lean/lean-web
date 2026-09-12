@@ -1,5 +1,6 @@
 import Compiler.Pinned
 import Compiler.Foreign
+import Compiler.SourceMap
 import Lean.Data.Json.Printer
 
 namespace Web.Compiler.JavaScript
@@ -14,6 +15,10 @@ structure Export where
 
 structure Options where
   runtimeModule : String := "./runtime/lean.mjs"
+  target : TargetDomain := .browser
+  foreignBindings : Array ForeignBinding := #[]
+  initializers : Array Name := #[]
+  foreignCallbacks : Array Name := #[]
   instructionLimit : Nat := 100000
   declarationLimit : Nat := 100000
   deriving Repr
@@ -189,7 +194,8 @@ private def validExportName (name : String) : Bool :=
   | [] => false
   | first :: rest => start first && rest.all (fun c => start c || c.isDigit)
 
-private def renderDeclaration (program : ReachableProgram) (symbol : Symbol) (options : Options) :
+private def renderDeclaration (program : ReachableProgram) (symbol : Symbol) (options : Options)
+    (source : Option SourceSpan := none) :
     Except IntakeFailure String := do
   let declaration := symbol.declaration
   let body ← match declaration with
@@ -199,11 +205,20 @@ private def renderDeclaration (program : ReachableProgram) (symbol : Symbol) (op
         throw .missingForeignBinding
       unless supportedForeignSymbols.contains binding.runtimeSymbol do
         throw .missingForeignBinding
-      unless TargetDomain.browser.accepts binding.domain do
-        throw (.foreignDomain binding.domain .browser)
+      unless options.target.accepts binding.domain do
+        throw (.foreignDomain binding.domain options.target)
       let args := params.filterMap fun param =>
         if param.ty == .erased then none else some (varName param.x)
       pure s!"return rt[{quoted binding.runtimeSymbol}]({String.intercalate "," args.toList});\n"
+  let body := match source with
+    | none => body
+    | some source =>
+      let location := Json.compress (.mkObj [
+        ("name", .str declaration.name.toString), ("module", .str source.moduleName),
+        ("line", toJson source.startLine), ("column", toJson source.startColumn),
+        ("endLine", toJson source.endLine), ("endColumn", toJson source.endColumn),
+        ("columnEncoding", .str "unicode-scalar")])
+      "return rt.withSource(" ++ location ++ ",()=>{\n" ++ body ++ "});\n"
   let step := s!"function {symbol.id}$step({parameters declaration.params})" ++ "{\n" ++ body ++ "}\n"
   if declaration.params.isEmpty then
     pure <| step ++ s!"let {symbol.id}$state=0,{symbol.id}$value;\n" ++
@@ -279,29 +294,49 @@ private def exportParameters (declaration : IR.Decl) (entry : Export) (limit : N
       values := values.push (varName parameter.x)
   return (visible, values)
 
-/-- Emits only programs whose reachable declarations and foreign bindings have passed intake. -/
-def emitModule (program : ReachableProgram) (exports : Array Export) (options : Options := {}) :
-    Except IntakeDiagnostic String := do
+private def renderModule (program : ReachableProgram) (exports : Array Export) (options : Options)
+    (findSource : Name → Option SourceSpan) :
+    Except IntakeDiagnostic (String × Array SourceMap.Mapping) := do
   if exports.isEmpty then throw (emissionDiagnostic .anonymous .emptyRoots)
+  if let .error mismatch := validateJavascriptProfile options.target program.profile then
+    throw (emissionDiagnostic (exports[0]?.map (·.name) |>.getD .anonymous) (.profile mismatch))
   if !program.initializedGlobals.isEmpty || !program.initializers.isEmpty then
     throw (emissionDiagnostic (exports[0]?.map (·.name) |>.getD .anonymous)
       (.unsupportedInstruction "IO global initialization"))
   let mut exportNames : Array String := #[]
   for entry in exports do
-    unless validExportName entry.exportName do
+    unless validExportName entry.exportName && entry.exportName != "__leanWebProfile" do
       throw (emissionDiagnostic entry.name (.unsupportedInstruction "invalid JavaScript export name"))
     if exportNames.contains entry.exportName then
       throw (emissionDiagnostic entry.name (.unsupportedInstruction "duplicate JavaScript export name"))
     exportNames := exportNames.push entry.exportName
-  let mut output := s!"import * as rt from {quoted options.runtimeModule};\nrt.assertAbi(1);\n"
+  let profile := Json.compress (.mkObj [
+    ("target", .str program.profile.domain.label),
+    ("leanRevision", .str program.profile.leanRevision),
+    ("wordBits", toJson program.profile.wordBits),
+    ("runtimeAbi", toJson program.profile.runtimeAbi)])
+  let mut output := s!"import * as rt from {quoted options.runtimeModule};\nrt.assertAbi({program.profile.runtimeAbi});\n" ++
+    "export const __leanWebProfile=Object.freeze(" ++ profile ++ ");\n"
+  let mut line := output.toList.count '\n'
+  let mut mappings := #[]
   for index in [:program.declarations.size] do
     if let some declaration := program.declarations[index]? then
       let result := do
         let inventory ← inspectDeclaration declaration options.instructionLimit
         inventory.requireForms supportedForms
-        renderDeclaration program ⟨s!"f{index}", declaration⟩ options
+        renderDeclaration program ⟨s!"f{index}", declaration⟩ options (findSource declaration.name)
       match result with
-      | .ok source => output := output ++ source
+      | .ok source =>
+        let count := source.toList.count '\n'
+        if let some span := findSource declaration.name then
+          for offset in [:count] do
+            mappings := mappings.push {
+              generatedLine := line + offset
+              file := "lean:///" ++ span.moduleName.replace "." "/" ++ ".lean"
+              originalLine := span.startLine - 1
+              name := declaration.name.toString }
+        line := line + count
+        output := output ++ source
       | .error failure => throw (emissionDiagnostic declaration.name failure)
   for index in [:exports.size] do
     let some entry := exports[index]? | continue
@@ -318,14 +353,18 @@ def emitModule (program : ReachableProgram) (exports : Array Export) (options : 
       else
         output := output ++ "export {" ++ symbol.id ++ " as " ++ quoted entry.exportName ++ "};\n"
     | .error failure => throw (emissionDiagnostic entry.name failure)
-  return output
+  return (output, mappings)
+
+def emitModule (program : ReachableProgram) (exports : Array Export) (options : Options := {}) :
+    Except IntakeDiagnostic String :=
+  (renderModule program exports options (fun _ => none)).map Prod.fst
 
 
 private def discoverBindings (resolver : Resolver) (entries : Array Name) (options : Options) :
     Except IntakeDiagnostic (Array ForeignBinding) := do
   let mut pending := entries.toList
   let mut visited : Std.HashSet Name := {}
-  let mut bindings := #[]
+  let mut bindings := options.foreignBindings
   for _ in [:options.declarationLimit] do
     match pending with
     | [] => return bindings
@@ -341,7 +380,7 @@ private def discoverBindings (resolver : Resolver) (entries : Array Name) (optio
           match declaration with
           | .extern _ _ _ data =>
             if let some (.standard _ symbol) := getExternEntryFor data `c then
-              if supportedForeignSymbols.contains symbol then
+              if supportedForeignSymbols.contains symbol && !(bindings.any (·.name == name)) then
                 bindings := bindings.push ⟨name, symbol, .shared⟩
           | .fdecl .. =>
             if let .ok inventory := inspectDeclaration declaration options.instructionLimit then
@@ -382,18 +421,52 @@ private def attachSource (env : Environment) (program : ReachableProgram) (roots
     dependencyPath := path.map Name.toString
     source? := (environmentResolver env).findSource name }
 
-def compileEnvironment (env : Environment) (exports : Array Export) (options : Options := {}) :
-    Except IntakeDiagnostic String := do
-  let roots := exports.map (·.name)
+private def environmentProgram (env : Environment) (exports : Array Export) (options : Options) :
+    Except IntakeDiagnostic ReachableProgram := do
+  let roots := exports.map (·.name) ++ options.initializers ++ options.foreignCallbacks
   let bindings ← discoverBindings (environmentResolver env) roots options
-  let program ← collectEnvironment env {
-    inputProfile := browserProfile
+  collectEnvironment env {
+    target := options.target
+    inputProfile := javascriptProfile options.target
     availableForms := supportedForms
     foreignBindings := bindings
     instructionLimit := options.instructionLimit
-    declarationLimit := options.declarationLimit } { exports := roots }
+    declarationLimit := options.declarationLimit } {
+      exports := exports.map (·.name), initializers := options.initializers, foreignCallbacks := options.foreignCallbacks }
+
+def compileEnvironment (env : Environment) (exports : Array Export) (options : Options := {}) :
+    Except IntakeDiagnostic String := do
+  let program ← environmentProgram env exports options
   match emitModule program exports options with
   | .ok source => return source
-  | .error diagnostic => throw (attachSource env program roots options diagnostic)
+  | .error diagnostic => throw (attachSource env program
+      (exports.map (·.name) ++ options.initializers ++ options.foreignCallbacks) options diagnostic)
+
+structure MappedModule where
+  source : String
+  sourceMap : String
+
+private def enclosingSource (env : Environment) (name : Name) : Option SourceSpan := Id.run do
+  let mut candidate := name
+  for _ in [:name.components.length] do
+    if let some source := (environmentResolver env).findSource candidate then return some source
+    candidate := candidate.getPrefix
+  return none
+
+def compileEnvironmentMapped (env : Environment) (exports : Array Export) (outputFile : String)
+    (options : Options := {}) : Except IntakeDiagnostic MappedModule := do
+  unless !outputFile.isEmpty && outputFile.toList.all (fun char =>
+      (char.isAlphanum && char.toNat < 128) || ['.', '_', '-', '/'].contains char) do
+    throw (emissionDiagnostic .anonymous (.unsupportedInstruction "invalid source map output filename"))
+  let program ← environmentProgram env exports options
+  let (source, mappings) ← match renderModule program exports options (enclosingSource env) with
+    | .ok result => pure result
+    | .error diagnostic => throw (attachSource env program
+        (exports.map (·.name) ++ options.initializers ++ options.foreignCallbacks) options diagnostic)
+  let sourceMap ← match SourceMap.encode outputFile mappings with
+    | .ok value => pure value
+    | .error message => throw (emissionDiagnostic .anonymous (.unsupportedInstruction message))
+  let basename := (outputFile.splitOn "/").getLast?.getD outputFile
+  return { source := source ++ "//# sourceMappingURL=" ++ basename ++ ".map\n", sourceMap }
 
 end Web.Compiler.JavaScript

@@ -1,0 +1,130 @@
+import Server.Native.Handler
+import Server.Native.Transport
+
+namespace Web.Server.Native
+
+open Std Async
+
+private structure RunningState where
+  accepting : Bool := true
+  connections : Nat := 0
+
+structure RunningServer where
+  address : Net.SocketAddress
+  context : CancellationContext
+  private state : Mutex RunningState
+  private finished : IO.Promise Unit
+
+namespace RunningServer
+
+def stop (server : RunningServer) : IO Unit := server.context.cancel .shutdown
+
+def wait (server : RunningServer) : Async Unit := await server.finished
+
+def stopAndWait (server : RunningServer) : Async Unit := do
+  server.stop
+  server.wait
+
+def activeConnections (server : RunningServer) : IO Nat :=
+  server.state.atomically do return (← get).connections
+
+private def finishedPart (server : RunningServer) (accepting : Bool) : IO Unit := do
+  let done ← server.state.atomically do
+    modify fun state => if accepting then { state with accepting := false }
+      else { state with connections := state.connections - 1 }
+    let state ← get
+    return !state.accepting && state.connections == 0
+  if done then server.finished.resolve ()
+
+end RunningServer
+
+def Options.validate (options : Options) : Except Failure Unit := do
+  options.limits.validate
+  options.security.validate
+  unless options.maxConnections > 0 && options.maxConnections ≤ 65535 && options.maxRequests > 0 &&
+      options.readAheadChunks > 0 && options.readAheadChunks ≤ 1024 &&
+      options.receiveBytes > 0 && options.receiveBytes ≤ 1048576 &&
+      options.headerTimeoutMs > 0 && options.headerTimeoutMs ≤ options.limits.timeoutMs do
+    throw .configuration
+
+private def httpConfig (options : Options) : Http.Config := {
+  maxConnections := options.maxConnections
+  maxRequests := options.maxRequests
+  maxHeaders := options.limits.headers
+  maxHeaderBytes := options.limits.headerBytes
+  maxUriLength := options.limits.target.bytes
+  maxStartLineLength := options.limits.target.bytes + 64
+  maxBodySize := options.limits.requestBytes
+  maxChunkSize := options.limits.requestBytes
+  maximumRecvSize := options.receiveBytes
+  defaultPayloadBytes := options.receiveBytes
+  headerTimeout := ⟨Int.ofNat options.headerTimeoutMs⟩
+  lingeringTimeout := ⟨Int.ofNat options.limits.timeoutMs⟩
+  serverName := none }
+
+private def reportFailure (options : Options) (error : IO.Error) : IO Unit := do
+  try options.onFailure error catch _ => pure ()
+
+private def shutdownClient (client : TCP.Socket.Client) : IO Unit := do
+  try discard <| client.native.shutdown catch _ => pure ()
+
+private def serveClient (server : RunningServer) (client : TCP.Socket.Client)
+    (options : Options) (handler : Handler) : Async Unit := do
+  let connection ← server.context.fork
+  let transport ← MonitoredTransport.new client connection options.readAheadChunks
+  let requests ← RequestGroup.new
+  background (transport.monitor options.receiveBytes)
+  try
+    Http.Server.serveConnection transport { options, handler, requests : NativeHandler }
+      (httpConfig options) |>.runIn connection
+  catch error => reportFailure options error
+  finally
+    let reason ← connection.getCancellationReason
+    connection.cancel .cancel
+    transport.stop
+    requests.close (match reason with
+      | some .shutdown => .shutdown
+      | some .deadline => .timeout
+      | some (.custom "peer-disconnected") => .disconnected
+      | _ => .cancelled)
+    transport.wait
+    server.finishedPart false
+
+private def acceptLoop (server : RunningServer) (listener : TCP.Socket.Server)
+    (options : Options) (handler : Handler) : Async Unit := do
+  try
+    while !(← server.context.isCancelled) do
+      let accepted ← Selectable.one #[
+        .case listener.acceptSelector (fun client => pure (some client)),
+        .case server.context.doneSelector (fun _ => pure none)]
+      let some client := accepted | break
+      let allowed ← server.state.atomically do
+        let state ← get
+        if state.connections ≥ options.maxConnections then return false
+        set { state with connections := state.connections + 1 }
+        return true
+      if allowed then background (serveClient server client options handler)
+      else shutdownClient client
+  catch error =>
+    reportFailure options error
+    server.stop
+  finally
+    try listener.native.cancelAccept finally server.finishedPart true
+
+def serve (address : Net.SocketAddress) (handler : Handler) (options : Options) : Async RunningServer := do
+  match options.validate with
+  | .error _ => throw <| IO.userError "WEB_SERVER_CONFIGURATION"
+  | .ok () => pure ()
+  let listener ← TCP.Socket.Server.mk
+  listener.bind address
+  listener.listen 1024
+  listener.noDelay
+  let server : RunningServer := {
+    address := ← listener.getSockName
+    context := ← CancellationContext.new
+    state := ← Mutex.new {}
+    finished := ← IO.Promise.new }
+  background (acceptLoop server listener options handler)
+  return server
+
+end Web.Server.Native

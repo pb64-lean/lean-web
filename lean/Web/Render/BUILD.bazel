@@ -1,0 +1,32 @@
+load("@rules_lean//lean:defs.bzl", "lean_library", "lean_test")
+
+package(default_visibility = ["//visibility:public"])
+
+lean_library(
+    name = "Render",
+    srcs = ["Types.lean", "Serialize.lean", "Envelope.lean", "Model.lean", "ModelTheorems.lean", "Paths.lean", "Page.lean"],
+    strip_module_prefix = "lean/Web",
+    deps = ["//lean/Web/Html", "//lean/Web/Core", "//lean/Web/Codec"],
+)
+
+lean_library(
+    name = "Browser",
+    srcs = ["Browser.lean"],
+    strip_module_prefix = "lean/Web",
+    deps = [":Render"],
+)
+
+lean_library(
+    name = "Exports",
+    srcs = ["Exports.lean"],
+    strip_module_prefix = "lean/Web",
+    deps = [":Browser", "//lean/Web/Compiler"],
+)
+
+lean_test(
+    name = "model_test",
+    size = "small",
+    srcs = ["ModelTest.lean"],
+    strip_module_prefix = "lean/Web",
+    deps = [":Render"],
+)

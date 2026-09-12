@@ -1,0 +1,32 @@
+load("@rules_lean//lean:defs.bzl", "lean_binary")
+load("//build:javascript.bzl", "lean_js_module")
+load("//build:node.bzl", "node_test")
+
+lean_binary(
+    name = "native",
+    srcs = ["Native.lean"],
+    strip_module_prefix = "integration",
+    deps = ["//lean/Web/Server/Test:Cases"],
+)
+
+genrule(
+    name = "native_values",
+    outs = ["native.json"],
+    cmd = "$(location :native) $@",
+    tools = [":native"],
+)
+
+lean_js_module(
+    name = "program",
+    imports = ["Server.Test.Cases"],
+    exports = {"values": "Web.Server.Test.values"},
+    runtime_module = "../../runtime/lean.mjs",
+    deps = ["//lean/Web/Server/Test:Cases"],
+)
+
+node_test(
+    name = "roundtrip_test",
+    size = "small",
+    src = "roundtrip.test.mjs",
+    data = [":native_values", ":program", "//runtime:lean"],
+)

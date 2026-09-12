@@ -1,0 +1,23 @@
+load("@rules_lean//lean:defs.bzl", "lean_library", "lean_binary")
+load("//build:node.bzl", "node_test")
+
+lean_library(
+    name = "Program",
+    srcs = ["Program.lean"],
+    strip_module_prefix = "integration",
+    deps = ["//lean/Web/Server/Native"],
+)
+
+lean_binary(
+    name = "server",
+    srcs = ["Main.lean"],
+    strip_module_prefix = "integration",
+    deps = [":Program"],
+)
+
+node_test(
+    name = "http_test",
+    size = "medium",
+    src = "http.test.mjs",
+    data = [":server"],
+)

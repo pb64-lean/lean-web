@@ -16,6 +16,10 @@ def TargetDomain.label : TargetDomain → String
 def TargetDomain.accepts (target implementation : TargetDomain) : Bool :=
   implementation == .shared || target == implementation
 
+def TargetDomain.isExecutable : TargetDomain → Bool
+  | .browser | .worker | .server => true
+  | .shared => false
+
 structure TargetProfile where
   leanRevision : String
   wordBits : Nat

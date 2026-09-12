@@ -7,6 +7,8 @@ lean_library(
     srcs = [
         "Map.lean",
         "Forms.lean",
+        "Immediate.lean",
+        "ImmediateTheorems.lean",
         "Model.lean",
         "ModelTheorems.lean",
         "Security.lean",
@@ -20,6 +22,14 @@ lean_test(
     name = "model_test",
     size = "small",
     srcs = ["ModelTest.lean"],
+    strip_module_prefix = "lean/Web",
+    deps = [":Html"],
+)
+
+lean_test(
+    name = "immediate_test",
+    size = "small",
+    srcs = ["ImmediateTest.lean"],
     strip_module_prefix = "lean/Web",
     deps = [":Html"],
 )

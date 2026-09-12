@@ -1,0 +1,14 @@
+{
+  "name": "linux-simulated-v1",
+  "kind": "desktop simulation",
+  "cpuModel": "AMD Ryzen 9 7950X 16-Core Processor",
+  "cpuSlowdown": 6,
+  "networkBitsPerSecond": 10000000,
+  "roundTripMilliseconds": 100,
+  "viewport": { "width": 1280, "height": 720 },
+  "startupRepetitions": 7,
+  "interactionRepetitions": 100,
+  "warmupInteractions": 5,
+  "lifetimeCycles": 1000,
+  "lifetimeWarmupCycles": 6000
+}

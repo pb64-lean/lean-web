@@ -10,8 +10,17 @@ open Lean IR
 
 def supportedRevision : String := "24bef91f9a20a45f074729e869461d374687de1c"
 
-def browserProfile : TargetProfile :=
-  ⟨supportedRevision, 64, 1, .browser⟩
+def javascriptProfile (target : TargetDomain) : TargetProfile :=
+  ⟨supportedRevision, 64, 1, target⟩
+
+def browserProfile : TargetProfile := javascriptProfile .browser
+def workerProfile : TargetProfile := javascriptProfile .worker
+def serverProfile : TargetProfile := javascriptProfile .server
+
+def validateJavascriptProfile (target : TargetDomain) (input : TargetProfile) : Except ProfileMismatch Unit := do
+  unless target.isExecutable do
+    throw ⟨"domain", "browser, worker, or server", target.label⟩
+  (javascriptProfile target).validateInput input
 
 def validateHost : Except ProfileMismatch Unit := do
   browserProfile.validateInput
@@ -165,6 +174,7 @@ structure ForeignBinding where
   deriving Repr
 
 structure IntakeConfig where
+  target : TargetDomain := .browser
   inputProfile : TargetProfile
   availableForms : Forms
   foreignBindings : Array ForeignBinding := #[]
@@ -184,6 +194,7 @@ structure EntryPoints where
   foreignCallbacks : Array Name := #[]
 
 structure ReachableProgram where
+  profile : TargetProfile := browserProfile
   declarations : Array IR.Decl := #[]
   inventories : Array DeclarationInventory := #[]
   foreignBindings : Array ForeignBinding := #[]
@@ -215,7 +226,7 @@ def collect (resolver : Resolver) (config : IntakeConfig) (entryPoints : EntryPo
   let root := roots[0]?.getD Name.anonymous
   let initial : PendingDeclaration := { entryPoint := root, name := root, path := [root] }
   if roots.isEmpty then throw (diagnostic resolver initial .emptyRoots)
-  if let .error mismatch := browserProfile.validateInput config.inputProfile then
+  if let .error mismatch := validateJavascriptProfile config.target config.inputProfile then
     throw (diagnostic resolver initial (.profile mismatch))
   let mut registered : Std.HashSet Name := {}
   for binding in config.foreignBindings do
@@ -225,7 +236,7 @@ def collect (resolver : Resolver) (config : IntakeConfig) (entryPoints : EntryPo
     if binding.runtimeSymbol.isEmpty then
       throw (diagnostic resolver pending .emptyForeignSymbol)
     registered := registered.insert binding.name
-  let mut program : ReachableProgram := { initializers := entryPoints.initializers }
+  let mut program : ReachableProgram := { profile := config.inputProfile, initializers := entryPoints.initializers }
   let mut seen : Std.HashSet Name := {}
   let mut pending := roots.toList.map fun name =>
     { entryPoint := name, name, path := [name] : PendingDeclaration }

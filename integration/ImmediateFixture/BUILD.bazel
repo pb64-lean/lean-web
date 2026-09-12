@@ -1,0 +1,32 @@
+load("@rules_lean//lean:defs.bzl", "lean_library")
+load("//build:javascript.bzl", "lean_js_module")
+load("//build:browser.bzl", "browser_test")
+
+lean_library(
+    name = "Program",
+    srcs = ["Program.lean"],
+    strip_module_prefix = "integration",
+    deps = ["//lean/Web/Core", "//lean/Web/Html"],
+)
+
+lean_js_module(
+    name = "program",
+    imports = ["ImmediateFixture.Program", "Browser.Exports"],
+    export_sets = ["Web.Browser.exports"],
+    exports = {
+        "appInit": "Web.Integration.ImmediateFixture.appInit",
+        "appView": "Web.Integration.ImmediateFixture.appView",
+        "appActivate": "Web.Integration.ImmediateFixture.appActivate",
+        "appUpdate": "Web.Integration.ImmediateFixture.appUpdate",
+        "appReceive": "Web.Integration.ImmediateFixture.appReceive",
+    },
+    runtime_module = "../../runtime/lean.mjs",
+    deps = [":Program", "//lean/Web/Browser:Exports"],
+)
+
+browser_test(
+    name = "browser_test",
+    size = "medium",
+    src = "browser.test.mjs",
+    data = ["index.html", "opened.html", "main.mjs", ":program", "//runtime:browser", "//runtime:immediate.test.mjs", "//runtime/Test:browser.mjs"],
+)

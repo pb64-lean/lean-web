@@ -1,0 +1,5 @@
+body { font: 16px/1.5 system-ui, sans-serif; max-width: 60rem; margin: 2rem auto; padding: 0 1rem; }
+#label { color: rgb(20, 40, 60); }
+#count { padding-right: 1rem; }
+#inspector { margin-top: 2rem; }
+#inspector pre { white-space: pre-wrap; }

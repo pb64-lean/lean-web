@@ -1,0 +1,54 @@
+load("@rules_lean//lean:defs.bzl", "lean_library")
+load("//build:javascript.bzl", "lean_js_module")
+load("//build:node.bzl", "node_test")
+load("//build:browser.bzl", "browser_test")
+load("//build:site.bzl", "static_site")
+
+lean_library(
+    name = "Program",
+    srcs = ["Program.lean"],
+    strip_module_prefix = "integration",
+)
+
+lean_js_module(
+    name = "program",
+    imports = ["SourceMapFixture.Program"],
+    exports = {
+        "selectValue": "Web.Integration.SourceMapFixture.selectValue",
+        "panicDefault": "Web.Integration.SourceMapFixture.panicDefault",
+    },
+    source_map = True,
+    runtime_module = "../../runtime/lean.mjs",
+    deps = [":Program"],
+)
+
+node_test(
+    name = "source_map_test",
+    size = "small",
+    src = "source-map.test.mjs",
+    data = [":program", ":dist", ":private_maps", "//runtime:lean"],
+)
+
+static_site(
+    name = "dist",
+    entry = "main.mjs",
+    template = "page.html",
+    source_maps = True,
+    publish_source_maps = True,
+    srcs = [":program", "//runtime:lean"],
+)
+
+static_site(
+    name = "private_maps",
+    entry = "main.mjs",
+    template = "page.html",
+    source_maps = True,
+    srcs = [":program", "//runtime:lean"],
+)
+
+browser_test(
+    name = "browser_test",
+    size = "medium",
+    src = "browser.test.mjs",
+    data = [":dist", "//runtime/Test:browser.mjs", "//build:serve.mjs"],
+)

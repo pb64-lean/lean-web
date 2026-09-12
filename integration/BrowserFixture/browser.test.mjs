@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cp, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, cp, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
@@ -13,6 +13,12 @@ import { ABI_VERSION, VIEW_FORMAT, WORD_BITS } from "../../runtime/version.mjs";
 const tools = await browserTools();
 const profileTool = fileURLToPath(new URL("../../lean/Web/Compiler/Tool/profile", import.meta.url));
 const compilerProfile = JSON.parse(execFileSync(profileTool, [], { encoding: "utf8" }));
+
+async function writableDirectories(directory) {
+  await chmod(directory, 0o700);
+  for (const entry of await readdir(directory, { withFileTypes: true }))
+    if (entry.isDirectory()) await writableDirectories(join(directory, entry.name));
+}
 
 test("static assembly rejects compiler and JavaScript version disagreement", async () => {
   const directory = await mkdtemp(join(tmpdir(), "lean-web-site-version-"));
@@ -122,6 +128,7 @@ for (const engine of ["chromium", "firefox", "webkit"]) {
   test(`${engine}: bundled static output`, async () => {
     const deployment = await mkdtemp(join(tmpdir(), "lean-web-deployment-"));
     await cp(new URL("./dist/", import.meta.url), deployment, { recursive: true, dereference: true });
+    await writableDirectories(deployment);
     const requests = [];
     const server = await serveStatic(deployment, { onRequest: path => requests.push(path) });
     const browser = await tools[engine].launch({ headless: true });
@@ -141,7 +148,7 @@ for (const engine of ["chromium", "firefox", "webkit"]) {
       assert.deepEqual(await readdir(join(deployment, "public")), ["assets", "index.html"]);
       const manifest = JSON.parse(await readFile(join(deployment, "manifests/assets.json")));
       const build = JSON.parse(await readFile(join(deployment, "manifests/build.json")));
-      assert.deepEqual(build, { ...compilerProfile, hydrationSchemas: [], esbuild: "0.24.0" });
+      assert.deepEqual(build, { ...compilerProfile, hydrationSchemas: [], sourceMaps: [], esbuild: "0.24.0" });
       assert.equal(build.target, "browser");
       assert.match(build.leanRevision, /^[a-f0-9]{40}$/);
       assert.match(build.leanVersion, /^4\./);

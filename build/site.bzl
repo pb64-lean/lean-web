@@ -23,6 +23,8 @@ def _static_site_impl(ctx):
         "output": output.path,
         "esbuild": ctx.file._esbuild.path,
         "profile": ctx.executable._profile.path,
+        "sourceMaps": ctx.attr.source_maps,
+        "publishSourceMaps": ctx.attr.publish_source_maps,
         "assurance": [file.path for file in ctx.files.assurance if file.extension == "json"],
     }))
     ctx.actions.run(
@@ -44,6 +46,8 @@ _static_site = rule(
         "srcs": attr.label_list(allow_files = True),
         "public_assets": attr.label_keyed_string_dict(allow_files = True),
         "assurance": attr.label(allow_files = True, default = Label("//:assurance_manifest")),
+        "source_maps": attr.bool(),
+        "publish_source_maps": attr.bool(),
         "_builder": attr.label(allow_single_file = True, default = Label("//build:site.mjs")),
         "_version": attr.label(allow_single_file = True, default = Label("//runtime:version.mjs")),
         "_profile": attr.label(executable = True, cfg = "exec", default = Label("//lean/Web/Compiler/Tool:profile")),

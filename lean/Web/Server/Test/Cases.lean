@@ -1,0 +1,69 @@
+import Server.ModelTheorems
+
+namespace Web.Server.Test
+
+private def successful (value : Except α β) : Bool :=
+  match value with | .ok _ => true | .error _ => false
+
+private def request (method target : String) (headers : Headers := []) : RawRequest :=
+  { method, target, headers }
+
+private def normalize (target : String) : String :=
+  match (request "GET" target).validate with
+  | .ok parsed => parsed.target.print
+  | .error error => error.id
+
+private def csrf (method : String) (headers : Headers) (cookie := true) (requiredOrigin := true) : String :=
+  let authority : Authority := {
+    session := some ⟨"person", ["read"], some "token"⟩,
+    credential := if cookie then .cookie else .header }
+  match (request method "/api/item" headers).validate with
+  | .error error => error.id
+  | .ok parsed => match (Security.mk "https://example.com" requiredOrigin).check authority parsed with
+    | .ok () => "accepted"
+    | .error error => error.id
+
+def cases : List (String × Bool) := [
+  ("dot normalization", normalize "/a/%2e%2E/item?x=a+b" == "/item?x=a+b"),
+  ("escaped delimiter", normalize "/a%2Fb" == "WEB_TARGET"),
+  ("invalid UTF8", normalize "/%ED%A0%80" == "WEB_TARGET"),
+  ("relative target", normalize "other" == "WEB_TARGET"),
+  ("absolute target", normalize "https://example.com/" == "WEB_TARGET"),
+  ("network target", normalize "//example.com/" == "WEB_TARGET"),
+  ("target controls", normalize "/a\tb" == "WEB_TARGET"),
+  ("encoded unicode", normalize "/%E2%98%83?x=%2B" == "/%E2%98%83?x=%2B"),
+  ("duplicate authorization", !successful ((request "POST" "/" [("Authorization", "a"), ("authorization", "b")]).validate)),
+  ("header injection", !successful ((request "GET" "/" [("x-value", "a\r\nx-other: b")]).validate)),
+  ("body bound", !successful (({ request "POST" "/" with body := "abc".toUTF8 } : RawRequest).validate { requestBytes := 2 })),
+  ("same origin cookie", csrf "POST" [("origin", "https://example.com")] == "accepted"),
+  ("foreign origin cookie", csrf "POST" [("origin", "https://other.com")] == "WEB_CSRF"),
+  ("missing origin cookie", csrf "POST" [] == "WEB_CSRF"),
+  ("null origin cookie", csrf "POST" [("origin", "null")] == "WEB_CSRF"),
+  ("cross site metadata", csrf "POST" [("origin", "https://example.com"), ("sec-fetch-site", "cross-site")] == "WEB_CSRF"),
+  ("cookie safe read", csrf "GET" [] == "accepted"),
+  ("header authentication", csrf "POST" [] false == "accepted"),
+  ("explicit token fallback", csrf "POST" [("x-csrf-token", "token")] true false == "accepted"),
+  ("token fallback absent", csrf "POST" [] true false == "WEB_CSRF"),
+  ("token does not excuse origin", csrf "POST" [("origin", "https://other.com"), ("x-csrf-token", "token")] true false == "WEB_CSRF"),
+  ("cookie secure defaults", match (SessionCookie.mk "__Host-web-session" "abc" .lax none).render with
+    | .ok value => value == "__Host-web-session=abc; Path=/; Secure; HttpOnly; SameSite=Lax"
+    | .error _ => false),
+  ("cookie name restriction", !successful ((SessionCookie.mk "ordinary" "abc" .lax none).render)),
+  ("cookie injection", !successful ((SessionCookie.mk "__Host-session" "x; Path=/other" .lax none).render)),
+  ("no content on 204", !successful (({ status := 204, body := "x".toUTF8 } : Response).validate)),
+  ("response framing owned", !successful (({ headers := [("content-length", "2")] } : Response).validate)),
+  ("response bound", !successful (({ body := "abc".toUTF8 } : Response).validate { responseBytes := 2 })),
+  ("response defaults", match (Response.mk 200 [] .empty).validate with
+    | .ok response => response.headers.values "x-content-type-options" == ["nosniff"] &&
+      response.headers.values "cache-control" == ["no-store"] &&
+      !(response.headers.values "content-security-policy").isEmpty
+    | .error _ => false),
+  ("internal public error", Failure.internal.toResponse.body == "{\"error\":\"WEB_SERVER_FAILURE\"}".toUTF8),
+  ("explicit public caching", match ({ headers := [("cache-control", "public, max-age=3600")] } : Response).validate with
+    | .ok response => response.headers.values "cache-control" == ["public, max-age=3600"]
+    | .error _ => false)
+]
+
+def values : Array String := cases.toArray.map fun (name, success) => name ++ ":" ++ if success then "ok" else "failed"
+
+end Web.Server.Test

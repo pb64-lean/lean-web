@@ -93,7 +93,7 @@ def link (name target label : String) (extra : List Html.Attribute := []) : Html
   .element ⟨.html, "a"⟩ ([attr "id" name, attr "href" target, attr "data-web-route" ""] ++ extra) [] [] [.text label]
 
 def button (name title : String) (message : Msg) : Html Msg :=
-  .element ⟨.html, "button"⟩ [attr "id" name, attr "type" "button"] [] [⟨.click, {}, fun _ => some message⟩] [.text title]
+  .element ⟨.html, "button"⟩ [attr "id" name, attr "type" "button"] [] [{ eventType := .click, handle := fun _ => some message }] [.text title]
 
 def view (_props : Location) (model : Model) : Html Msg :=
   .element ⟨.html, "main"⟩ [] [] [] [
