@@ -130,7 +130,7 @@ lean_lib Web where
     .one `Server.Types,
     .one `Server.Model,
     .one `Server.ModelTheorems,
-    .one `Server.Task,
+    .one `Server.Endpoint,
     .one `Worker.Types,
     .one `Worker.Model,
     .one `Worker.Protocol,
@@ -139,8 +139,6 @@ lean_lib Web where
     .one `Worker.Worker,
     .one `Worker.Exports,
     .one `Worker.Provider,
-    .one `Server.JavaScript.Bridge,
-    .one `Server.JavaScript.Exports,
     .one `Server.Native.Scope,
     .one `Server.Native.Selector,
     .one `Server.Native.Transport,
@@ -298,13 +296,13 @@ lean_lib IntegrationFixture where
     `StringFixture.Program, `ServerModelFixture.NetCases, `CodecFixture.Program, `RouteFixture.Program, `SyntaxFixture.Program,
     `VisualFixture.Program, `SourceMapFixture.Program, `ImmediateFixture.Program, `RemoteFixture.Program, `OptimizedFixture.Program,
     `DevFixture.Program, `DevFixture.Provider, `DevFixture.State, `DevFixture.StateProvider, `SystemInputFixture.Program, `BenchmarkFixture.Program, `HydrationFixture.Program, `HydrationFixture.Provider, `RenderFixture.Program, `RenderFixture.Provider,
-    `NativeServerFixture.Program, `FullStackFixture.Program, `RawHtmlFixture.Program, `WorkerFixture.Program, `NodeFixture.Program, `NodeFixture.Provider]
+    `NativeServerFixture.Program, `FullStackFixture.Program, `RawHtmlFixture.Program, `WorkerFixture.Program]
   globs := #[.one `HttpClientFixture.Program, .one `CssFixture.Program, .one `CssFixture.Styles, .one `CssFixture.Names, .one `CapabilityFixture.Program, .one `CompilerFixture.Program, .one `BrowserFixture.Program, .one `BrowserFixture.Provider, .one `TreeBrowserFixture.Program, .one `TreeBrowserFixture.Provider,
     .one `PolicyFixture.Program, .one `PolicyFixture.Provider, .one `StringFixture.Program, .one `ServerModelFixture.NetCases, .one `CodecFixture.Program,
     .one `RouteFixture.Program, .one `SyntaxFixture.Program, .one `SourceMapFixture.Program,
     .one `VisualFixture.Program, .one `ImmediateFixture.Program, .one `RemoteFixture.Program, .one `OptimizedFixture.Program,
     .one `DevFixture.Program, .one `DevFixture.Provider, .one `DevFixture.State, .one `DevFixture.StateProvider, .one `SystemInputFixture.Program, .one `BenchmarkFixture.Program, .one `HydrationFixture.Program, .one `HydrationFixture.Provider, .one `RenderFixture.Program, .one `RenderFixture.Provider,
-    .one `NativeServerFixture.Program, .one `FullStackFixture.Program, .one `RawHtmlFixture.Program, .one `WorkerFixture.Program, .one `NodeFixture.Program, .one `NodeFixture.Provider]
+    .one `NativeServerFixture.Program, .one `FullStackFixture.Program, .one `RawHtmlFixture.Program, .one `WorkerFixture.Program]
 
 lean_exe capability_fixture_native where
   srcDir := "integration"
@@ -388,8 +386,8 @@ lean_exe visual_test where
 
 lean_lib WorkspaceExample where
   srcDir := "examples"
-  roots := #[`Workspace.Styles, `Workspace.Model, `Workspace.Types, `Workspace.View, `Workspace.App, `Workspace.Server, `Workspace.Client, `Workspace.Main, `Workspace.Server.Storage, `Workspace.Server.Native]
-  globs := #[.one `Workspace.Styles, .one `Workspace.Model, .one `Workspace.Types, .one `Workspace.View, .one `Workspace.App, .one `Workspace.Server, .one `Workspace.Client, .one `Workspace.Main, .one `Workspace.Server.Storage, .one `Workspace.Server.Native]
+  roots := #[`Workspace.Styles, `Workspace.Model, `Workspace.Types, `Workspace.View, `Workspace.App, `Workspace.Client, `Workspace.Main, `Workspace.Server.Storage, `Workspace.Server.Native]
+  globs := #[.one `Workspace.Styles, .one `Workspace.Model, .one `Workspace.Types, .one `Workspace.View, .one `Workspace.App, .one `Workspace.Client, .one `Workspace.Main, .one `Workspace.Server.Storage, .one `Workspace.Server.Native]
 
 lean_exe workspace_model_test where
   srcDir := "examples"
@@ -434,3 +432,7 @@ lean_exe css_syntax_test where
 lean_exe http_client_test where
   srcDir := "lean/Web"
   root := `Http.ModelTest
+
+lean_exe workspace_seed_fixture where
+  srcDir := "examples"
+  root := `Workspace.Test.Seed

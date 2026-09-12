@@ -93,7 +93,7 @@ _emitter_source = rule(
         "exports": attr.string_dict(mandatory = True),
         "export_sets": attr.string_list(),
         "runtime_module": attr.string(mandatory = True),
-        "target": attr.string(mandatory = True, values = ["browser", "worker", "server"]),
+        "target": attr.string(mandatory = True, values = ["browser", "worker"]),
         "foreign_bindings": attr.string_list_dict(),
         "effect_providers": attr.string_list_dict(),
         "effect_srcs": attr.label_list(allow_files = True),
@@ -136,8 +136,8 @@ def lean_js_module(name, imports, exports, deps, export_sets = [], runtime_modul
                    effect_providers = {}, effect_srcs = [], tags = []):
     if not exports and not export_sets:
         fail("lean_js_module requires at least one export")
-    if target not in ["browser", "worker", "server"]:
-        fail("lean_js_module target must be browser, worker, or server")
+    if target not in ["browser", "worker"]:
+        fail("lean_js_module target must be browser or worker")
     for symbol, binding in foreign_bindings.items():
         if not symbol or len(binding) != 2 or not binding[0] or binding[1] not in ["shared", "browser", "worker", "server"]:
             fail("foreign_bindings values must contain a runtime symbol and its execution domain")

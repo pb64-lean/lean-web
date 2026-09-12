@@ -7,7 +7,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import * as api from "./server_program.mjs";
+
+const seed = JSON.parse(await readFile(new URL("./Test/seed.json", import.meta.url), "utf8"));
 
 const siteDirectory = fileURLToPath(new URL("./dist", import.meta.url));
 const executable = fileURLToPath(new URL("./Server/main", import.meta.url));
@@ -48,7 +49,7 @@ async function startWorkspaceServer({ siteDirectory, dataFile, port = 0, hostnam
 async function fixture(run, initial) {
   const directory = await mkdtemp(join(tmpdir(), "lean-workspace-"));
   const dataFile = join(directory, "private", "workspace.json");
-  const options = { api, siteDirectory, dataFile, port: 0 };
+  const options = { siteDirectory, dataFile, port: 0 };
   if (initial !== undefined) {
     await mkdir(join(directory, "private"));
     await writeFile(dataFile, JSON.stringify(initial));
@@ -84,7 +85,7 @@ test("native server finds its declared site without a site argument", async () =
     const page = await fetch(server.url + "/");
     assert.equal(page.status, 200);
     assert.match(await page.text(), /Harbor/);
-    assert.deepEqual(await workspace(server), JSON.parse(api.initialWorkspace()));
+    assert.deepEqual(await workspace(server), seed);
   } finally {
     await server?.close();
     await rm(directory, { recursive: true, force: true });
@@ -94,8 +95,8 @@ test("native server finds its declared site without a site argument", async () =
 test("compiled Lean mutations persist create, update, delete, and restore across a restart", async () => {
   await fixture(async f => {
     let state = await workspace(f.server);
-    assert.deepEqual(state, JSON.parse(api.initialWorkspace()));
-    assert.equal(api.validateWorkspace(await readFile(f.dataFile, "utf8")), "");
+    assert.deepEqual(state, seed);
+    assert.deepEqual(JSON.parse(await readFile(f.dataFile, "utf8")), state);
     assert.equal((await stat(f.dataFile)).mode & 0o777, 0o600);
     const nextId = state.nextId;
     let response = await send(f.server, command(state, "create", draft(state)), { origin: f.server.url });
@@ -144,16 +145,15 @@ test("simultaneous writes use the same serialized revision check", async () => {
 });
 
 test("a full workspace with maximum escaped descriptions remains editable and durable", async () => {
-  const initial = JSON.parse(api.initialWorkspace());
+  const initial = structuredClone(seed);
   const template = initial.items[0];
   initial.items = Array.from({ length: 200 }, (_, index) => ({ ...template,
     id: String(index + 1), title: "Detailed task " + (index + 1), description: "\\\n".repeat(1000) }));
   initial.nextId = "201";
   const encoded = JSON.stringify(initial);
   assert(Buffer.byteLength(encoded) > 262144);
-  assert(Buffer.byteLength(JSON.stringify({ ok: true, value: encoded, error: "" })) > 1048576);
-  assert.equal(api.validateWorkspace(encoded), "");
   await fixture(async f => {
+    assert.deepEqual(await workspace(f.server), initial);
     const changed = { ...initial.items[199], title: "Finish the detailed review", status: "review" };
     const body = JSON.stringify(command(initial, "update", changed));
     assert(Buffer.byteLength(body) < 65536);
@@ -248,10 +248,10 @@ test("startup rejects damaged files without changing their contents", async () =
   try {
     for (const content of ["not json", "{}", Buffer.from([0xc3, 0x28])]) {
       await writeFile(dataFile, content);
-      await assert.rejects(startWorkspaceServer({ api, siteDirectory, dataFile, port: 0 }));
+      await assert.rejects(startWorkspaceServer({ siteDirectory, dataFile, port: 0 }));
       assert.deepEqual(await readFile(dataFile), Buffer.from(content));
     }
-    await assert.rejects(startWorkspaceServer({ api, siteDirectory,
+    await assert.rejects(startWorkspaceServer({ siteDirectory,
       dataFile: join(siteDirectory, "public", "workspace.json"), port: 0 }), /outside the public directory/);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
@@ -272,7 +272,7 @@ test("static site mappings cannot redirect assets into unrelated private files",
     const target = join(site, "public", asset);
     await mkdir(join(target, ".."), { recursive: true });
     await symlink(privateFile, target);
-    await assert.rejects(startWorkspaceServer({ api, siteDirectory: site,
+    await assert.rejects(startWorkspaceServer({ siteDirectory: site,
       dataFile: join(directory, "workspace.json"), port: 0 }), /same artifact/);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });

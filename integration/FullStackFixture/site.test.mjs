@@ -161,6 +161,7 @@ test("native manifest loader rejects invalid mappings, duplicate JSON, escapes a
       const path = join(artifact, "manifests/assets.json");
       await writeFile(path, (await readFile(path, "utf8")).replace('"assets":', '"css":[],"assets":'));
     }],
+    ["invalid UTF8", async ({ artifact }) => writeFile(join(artifact, "manifests/assets.json"), Buffer.from([0xff]))],
     ["duplicate asset", async ({ artifact }) => edit(artifact, "assets", value => value.assets.push(value.assets[0]))],
     ["asset path", async ({ artifact }) => edit(artifact, "assets", value => { value.assets[0].path = "../secret"; })],
     ["private asset", async ({ artifact }) => edit(artifact, "assets", value => { value.assets[0].path = "manifests/build.json"; })],

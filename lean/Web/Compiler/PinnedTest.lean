@@ -110,7 +110,7 @@ private def targetCases : IO Unit := do
   let closure := function `root
     (.vdecl (varId 0) .object (.pap `callback #[]) (.ret (.var (varId 0))))
   let declarations := #[closure, function `callback (call `foreign), external `foreign, leaf `plain]
-  for target in [TargetDomain.browser, .worker, .server] do
+  for target in [TargetDomain.browser, .worker] do
     let selected := { config with target, inputProfile := javascriptProfile target }
     for implementation in [TargetDomain.shared, .browser, .worker, .server] do
       let binding : ForeignBinding := ⟨`foreign, "lean_nat_add", implementation⟩
@@ -134,16 +134,17 @@ private def targetCases : IO Unit := do
           (.foreignDomain implementation target) ["callback", "foreign"]
     expectFailure (collect (resolver declarations) selected { exports := #[`root] })
       .missingForeignBinding ["root", "callback", "foreign"]
-    for input in [browserProfile, workerProfile, serverProfile] do
+    for input in [browserProfile, workerProfile, { browserProfile with domain := .server }] do
       if input.domain != target then
         expectFailure (collect (resolver declarations) { selected with inputProfile := input } { exports := #[`plain] })
           (.profile ⟨"domain", target.label, input.domain.label⟩) ["plain"]
     expectFailure (collect (resolver declarations)
       { selected with inputProfile.wordBits := 32 } { exports := #[`plain] })
       (.profile ⟨"wordBits", "64", "32"⟩) ["plain"]
-  expectFailure (collect (resolver declarations)
-    { config with target := .shared, inputProfile := javascriptProfile .shared } { exports := #[`plain] })
-    (.profile ⟨"domain", "browser, worker, or server", "shared"⟩) ["plain"]
+  for target in [TargetDomain.shared, .server] do
+    expectFailure (collect (resolver declarations)
+      { config with target, inputProfile := javascriptProfile target } { exports := #[`plain] })
+      (.profile ⟨"domain", "browser or worker", target.label⟩) ["plain"]
 
 private def failureCases : IO Unit := do
   let declarations := #[function `root (call `middle), function `middle (call `missing)]

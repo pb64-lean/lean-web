@@ -7,6 +7,7 @@ const [manifestFile, bundlerFile, template, output] = process.argv.slice(2);
 const manifest = JSON.parse(readFileSync(manifestFile, "utf8"));
 const temporary = mkdtempSync(join(tmpdir(), "lean-web-effects-"));
 try {
+  if (!["browser", "worker"].includes(manifest.target)) throw new Error("JavaScript target must be browser or worker");
   const available = new Set();
   for (const file of manifest.files) {
     if (file.path.startsWith("/") || file.path.split("/").some(part => !part || part === "." || part === "..")) {
@@ -24,7 +25,7 @@ try {
   available.add(entry);
   const metadata = join(temporary, "metadata.json");
   execFileSync(resolve(bundlerFile), [entry, "--bundle", "--format=esm", "--log-level=error",
-    `--platform=${manifest.target === "server" ? "node" : "browser"}`,
+    "--platform=browser",
     `--outfile=${join(temporary, "checked.mjs")}`, `--metafile=${metadata}`], { cwd: temporary, stdio: "pipe" });
   for (const source of Object.keys(JSON.parse(readFileSync(metadata, "utf8")).inputs)) {
     if (!available.has(resolve(temporary, source))) throw new Error("Effect provider imported an undeclared source");

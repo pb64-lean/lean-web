@@ -3,7 +3,6 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import * as browser from "./program.mjs";
 import * as worker from "./program_worker.mjs";
-import * as server from "./program_server.mjs";
 import * as runtime from "../../runtime/lean.mjs";
 
 const { ctor, listToArray } = runtime;
@@ -18,7 +17,7 @@ function tuple(value, length) {
   return result;
 }
 
-for (const [target, generated] of [["browser", browser], ["worker", worker], ["server", server]]) {
+for (const [target, generated] of [["browser", browser], ["worker", worker]]) {
   test(`${target}: generated Lean agrees with native Lean`, async () => {
     const expected = JSON.parse(await readFile(new URL("./native.json", import.meta.url), "utf8"));
     const actual = listToArray(generated.referenceValues()).map(String);
@@ -100,7 +99,7 @@ for (const [target, generated] of [["browser", browser], ["worker", worker], ["s
 }
 
 test("generated modules retain their selected target profiles", () => {
-  for (const [target, generated] of [["browser", browser], ["worker", worker], ["server", server]]) {
+  for (const [target, generated] of [["browser", browser], ["worker", worker]]) {
     assert.deepEqual(generated.__leanWebProfile, {
       target, leanRevision: "24bef91f9a20a45f074729e869461d374687de1c", wordBits: 64, runtimeAbi: 1,
     });

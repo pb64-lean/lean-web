@@ -5,12 +5,10 @@ load("//build:native-server.bzl", "native_server")
 load("//build:release.bzl", "release")
 load("//build:browser.bzl", "browser_test")
 
-exports_files(["suite.mjs"], visibility = ["//integration/NodeFixture:__pkg__"])
 load("//build:node.bzl", "node_test")
 
 lean_library(
     name = "Program",
-    visibility = ["//integration/NodeFixture:__pkg__"],
     srcs = ["Program.lean"],
     strip_module_prefix = "integration",
     deps = ["//lean/Web/Render", "//lean/Web/Browser", "//lean/Web/Forms:Controls", "//lean/Web/Remote", "//lean/Web/Route"],
@@ -54,7 +52,6 @@ lean_js_module(
 
 static_site(
     name = "client",
-    visibility = ["//integration/NodeFixture:__pkg__"],
     entry = "main.mjs",
     template = "client.html",
     srcs = ["style.css", ":program", "//runtime:browser"],

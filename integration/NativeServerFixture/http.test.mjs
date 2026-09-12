@@ -88,7 +88,11 @@ test("native HTTP scopes, typed endpoints, streaming, public assets, disconnects
     assert.equal(asset.body, "public asset 🦀");
     assert.equal(asset.headers["x-content-type-options"], "nosniff");
     assert.ok(asset.headers["content-security-policy"].includes("default-src"));
-    assert.equal((await request(port, "/public.txt", { method: "HEAD" })).body, "");
+    const head = await request(port, "/public.txt", { method: "HEAD" });
+    assert.equal(head.body, "");
+    assert.equal(Number(head.headers["content-length"]), Buffer.byteLength(asset.body));
+    assert.deepEqual((await request(port, "/cookies")).headers["set-cookie"], ["a=1; HttpOnly", "b=2; HttpOnly"]);
+    assert.equal((await request(port, "/cache")).headers["cache-control"], "public, max-age=60");
     for (const path of ["/private.txt", "/../private.txt", "/%2e%2e/private.txt", "/public.txt/../../private.txt"]) {
       const response = await request(port, path);
       assert.notEqual(response.status, 200);
@@ -134,6 +138,9 @@ test("native HTTP scopes, typed endpoints, streaming, public assets, disconnects
     assert.equal((await invoke("/api/add", { headers: cookie })).status, 403);
     assert.equal((await invoke("/api/add", { headers: { ...cookie, origin: "https://evil.example" } })).status, 403);
     assert.equal((await invoke("/api/add", { headers: { ...cookie, origin: "https://app.example" } })).status, 200);
+    assert.equal((await invoke("/api/add", {
+      headers: { ...cookie, origin: "https://app.example", "sec-fetch-site": "cross-site" },
+    })).status, 403);
     assert.equal((await invoke("/api/add", { body: "x".repeat(5000) })).status, 413);
     assert.equal((await invoke("/api/timeout")).status, 504);
     assert.equal((await request(port, "/slow")).status, 504);

@@ -8,9 +8,8 @@ filegroup(
         "BUILD.bazel",
         "Model.lean",
         "ModelTheorems.lean",
-        "Task.lean",
+        "Endpoint.lean",
         "Types.lean",
-        "//lean/Web/Server/JavaScript:sources",
         "//lean/Web/Server/Native:sources",
         "//lean/Web/Server/Test:sources",
     ],
@@ -19,7 +18,7 @@ filegroup(
 
 lean_library(
     name = "Server",
-    srcs = ["Types.lean", "Model.lean", "ModelTheorems.lean", "Task.lean"],
+    srcs = ["Types.lean", "Model.lean", "ModelTheorems.lean", "Endpoint.lean"],
     strip_module_prefix = "lean/Web",
-    deps = ["//lean/Web/Remote", "//lean/Web/Route", "//lean/Web/Core", "@http_lean//:primitives", "@http_lean//:url"],
+    deps = ["//lean/Web/Remote", "//lean/Web/Route", "@http_lean//:primitives", "@http_lean//:url"],
 )

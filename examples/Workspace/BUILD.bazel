@@ -8,7 +8,7 @@ load("//build:browser.bzl", "browser_test")
 
 lean_library(
     name = "Model",
-    visibility = ["//examples/Workspace/Server:__pkg__"],
+    visibility = ["//examples/Workspace/Server:__pkg__", "//examples/Workspace/Test:__pkg__"],
     srcs = ["Model.lean"],
     strip_module_prefix = "examples",
     deps = ["//lean/Web/Codec"],
@@ -42,14 +42,6 @@ lean_test(
     srcs = ["AppTest.lean"],
     strip_module_prefix = "examples",
     deps = [":App"],
-)
-
-lean_library(
-    name = "Server",
-    visibility = ["//:__pkg__", "//examples/Workspace/Server:__pkg__"],
-    srcs = ["Server.lean"],
-    strip_module_prefix = "examples",
-    deps = [":Model"],
 )
 
 lean_library(
@@ -96,15 +88,6 @@ lean_js_module(
     deps = [":Main", "//lean/Web/Http:Provider", "//lean/Web/Browser:Exports", "//lean/Web/Browser/Application:Exports"],
 )
 
-lean_js_module(
-    name = "server_program",
-    imports = ["Workspace.Server"],
-    exports = {name: "Web.Examples.Workspace.Server." + name for name in ["initialWorkspace", "validateWorkspace", "applyRequest"]},
-    target = "server",
-    runtime_module = "../../runtime/lean.mjs",
-    deps = [":Server"],
-)
-
 lean_library(
     name = "Styles",
     visibility = ["//:__pkg__"],
@@ -149,7 +132,7 @@ node_test(
     name = "server_test",
     size = "medium",
     src = "server.test.mjs",
-    data = ["//examples/Workspace/Server:main", "//examples/Workspace/Server:server_artifact", ":server_program", ":dist", "//runtime:lean"],
+    data = ["//examples/Workspace/Server:main", "//examples/Workspace/Server:server_artifact", ":dist", "//examples/Workspace/Test:seed"],
 )
 
 browser_test(

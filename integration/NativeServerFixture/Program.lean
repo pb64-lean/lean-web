@@ -69,6 +69,12 @@ private def handler (counts : Mutex Counts) (files : PublicFiles) : Handler := f
     sleep 20
     scope.check
     return full ((authority.session.map (·.subject)).getD "anonymous")
+  if path == "/cookies" then
+    return .ok (.full {
+      headers := [("set-cookie", "a=1; HttpOnly"), ("set-cookie", "b=2; HttpOnly")]
+      body := "cookies".toUTF8 })
+  if path == "/cache" then
+    return .ok (.full { headers := [("cache-control", "public, max-age=60")], body := "cache".toUTF8 })
   if path == "/failure" then throw <| IO.userError "private application failure"
   if path == "/cleanup-failure" then
     let _ ← scope.acquire (throw <| IO.userError "private cleanup failure")

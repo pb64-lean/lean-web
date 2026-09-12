@@ -36,7 +36,6 @@ lean_library(
         "//lean/Web/Server",
         "//lean/Web/Worker:Exports",
         "//lean/Web/Worker:Provider",
-        "//lean/Web/Server/JavaScript:Exports",
         "//lean/Web/Server/Native",
         "//lean/Web/Syntax",
     ],

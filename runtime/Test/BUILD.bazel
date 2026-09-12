@@ -1,6 +1,6 @@
 load("//build:browser.bzl", "browser_test")
 
-exports_files(["browser.mjs", "server-cases.mjs", "server-site-cases.mjs"])
+exports_files(["browser.mjs"])
 
 browser_test(
     name = "browser_test",
@@ -15,8 +15,6 @@ filegroup(
         "BUILD.bazel",
         "browser.mjs",
         "browser.test.mjs",
-        "server-cases.mjs",
-        "server-site-cases.mjs",
     ],
     visibility = ["//visibility:public"],
 )

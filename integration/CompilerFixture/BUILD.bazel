@@ -50,7 +50,7 @@ EXPORTS = {
     foreign_bindings = {"Nat.add": ["lean_nat_add", target]},
     runtime_module = "../../runtime/lean.mjs",
     deps = [":Program"],
-) for target in ["browser", "worker", "server"]]
+) for target in ["browser", "worker"]]
 
 node_test(
     name = "roundtrip_test",
@@ -60,7 +60,6 @@ node_test(
         ":native_values",
         ":program",
         ":program_worker",
-        ":program_server",
         "//runtime:lean",
     ],
 )

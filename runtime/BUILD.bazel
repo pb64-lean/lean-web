@@ -61,11 +61,6 @@ filegroup(
 )
 
 filegroup(
-    name = "server",
-    srcs = ["capability.mjs", "server.mjs", "server-scope.mjs", "server-task.mjs", "server-site.mjs", ":lean"],
-)
-
-filegroup(
     name = "development",
     srcs = ["replay.mjs", "reload.mjs", "inspector.mjs", "effects.mjs"],
 )
@@ -94,19 +89,6 @@ node_test(
     size = "small",
     src = "worker.test.mjs",
     data = [":worker"],
-)
-
-node_test(
-    name = "server_scope_test",
-    size = "small",
-    src = "server-scope.test.mjs",
-    data = ["server-scope.mjs"],
-)
-
-node_test(
-    name = "server_assembly_test",
-    src = "//build:server.test.mjs",
-    data = ["//build:server.mjs", ":version.mjs", "//lean/Web/Compiler/Tool:profile", "@lean_web_node//:bin/esbuild"],
 )
 
 node_test(
@@ -165,11 +147,6 @@ filegroup(
         "router.test.mjs",
         "scheduler.mjs",
         "scheduler.test.mjs",
-        "server-scope.mjs",
-        "server-scope.test.mjs",
-        "server-site.mjs",
-        "server-task.mjs",
-        "server.mjs",
         "strings.mjs",
         "timer-provider.mjs",
         "tree.mjs",

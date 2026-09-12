@@ -37,7 +37,7 @@ they are proposed interfaces, not declarations available in the baseline.
 5. Browser, worker, shared, build-tool, and server dependencies have explicit
    execution domains. Unsupported reachable operations fail the build.
 6. Static hosting is a complete deployment mode. Native compiled Lean is the
-   preferred optional application server; Node is an additional server target.
+   application server when serving requires application code.
 7. WebAssembly is an optional computation and compatibility target. Hosting Lean's
    elaborator in the browser is a separate application feature.
 8. Bazel owns authoritative builds, assets, tests, and release assembly. Lake
@@ -112,7 +112,6 @@ Lean source + declared assets + foreign bindings
         |             |          |
    DOM adapter   message API   HTTP adapter
 
-Optional server target: executable IR -> ES modules -> Node HTTP adapter
 Optional static generation: native renderer + declared inputs -> HTML
 ```
 
@@ -189,16 +188,15 @@ dist/
 ```
 
 `index.html` is required for an SPA preset; generated routes may have separate
-HTML files. `server/` is omitted for static deployments. Node server output uses
-private server modules instead of `app-server`. WASM modules and worker chunks
-are public assets only when selected. The HTTP document root must be `public/`.
+HTML files. `server/` is omitted for static deployments. WASM modules and worker
+chunks are public assets only when selected. The HTTP document root must be
+`public/`.
 
 | Mode | Required output | Production processes |
 | --- | --- | --- |
 | Static SPA | Entry HTML, browser modules, assets, navigation fallback description | Ordinary file host and browser |
 | Static pages or islands | Generated HTML, assets, selected interactive roots | Ordinary file host; browser code where selected |
 | Native full stack | Browser assets, server executable, private manifests | Compiled Lean HTTP server and browser; optional asset host |
-| Node full stack | Browser assets, server modules, private manifests | Node HTTP adapter and browser |
 
 Deployments must publish mutually compatible HTML, initialization payloads, and
 modules as one release. Hashed assets may be cached immutably; HTML and manifests
@@ -520,7 +518,7 @@ contain Lean continuations; they are executable in-process values and are not
 automatically serializable.
 
 The target interpreter must supply every operation required by the entry point.
-An omitted capability is a build error. Browser, native server, Node, and test
+An omitted capability is a build error. Browser, native server, and test
 interpreters may differ in implementation while honoring the same operation
 meaning. An effect with materially different target behavior needs an explicit
 target-specific interface or a documented failure alternative.
@@ -868,7 +866,7 @@ retain browser behavior.
 A static preset must choose one direct-navigation policy: generated files at
 route paths, host rewrite to the SPA entry, or explicit hash routing. Its build
 output must state the required host behavior. Asset and API paths must not be
-rewritten to an HTML success response. Native/Node presets must return defined
+rewritten to an HTML success response. Native presets must return defined
 status codes and distinguish page handlers from API handlers.
 
 ### 11.2 External data and forms
@@ -920,7 +918,7 @@ as an idempotency key; cancellation does not imply the server skipped the write.
 
 ## 12. Server rendering, static generation, and hydration
 
-### 12.1 Native and Node servers
+### 12.1 Native servers
 
 The native preset compiles Lean request handlers through the existing C/native
 path. It runs a compiled executable, not an elaboration service. The initial HTTP
@@ -940,11 +938,6 @@ Per-user state must not live in mutable shared globals by
 default. TLS termination may be supplied by deployment infrastructure. HTTP/2,
 database clients, authentication providers, and session storage are independent
 adapters with explicit dependencies.
-
-The Node preset must supply compatible request/response semantics and all required
-effect implementations using the [Node HTTP API](https://nodejs.org/api/http.html).
-It cannot accept a reachable native-only dependency just because the browser
-backend can emit JavaScript. Neither server target changes component semantics.
 
 ### 12.2 Rendering a page
 
@@ -1281,10 +1274,9 @@ the pinned toolchain, but generated artifacts must detect incompatible runtimes.
 | M3: compiled rendering and tools | View lowering, incremental patches, dynamic fallback, source maps, inspector, development command | Reference/optimized results agree; helper extraction preserves behavior; browser identity tests pass; measured release budgets pass. M1/M2 may use the reference path. |
 | M4: native full stack | Native server adapter, static generation, SSR, hydration, islands | Shared page/API example passes native/browser route and codec checks, authorization/validation tests, hydration mismatch/adoption tests, and independent-island lifecycle tests. |
 | M5: computation targets | Worker protocol and optional WASM backend/profile | Cross-target values, transfer ownership, worker restart, cancellation, width conversions, and selected isolation/CSP profiles pass. |
-| M6: Node hosting | JS server modules and Node effect/HTTP adapter | Full-stack behavior suite passes on Node; unsupported native dependencies fail the build; shared frontend semantics remain identical. |
 
 M0–M3 define the first complete browser-framework release. Native SSR, workers,
-WASM, and Node are separately announced features. The sequence is a dependency
+and WASM are separately announced features. The sequence is a dependency
 plan, not permission to omit specified behavior while claiming a completed
 milestone. The exact choice of bundler and WASM toolchain is an implementation
 selection: it must meet the declared artifact, reproducibility, ABI, and browser
@@ -1313,7 +1305,7 @@ requirements before the corresponding milestone completes.
 | C17 | Escaped text/raw HTML boundary, closing-script payload, strict CSP/Trusted Types | No unintended script execution; configured security profiles work; private artifacts stay outside public output. | 12, 14 |
 | C18 | Worker overload, clone failure, detached buffer, cancellation and restart | Bounded work, explicit errors, sender ownership enforcement, and rejection of old-session results. | 13 |
 | C19 | Fresh reload, compatible migration, incompatible dependent state, replay | Valid state installation or visible reset; disposal succeeds; replay makes no external writes. | 7, 16 |
-| C20 | Static, native, and Node deployment smoke tests; independent islands | Produced artifacts run without the development compiler; supported targets obey the same public semantics. | 3, 12, 17 |
+| C20 | Static and native deployment smoke tests; independent islands | Produced artifacts run without the development compiler; supported targets obey the same public semantics. | 3, 12, 17 |
 | C21 | Pure preparation failure, partial DOM failure, throwing cleanup, queue overflow, and budgeted yielding | Defined cleanup/failure behavior, no effects from rejected preparation, FIFO preservation across yields, and independent sibling roots remain usable. | 6, 7 |
 | C22 | Sequential task submissions, bounded concurrency and pending overflow, retry exhaustion, cancellation during a retry delay, and cancellation-message ordering | Submission order and configured limits hold; overflow is explicit; only selected failures retry within the attempt limit; cancellation stops further attempts; notifications follow commit order and occur at most once. Virtual time determines all delays. | 6, 7 |
 

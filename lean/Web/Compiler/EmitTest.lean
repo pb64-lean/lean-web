@@ -15,7 +15,7 @@ run_cmd do
     let env ← Lean.getEnv
     let exports : Array Export := #[⟨``classifiedAdd, "add", #[]⟩]
     let identity : Array Export := #[⟨``portableIdentity, "identity", #[]⟩]
-    for target in [TargetDomain.browser, .worker, .server] do
+    for target in [TargetDomain.browser, .worker] do
       for implementation in [TargetDomain.shared, .browser, .worker, .server] do
         let options : Options := { target, foreignBindings := #[⟨``classifiedAdd, "lean_nat_add", implementation⟩] }
         let result := compileEnvironment env exports options
@@ -36,6 +36,12 @@ run_cmd do
       | .error { failure := .missingForeignBinding, .. } => pure ()
       | .error diagnostic => throwError diagnostic.message
       | .ok _ => throwError "unsupported native operation was compiled"
+    for target in [TargetDomain.shared, .server] do
+      match compileEnvironment env identity { target } with
+      | .error { failure := .profile mismatch, .. } =>
+        unless mismatch == ⟨"domain", "browser or worker", target.label⟩ do
+          throwError "wrong unsupported target diagnostic"
+      | _ => throwError "unsupported JavaScript target was compiled"
 
 private def parameter (id : Nat) (type : IRType := .object) : Param := ⟨⟨id⟩, false, type⟩
 
@@ -131,7 +137,7 @@ private def targetCases : IO Unit := do
   let external := IR.Decl.extern `entry #[parameter 0, parameter 1] .object
     { entries := [.standard `all "lean_nat_add"] }
   let exports : Array Export := #[⟨`entry, "entry", #[]⟩]
-  for target in [TargetDomain.browser, .worker, .server] do
+  for target in [TargetDomain.browser, .worker] do
     let profile := javascriptProfile target
     for implementation in [TargetDomain.shared, .browser, .worker, .server] do
       let program : ReachableProgram := {
@@ -154,12 +160,17 @@ private def targetCases : IO Unit := do
     match emitModule initialized exports { target } with
     | .error diagnostic => ensure (diagnostic.failure == .unsupportedInstruction "IO global initialization") diagnostic.message
     | .ok _ => throw (IO.userError "target silently omitted runtime initialization")
-    for input in [browserProfile, workerProfile, serverProfile] do
+    for input in [browserProfile, workerProfile, { browserProfile with domain := .server }] do
       if input.domain != target then
         match emitModule { profile := input } exports { target } with
         | .error { failure := .profile mismatch, .. } =>
           ensure (mismatch.field == "domain" && mismatch.expected == target.label) "wrong target mismatch"
         | _ => throw (IO.userError "emitter accepted IR selected for another target")
+  for target in [TargetDomain.shared, .server] do
+    match emitModule { profile := javascriptProfile target, declarations := #[external] } exports { target } with
+    | .error { failure := .profile mismatch, .. } =>
+      ensure (mismatch == ⟨"domain", "browser or worker", target.label⟩) "wrong unsupported target diagnostic"
+    | _ => throw (IO.userError "unsupported JavaScript target was emitted")
   expectFailure { declarations := #[external] } (.unsupportedInstruction "invalid JavaScript export name")
     #[⟨`entry, "__leanWebProfile", #[]⟩]
 

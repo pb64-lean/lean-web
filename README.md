@@ -56,9 +56,6 @@ bazel test //...
 | `//integration/NativeServerFixture:http_test` | Native HTTP, streaming, deadlines, disconnects, and shutdown |
 | `//integration/FullStackFixture:browser_test` | Native SSR, same-origin typed API calls, hydration, and shutdown |
 | `//integration/FullStackFixture:site_test` | Native hosting of asset and page manifests |
-| `//integration/NodeFixture:browser_test` | Bundled Node hosting of the shared full-stack application |
-| `//integration/NodeFixture:deployment_test` | Copied Node deployment running outside Bazel runfiles |
-| `//integration/NodeFixture:task_test` | Typed server tasks, cancellation, bounded execution, and cleanup |
 | `//integration/WorkerFixture:browser_test` | Typed worker calls, transfer ownership, restart, and cancellation |
 | `//integration/ReleaseFixture:release_test` | Artifact-bound checks and rejection of a failing release |
 | `//lean/Web/Render:model_test` | HTML serialization, parser contexts, and typed startup envelopes |
@@ -187,9 +184,9 @@ existing runtime import instead. See the
 The generated module exports functions, including memoized functions for
 zero-argument Lean values.
 
-`target` selects `browser` (default), `worker`, or `server`; all three JavaScript
-profiles use the pinned 64-bit ABI. Each module exports frozen
-`__leanWebProfile` metadata. `foreign_bindings`, `initializers`, and
+`target` selects `browser` (default) or `worker`; both JavaScript profiles use
+the pinned 64-bit ABI. Application servers use native compiled Lean. Each module
+exports frozen `__leanWebProfile` metadata. `foreign_bindings`, `initializers`, and
 `foreign_callbacks` declare additional reachable roots and binding domains.
 Reachable foreign operations must match the target and the supported runtime
 symbol list. IO initialization remains unsupported.
@@ -199,12 +196,12 @@ An escaping `Task`, plan, subscription, or component transition requires an
 declared JavaScript source and factory export. Include that source and its imports
 in `effect_srcs`. The provider covers the complete effect signature and execution
 target; its Lean functions encode operations and validate returned values and
-errors. Mount and server options supply factory configuration in `effects`, keyed
-by the Lean provider name. `effectEntries` selects exported entry points when a
+errors. Mount options supply factory configuration in `effects`, keyed by the
+Lean provider name. `effectEntries` selects exported entry points when a
 module contains independent effect signatures. The compiler rejects missing or
 incompatible providers before emission. See the
 [provider fixture](integration/CapabilityFixture/BUILD.bazel) and
-[server storage example](integration/NodeFixture/Provider.lean).
+[shared HTTP client](lean/Web/Http/Provider.lean).
 
 Set `source_map = True` on `lean_js_module` to emit a sibling `.mjs.map` and include
 Lean declaration spans in runtime diagnostics. Set `source_maps = True` on
@@ -523,31 +520,12 @@ tooling in the application output. Native release entries must use runtime impor
 entries whose imported initializers require Lean tooling are rejected with the
 reachable symbol, including legacy umbrella `Web` or `Lean.*` tooling imports.
 
-The Node adapter compiles `Web.Server.JavaScript.exports` with `target = "server"`.
-`createNodeServer(api, handler, options)` uses the shared Lean request, response,
-authentication, and origin checks. Its handler receives a request scope,
-authority, and validated request. `createServerEndpointHandler` decodes typed
-endpoint inputs and runs the compiled task through its build-selected provider,
-configured by `options.effects`, with operation limits and budgeted yields.
-Scope cancellation is cooperative for application JavaScript.
-`loadServerSite` loads the same declared public assets and route behavior as
-native `Site.load`.
-
-`node_server` in [`build/server.bzl`](build/server.bzl) bundles an explicit entry
-and `srcs`, with optional `site` and `private_files`. It emits `server/main.mjs`,
-private source maps/data/manifests, and the selected `public/` assets. Production
-runs that entry with Node 22.16 and an application-selected artifact directory;
-the Bazel launcher supplies `LEAN_WEB_SERVER_ARTIFACT`. The
-[Node fixture](integration/NodeFixture/BUILD.bazel) runs the shared SSR, typed API,
-hydration, authorization, and shutdown scenarios against this bundle.
-
 | Compatibility field | Supported value | Mismatch handling |
 | --- | --- | --- |
 | Lean compiler | Revision `24bef91f9a20a45f074729e869461d374687de1c`, 64-bit | Backend build fails for another revision or width |
-| JavaScript runtime ABI | 1; browser, worker, server | Generated profile is checked before mounting or serving |
+| JavaScript runtime ABI | 1; browser and worker | Generated profile is checked before mounting or starting a worker |
 | HTML/view format and browser bindings | 4 | Bridge and hydration reject mismatched views |
 | Hydration protocol | 1; application build/template/schema declared explicitly | Preserve static root or use explicit replacement after payload validation |
-| Node server bindings | 1; Node 22.16 | Server startup rejects incompatible compiled bindings |
 | Worker protocol | 1; versioned procedure schemas | Reject mismatched messages; restart creates a fresh session |
 | HTTP and application schemas | Explicit `Codec.Schema` name/version per endpoint; `web.remote.failure` version 1 | Decode rejects unsupported versions; endpoint changes select a new version |
 

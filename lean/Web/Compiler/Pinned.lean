@@ -15,11 +15,10 @@ def javascriptProfile (target : TargetDomain) : TargetProfile :=
 
 def browserProfile : TargetProfile := javascriptProfile .browser
 def workerProfile : TargetProfile := javascriptProfile .worker
-def serverProfile : TargetProfile := javascriptProfile .server
 
 def validateJavascriptProfile (target : TargetDomain) (input : TargetProfile) : Except ProfileMismatch Unit := do
-  unless target.isExecutable do
-    throw ⟨"domain", "browser, worker, or server", target.label⟩
+  unless target.isJavaScript do
+    throw ⟨"domain", "browser or worker", target.label⟩
   (javascriptProfile target).validateInput input
 
 def validateHost : Except ProfileMismatch Unit := do

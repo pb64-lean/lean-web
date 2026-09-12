@@ -1,5 +1,5 @@
 import Server.ModelTheorems
-import Server.Task
+import Server.Endpoint
 
 namespace Web.Server.Test
 

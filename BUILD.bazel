@@ -40,7 +40,7 @@ lean_lsp_server(
     testonly = True,
     deps = [
         ":lean_web",
-        "//examples/Workspace:Server",
+        "//examples/Workspace/Test:seed_writer",
         "//examples/Workspace:Styles",
         "//examples/Workspace/Server:main",
         "//examples/Workspace:main_test",
@@ -65,7 +65,6 @@ lean_lsp_server(
         "//integration/HydrationFixture:native",
         "//integration/ImmediateFixture:Program",
         "//integration/NativeServerFixture:server",
-        "//integration/NodeFixture:Provider",
         "//integration/OptimizedFixture:native",
         "//integration/PolicyFixture:Provider",
         "//integration/RawHtmlFixture:native",
