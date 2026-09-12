@@ -5,5 +5,5 @@ package(default_visibility = ["//visibility:public"])
 lean_library(
     name = "Web",
     srcs = ["Web.lean"],
-    strip_module_prefix = "lean",
+    strip_module_prefix = "lean/Web",
 )

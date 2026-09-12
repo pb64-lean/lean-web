@@ -6,6 +6,6 @@ lean_test(
     name = "web_test",
     size = "small",
     srcs = ["Main.lean"],
-    strip_module_prefix = "lean",
+    strip_module_prefix = "lean/Web",
     deps = ["//:lean_web"],
 )

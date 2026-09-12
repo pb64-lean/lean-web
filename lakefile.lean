@@ -8,8 +8,8 @@ package «lean-web» where
 
 @[default_target]
 lean_lib Web where
-  srcDir := "lean"
+  srcDir := "lean/Web"
 
 lean_exe web_test where
-  srcDir := "lean"
+  srcDir := "lean/Web"
   root := `Test.Main

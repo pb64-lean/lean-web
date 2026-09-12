@@ -1,7 +1,6 @@
 # lean-web
 
-A Lean 4 web library scaffold. The public module is `Web`; domain APIs have yet
-to be defined.
+A Lean 4 web library scaffold. The public module is `Web`.
 
 ## Build and test
 
@@ -18,13 +17,10 @@ bazel test //...
 | Target | Purpose |
 | --- | --- |
 | `//:lean_web` | Public library; Lean import `Web` |
-| `//lean/Test:web_test` | Public import and native linkage smoke test |
-| `//:assurance` | Exact audit of the compiled `Web` modules |
+| `//lean/Web/Test:web_test` | Public import and native linkage smoke test |
+| `//:assurance` | Exact checks of the compiled `Web` modules |
 | `//:assurance_manifest` | Text and JSON assurance reports |
 | `//:lean_lsp` | Language server using the Bazel toolchain and library dependencies |
-
-The assurance policy starts with empty declaration inventories and no principal
-theorems. Extend it as the library acquires contracts and runtime boundaries.
 
 The standalone consumer fixture validates the public target as a Bzlmod
 dependency:
@@ -41,9 +37,9 @@ in each affected workspace, retain the resulting lockfile, and rerun with
 
 ## Development
 
-Lean sources live in `lean/`. Add library modules under `lean/Web/`, re-export
-the public API from `lean/Web.lean`, and declare their Bazel source/dependency
-edges. Tests live in `lean/Test/`.
+The Lean source root is `lean/Web/`. The public entry point is
+`lean/Web/Web.lean`, built by `//lean/Web:Web` and exposed through `//:lean_web`.
+Tests live in `lean/Web/Test/`.
 
 For editors that accept a language-server command, run from the repository root:
 
@@ -72,7 +68,7 @@ CI builds and tests both Bazel workspaces on runners labeled `self-hosted`,
 
 ## Dependencies
 
-The library currently has no Lean package dependencies. Its Bazel build uses
+The library has no Lean package dependencies. Its Bazel build uses
 `rules_lean`. A consuming root module registers its own Lean toolchain and
 selects dependency overrides; `integration/downstream/MODULE.bazel` is a complete
 local consumer example.
