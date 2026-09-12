@@ -1,0 +1,24 @@
+load("@rules_lean//lean:defs.bzl", "lean_library")
+
+package(default_visibility = ["//visibility:public"])
+
+lean_library(
+    name = "Runtime",
+    srcs = [
+        "Component.lean",
+        "Delivery.lean",
+        "DeliveryTheorems.lean",
+        "Identity.lean",
+        "IdentityTheorems.lean",
+        "Operation.lean",
+        "OperationTheorems.lean",
+        "Queue.lean",
+        "QueueTheorems.lean",
+        "Runtime.lean",
+    ],
+    strip_module_prefix = "lean/Web",
+    deps = [
+        "//lean/Web/Core",
+        "//lean/Web/Html",
+    ],
+)

@@ -1,0 +1,21 @@
+load("@rules_lean//lean:defs.bzl", "lean_library", "lean_test")
+
+package(default_visibility = ["//visibility:public"])
+
+lean_library(
+    name = "IR",
+    srcs = [
+        "Model.lean",
+        "ModelTheorems.lean",
+    ],
+    strip_module_prefix = "lean/Web",
+    deps = ["//lean/Web/Html:Html"],
+)
+
+lean_test(
+    name = "model_test",
+    size = "small",
+    srcs = ["ModelTest.lean"],
+    strip_module_prefix = "lean/Web",
+    deps = [":IR"],
+)

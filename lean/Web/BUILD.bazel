@@ -6,4 +6,11 @@ lean_library(
     name = "Web",
     srcs = ["Web.lean"],
     strip_module_prefix = "lean/Web",
+    deps = [
+        "//lean/Web/Compiler",
+        "//lean/Web/Core",
+        "//lean/Web/Html",
+        "//lean/Web/IR",
+        "//lean/Web/Runtime",
+    ],
 )

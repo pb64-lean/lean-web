@@ -1,0 +1,24 @@
+load("@rules_lean//lean:defs.bzl", "lean_library", "lean_test")
+
+package(default_visibility = ["//visibility:public"])
+
+lean_library(
+    name = "Profile",
+    srcs = ["Profile.lean"],
+    strip_module_prefix = "lean/Web",
+)
+
+lean_library(
+    name = "Compiler",
+    srcs = ["Pinned.lean"],
+    strip_module_prefix = "lean/Web",
+    deps = [":Profile"],
+)
+
+lean_test(
+    name = "compiler_test",
+    size = "small",
+    srcs = ["PinnedTest.lean"],
+    strip_module_prefix = "lean/Web",
+    deps = [":Compiler"],
+)

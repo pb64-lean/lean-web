@@ -1,6 +1,7 @@
 # lean-web
 
-A Lean 4 web library scaffold. The public module is `Web`.
+A Lean 4 library for typed frontend transitions, effects, rendering models, and
+runtime ownership. The public module is `Web`.
 
 The [framework specification](SPEC.md) defines the intended architecture,
 runtime behavior, and implementation milestones.
@@ -21,6 +22,11 @@ bazel test //...
 | --- | --- |
 | `//:lean_web` | Public library; Lean import `Web` |
 | `//lean/Web/Test:web_test` | Public import and native linkage smoke test |
+| `//lean/Web/Core/Test:core_test` | Typed tasks, operation plans, and component transitions |
+| `//lean/Web/Runtime/Test:runtime_test` | Preparation, ownership, cancellation, and dispatch ordering |
+| `//lean/Web/Html:model_test` | Typed HTML and structural validation |
+| `//lean/Web/IR:model_test` | View lowering and reference interpretation |
+| `//lean/Web/Compiler:compiler_test` | Pinned Lean IR intake and dependency checks |
 | `//:assurance` | Exact checks of the compiled `Web` modules |
 | `//:assurance_manifest` | Text and JSON assurance reports |
 | `//:lean_lsp` | Language server using the Bazel toolchain and library dependencies |
@@ -42,7 +48,8 @@ in each affected workspace, retain the resulting lockfile, and rerun with
 
 The Lean source root is `lean/Web/`. The public entry point is
 `lean/Web/Web.lean`, built by `//lean/Web:Web` and exposed through `//:lean_web`.
-Tests live in `lean/Web/Test/`.
+Source families own their BUILD targets and tests. Lake lists the same library
+modules explicitly so source-relative imports resolve in editors.
 
 For editors that accept a language-server command, run from the repository root:
 
@@ -59,6 +66,11 @@ For Lake-based editors, install the toolchain in `lean-toolchain` and run:
 ```sh
 lake build
 lake exe web_test
+lake exe core_test
+lake exe runtime_test
+lake exe html_test
+lake exe ir_test
+lake exe compiler_test
 ```
 
 The Bazel toolchain is pinned to Lean commit
