@@ -1,0 +1,51 @@
+import Css.Values
+
+open Web.Css
+
+private def ensure (condition : Bool) (message : String) : IO Unit :=
+  unless condition do throw (IO.userError message)
+
+private def rendered (value : Value) (expected : String) : IO Unit := do
+  let actual ← match value.render with
+    | .ok result => pure result
+    | .error error => throw (IO.userError error)
+  ensure (actual == expected) s!"CSS value mismatch: {actual} != {expected}"
+
+def main : IO Unit := do
+  for (value, expected) in [
+      ((0 : Decimal), "0"), (12, "12"), (-12, "-12"), (0.125, "0.125"),
+      (-0.125, "-0.125"), (⟨1, 8⟩, "0.00000001"), (⟨1200, 2⟩, "12.00")] do
+    ensure (value.render == expected) "Decimal serialization changed its exact value"
+  ensure ((0.125 : Decimal).compare ⟨125, 3⟩ == .eq) "Decimal comparison depends on scale"
+  ensure ((-1 : Decimal).compare 0 == .lt) "Signed decimal comparison failed"
+  ensure ((1.01 : Decimal).isBetween 0 1 == false) "Decimal range check failed"
+  for (name, expected) in [
+      ("a-b_1", "a-b_1"), ("1a", "\\31 a"), ("-1a", "-\\31 a"), ("-", "\\-"),
+      ("a.b", "a\\.b"), ("a b", "a\\ b"), ("雪", "雪"), ("a\nF", "a\\a F")] do
+    ensure ((identifier name).toOption == some expected) "Identifier escaping changed a token"
+  ensure (!(identifier "").isOk && !(identifier "a\x00b").isOk) "Invalid identifier accepted"
+  rendered (.string "a\"b\\c\nF") "\"a\\\"b\\\\c\\a F\""
+  rendered (.url "images/a\"b.png") "url(\"images/a\\\"b.png\")"
+  rendered (.space [.ident "a", .ident "b"]) "a b"
+  rendered (.comma [.ident "a", .ident "b"]) "a, b"
+  rendered ((px 12 + px 3).value) "calc((12px + 3px))"
+  rendered ((px 12).scale 2).value "calc((12px * 2))"
+  rendered ((percent 100 - (px 32).toPercentage).value) "calc((100% - 32px))"
+  rendered ((Numeric.clamp (px 10) (px 20) (px 30)).value) "clamp(10px, 20px, 30px)"
+  rendered (rgba 20 38 30 0.5).value "rgba(20, 38, 30, 0.5)"
+  rendered (hexColor "14261e55").value "#14261e55"
+  rendered (hexColor "f0f").value "#f0f"
+  for bad in [Value.dimension 1 "px;", .space [], .comma [], .string "\x00",
+      .rgba 256 0 0 1, .rgba 0 0 0 (-0.1), .rgba 0 0 0 1.1,
+      .hexColor "#ffffff", .hexColor "fffff", .hexColor "zzzzzz",
+      .customProperty (.named "accent") none] do
+    ensure (!bad.validate.isOk) "Invalid CSS value accepted"
+  let accent : Variable Color := .named "--accent"
+  rendered (accent.reference (some red)).value "var(--accent, rgba(255, 0, 0, 1))"
+  let image : Value := .asset (.named "hero")
+  ensure (!image.render.isOk) "An undeclared asset was emitted"
+  ensure ((image.render (fun name => pure ("/assets/" ++ name.name ++ ".png"))).toOption ==
+    some "url(\"/assets/hero.png\")") "Asset resolution failed"
+  let nested := Value.function "image-set" [.space [image, .dimension 1 "x"],
+    .customProperty (.named "--fallback") (some (.asset (.named "fallback")))]
+  ensure (nested.assets.map AssetId.name == ["hero", "fallback"]) "Nested assets were omitted"
