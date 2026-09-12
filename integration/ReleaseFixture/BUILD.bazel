@@ -1,0 +1,9 @@
+load("//build:node.bzl", "node_test")
+
+node_test(
+    name = "release_test",
+    size = "large",
+    tags = ["local"],
+    src = "release.test.mjs",
+    data = ["//build:release.mjs"],
+)

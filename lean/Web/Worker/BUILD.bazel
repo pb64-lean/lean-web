@@ -1,0 +1,25 @@
+load("@rules_lean//lean:defs.bzl", "lean_library", "lean_test")
+
+package(default_visibility = ["//visibility:public"])
+
+lean_library(
+    name = "Worker",
+    srcs = ["Types.lean", "Model.lean", "Protocol.lean", "Theorems.lean", "Bridge.lean", "Worker.lean"],
+    strip_module_prefix = "lean/Web",
+    deps = ["//lean/Web/Core", "//lean/Web/Codec"],
+)
+
+lean_library(
+    name = "Exports",
+    srcs = ["Exports.lean"],
+    strip_module_prefix = "lean/Web",
+    deps = [":Worker", "//lean/Web/Compiler"],
+)
+
+lean_test(
+    name = "worker_test",
+    size = "small",
+    srcs = ["ModelTest.lean"],
+    strip_module_prefix = "lean/Web",
+    deps = [":Worker"],
+)

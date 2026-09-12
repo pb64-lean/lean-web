@@ -1,5 +1,6 @@
 import { initiateImmediate, immediateError } from "./immediate.mjs";
 import { verifyHydration, hydrationPaths, HydrationError } from "./hydration-dom.mjs";
+import { rawHostSupported, rawSource, prepareRawHtml } from "./raw-html.mjs";
 
 const namespaces = Object.freeze({
   html: "http://www.w3.org/1999/xhtml",
@@ -299,6 +300,19 @@ function normalize(view, adapters, path = [], source = null, visiting = new Set(
       result = { kind, identity: identity(), adapter: view.adapter, implementation: adapter, ...element(), props: view.props };
       break;
     }
+    case "raw": {
+      const fields = element();
+      if (!rawHostSupported(fields.namespace, fields.tag)) fail("raw-html-host", "The raw HTML host is not a supported HTML container");
+      if (!identity() || Object.keys(fields.properties).length || view.events?.length || view.children?.length ||
+        view.control || view.form || view.draft || view.template) fail("raw-html-boundary", "Raw HTML needs an identity and opaque descendants");
+      const server = view.server ?? "reject";
+      if (!["reject", "placeholder"].includes(server)) fail("raw-html-server", "Unknown raw HTML server mode");
+      let raw;
+      try { raw = rawSource(view.raw); }
+      catch (error) { fail(error.code, error.message); }
+      result = { kind, identity: view.identity, ...fields, raw, server };
+      break;
+    }
     case "located":
       source = view.source === undefined ? source : freeze({ ...view.source });
       result = { kind, source, view: child(view.view, "located") };
@@ -334,6 +348,7 @@ function same(a, b) {
     case "conditional": case "keyed": return a.identity === b.identity;
     case "component": return a.slot === b.slot && a.componentType === b.componentType && a.key === b.key;
     case "foreign": return a.identity === b.identity && a.adapter === b.adapter && a.tag === b.tag && a.namespace === b.namespace;
+    case "raw": return a.identity === b.identity && a.tag === b.tag && a.namespace === b.namespace;
     default: return true;
   }
 }
@@ -348,6 +363,8 @@ function nested(entry, visit) {
 }
 
 const componentSummaries = new WeakMap();
+const rawSummaries = new WeakMap();
+const noRawViews = freeze([]);
 
 function validateComponents(view, seen = new Set()) {
   const cached = componentSummaries.get(view);
@@ -359,7 +376,16 @@ function validateComponents(view, seen = new Set()) {
     return cached;
   }
   const summary = [];
-  const append = child => { for (const item of validateComponents(child, seen)) summary.push(item); };
+  let raw = null;
+  const appendRaw = child => {
+    const nested = rawSummaries.get(child);
+    if (nested?.length) (raw ??= []).push(...nested);
+  };
+  const append = child => {
+    for (const item of validateComponents(child, seen)) summary.push(item);
+    appendRaw(child);
+  };
+  if (view.kind === "raw") raw = [view];
   for (const kind of ["control", "form"]) {
     if (!view[kind]) continue;
     const key = JSON.stringify([kind, view.owner?.session?.toString(), view.owner?.generation?.toString(), view[kind].identity]);
@@ -373,6 +399,7 @@ function validateComponents(view, seen = new Set()) {
     seen.add(key);
     summary.push([key, view, "component"]);
     validateComponents(view.view, new Set());
+    appendRaw(view.view);
   } else if (view.kind === "keyed") {
     for (const child of view.children) append(child.view);
   } else {
@@ -380,6 +407,7 @@ function validateComponents(view, seen = new Set()) {
     if (view.view) append(view.view);
   }
   componentSummaries.set(view, summary);
+  rawSummaries.set(view, raw ?? noRawViews);
   return summary;
 }
 
@@ -395,6 +423,8 @@ export function createRenderer(host, options = {}) {
   const prepared = new WeakSet();
   const hydrationChecks = new WeakMap();
   const foreignEntries = new Set();
+  const rawEntries = new Set();
+  let rawValues = new WeakMap();
   const templates = new Map();
   const checkedTemplateParents = new WeakMap();
   const work = { mounts: 0, patches: 0, kept: 0, fields: 0, templateClones: 0, templateBuilds: 0 };
@@ -443,8 +473,10 @@ export function createRenderer(host, options = {}) {
     cleanupGroup(() => {
       if (current) disposeEntry(current, false);
       for (const entry of [...foreignEntries]) disposeEntry(entry, false);
+      for (const entry of [...rawEntries]) disposeEntry(entry, false);
     });
     current = null;
+    rawValues = new WeakMap();
     try { host.replaceChildren(document.createTextNode(options.errorText ?? "The application could not continue.")); } catch { }
     if (context?.fail) context.fail(error);
     else report(error);
@@ -902,7 +934,7 @@ export function createRenderer(host, options = {}) {
       parent.insertBefore(entry.node, before);
       return entry;
     }
-    if (view.kind === "element" || view.kind === "foreign") {
+    if (view.kind === "element" || view.kind === "foreign" || view.kind === "raw") {
       entry.node = document.createElementNS(view.namespace, view.tag);
       entry.view = { ...view, attributes: [], properties: {} };
       setAttributes(entry, view);
@@ -922,6 +954,9 @@ export function createRenderer(host, options = {}) {
           }
           syncEvents(entry, view);
         } catch (error) { disposeEntry(entry); throw error; }
+      } else if (view.kind === "raw") {
+        try { if (hydrating) entry.rawPending = true; else setRaw(entry, view); }
+        catch (error) { disposeEntry(entry); throw error; }
       } else {
         if (hydrating) entry.hydrationPending = "mount";
         else setupForeign(entry, false);
@@ -953,6 +988,7 @@ export function createRenderer(host, options = {}) {
     if (entry.draft) drafts.delete(entry.draft.id);
     pendingOrders.delete(entry);
     foreignEntries.delete(entry);
+    rawEntries.delete(entry);
     for (const listener of entry.listeners ?? []) entry.node.removeEventListener(listener.binding.type, listener.callback, !!policy(listener.binding).capture);
     for (const [type, listener] of entry.draftListeners ?? []) entry.node.removeEventListener(type, listener, true);
     removeReset(entry);
@@ -1095,6 +1131,9 @@ export function createRenderer(host, options = {}) {
       setAttributes(entry, view);
       setProperties(entry, view);
       if (!entry.hydrationPending) view.implementation.update?.(entry.handle, view.props, entry.node, entry.api);
+    } else if (view.kind === "raw") {
+      setAttributes(entry, view);
+      if (!hydrating) setRaw(entry, view);
     } else if (view.kind === "keyed") patchKeyed(entry, view, parent);
     else if (view.kind === "fragment") entry.children = patchChildren(entry.children, view.children, parent, entry.end);
     else if (view.kind === "conditional" && entry.view.condition !== view.condition) {
@@ -1265,9 +1304,30 @@ export function createRenderer(host, options = {}) {
     validateComponents(normalized);
     templateContexts(normalized, { namespace: host.namespaceURI, tag: host.localName });
     if (current) checkAttached(current, host);
+    prepareRawViews(normalized);
     const value = freeze({ view: normalized, patch: sparse, version });
     prepared.add(value);
     return value;
+  }
+
+  function prepareRawViews(view) {
+    for (const raw of rawSummaries.get(view) ?? noRawViews) {
+      if (rawValues.has(raw)) continue;
+      try { rawValues.set(raw, prepareRawHtml(raw.raw, options.rawHtml, document.defaultView)); }
+      catch (error) { throw new DomError(error.code ?? "raw-html-preparation", error.message, raw.path, raw.source, error); }
+    }
+  }
+
+  function setRaw(entry, view) {
+    const value = rawValues.get(view);
+    if (!value) throw new DomError("raw-html-preparation", "Raw HTML was not prepared", view.path, view.source);
+    rawEntries.add(entry);
+    if (!entry.rawMounted || entry.rawText !== value.text) {
+      entry.node.innerHTML = value.value;
+      entry.rawText = value.text;
+      entry.rawMounted = true;
+    }
+    entry.rawPending = false;
   }
 
   function preflightHydration(view, hydrationOptions = {}) {
@@ -1328,6 +1388,7 @@ export function createRenderer(host, options = {}) {
       }
       return;
     }
+    if (entry.kind === "raw") { entry.rawPending = true; return; }
     if (entry.kind !== "element" && entry.kind !== "foreign") return;
     for (const name of Object.keys(entry.view.properties)) entry.defaults[name] = entry.node[name];
     if (entry.kind === "foreign") {
@@ -1370,6 +1431,7 @@ export function createRenderer(host, options = {}) {
         syncEvents(entry, entry.view);
       });
       nested(current, syncReset);
+      nested(current, entry => { if (entry.rawPending) setRaw(entry, entry.view); });
       nested(current, entry => { if (entry.hydrationPending) setupForeign(entry, entry.hydrationPending === "hydrate"); });
       version++;
       return inspectDrafts();
@@ -1408,7 +1470,7 @@ export function createRenderer(host, options = {}) {
       cleanupSlots += entry.cleanups?.length ?? 0;
     });
     return freeze({ entries, eventBindings, cleanupSlots, drafts: drafts.size, forms: formEntries.size,
-      foreignRegions: foreignEntries.size, resetForms: resetGroups.size,
+      foreignRegions: foreignEntries.size, rawRegions: rawEntries.size, resetForms: resetGroups.size,
       resetTimers: [...resetGroups.values()].reduce((count, group) => count + group.timers.size, 0),
       pendingOrders: pendingOrders.size, immediateCleanups, templates: templates.size });
   }
@@ -1444,6 +1506,10 @@ export function createRenderer(host, options = {}) {
       fail(new DomError("detached-foreign", "A foreign boundary was removed outside its renderer", entry.view.path, entry.view.source));
       return;
     }
+    for (const entry of rawEntries) if (!host.contains(entry.node)) {
+      fail(new DomError("detached-raw", "A raw HTML boundary was removed outside its renderer", entry.view.path, entry.view.source));
+      return;
+    }
   }) : null;
   observer?.observe(host, { subtree: true, childList: true });
   const api = freeze({
@@ -1456,11 +1522,13 @@ export function createRenderer(host, options = {}) {
       cleanupGroup(() => {
         if (current) disposeEntry(current);
         for (const entry of [...foreignEntries]) disposeEntry(entry);
+        for (const entry of [...rawEntries]) disposeEntry(entry);
         for (const release of [...immediateResources]) release();
       });
       current = null;
       checkedStructure = null;
       templates.clear();
+      rawValues = new WeakMap();
       if (owners.get(host) === api) owners.delete(host);
     },
   });

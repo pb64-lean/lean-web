@@ -18,6 +18,7 @@ def paths (view : Html Msg) (path : List String := []) : List (List String) :=
       let childPath := path ++ ["component", boundary.slot, boundary.componentType, boundary.key]
       childPath :: paths child childPath
   | .foreign boundary => [path ++ ["foreign", boundary.identity, boundary.adapter]]
+  | .raw boundary => [path ++ ["raw", boundary.identity]]
   | .located _ child => paths child path
   | .control binding child => (path ++ ["control", binding.identity]) :: paths child path
   | .form binding child => (path ++ ["form", binding.identity]) :: paths child path

@@ -83,7 +83,8 @@ def renderPage (input : Input) (route : String) : Except String String := do
     pure (body ++ root ++ data)
   else pure body
   (Codec.serialize (.object [("format", .number "1"), ("route", .string route), ("title", .string input.title),
-    ("language", .string "en"), ("body", .string body), ("client", .bool input.interactive)])).mapError (fun _ => "render-size")
+    ("language", .string "en"), ("body", .string body), ("client", .bool input.interactive),
+    ("hydrationSchemas", .array (if input.interactive then [identity.hydrationSchema] else []))])).mapError (fun _ => "render-size")
 
 def renderInput (text route : String) : Except String String := do
   let input ← (inputSchema.decode text).mapError (fun _ => "render-input-schema")

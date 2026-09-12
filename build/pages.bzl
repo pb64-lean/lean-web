@@ -33,7 +33,7 @@ def _static_pages_impl(ctx):
     ctx.actions.run(
         executable = ctx.file._node,
         arguments = ["--preserve-symlinks", "--preserve-symlinks-main", ctx.file._builder.path, specification.path],
-        inputs = depset(inputs + ctx.files.assurance + [specification, ctx.file._builder, ctx.file._version]),
+        inputs = depset(inputs + ctx.files.assurance + [specification, ctx.file._builder, ctx.file._formats, ctx.file._version]),
         tools = [ctx.attr.renderer[DefaultInfo].files_to_run, ctx.attr._profile[DefaultInfo].files_to_run],
         outputs = [output],
         execution_requirements = {"block-network": "1"},
@@ -51,6 +51,7 @@ _static_pages = rule(
         "public_assets": attr.label_keyed_string_dict(allow_files = True),
         "assurance": attr.label(allow_files = True, default = Label("//:assurance_manifest")),
         "_builder": attr.label(allow_single_file = True, default = Label("//build:pages.mjs")),
+        "_formats": attr.label(allow_single_file = True, default = Label("//build:formats.mjs")),
         "_version": attr.label(allow_single_file = True, default = Label("//runtime:version.mjs")),
         "_profile": attr.label(executable = True, cfg = "exec", default = Label("//lean/Web/Compiler/Tool:profile")),
         "_node": attr.label(allow_single_file = True, cfg = "exec", default = Label("@lean_web_node//:bin/node")),

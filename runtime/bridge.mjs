@@ -143,6 +143,9 @@ export function createBridge(api, routing = {}) {
       }
       case "foreign": return { kind, owner: target, identity: api.htmlIdentity(view), adapter: api.htmlAdapter(view),
         tag: api.htmlTag(view), namespace: api.htmlNamespace(view), attributes: attributes(view), properties: properties(view) };
+      case "raw": return { kind, owner: target, identity: api.htmlIdentity(view), tag: api.htmlTag(view),
+        namespace: api.htmlNamespace(view), attributes: attributes(view), server: api.rawServerMode(view),
+        raw: { mode: api.rawSourceKind(view), value: api.rawText(view), sanitizer: api.rawSanitizer(view) } };
       case "control": {
         const child = children()[0];
         const state = api.controlState(view);

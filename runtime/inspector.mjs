@@ -4,6 +4,12 @@ const bounded = (value, name, maximum) => {
 };
 const message = error => { try { return String(error?.message ?? error).slice(0, 500); } catch { return "Projection failed"; } };
 
+export function combineTraces(...traces) {
+  if (!traces.length || traces.some(trace => typeof trace?.project !== "function")) throw new TypeError("Trace composition requires projections");
+  const capacity = Math.max(...traces.map(trace => bounded(trace.capacity ?? 256, "trace capacity", 100000)));
+  return Object.freeze({ capacity, project(event) { return traces.map(trace => trace.project(event)); } });
+}
+
 function projectSnapshot(value, limits) {
   let nodes = 0;
   let bytes = 0;

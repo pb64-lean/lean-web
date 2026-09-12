@@ -61,7 +61,7 @@ def component : Component effects String Model Msg Empty (Html Msg) where
     | .activated => { state with activations := state.activations + 1 }
   view := view
 
-def identity (rootId : String) : Render.Identity := ⟨"fixture-build", 1, 1, 1, rootId, "editor-v1", 3⟩
+def identity (rootId : String) : Render.Identity := ⟨"fixture-build", 1, 1, 1, rootId, "editor-v1", 4⟩
 def appInit (props : String) := component.initialState props
 def appRestore (props snapshot : String) : Except String (ComponentState String Model) :=
   if snapshot == "invalid" then .error "invalid snapshot" else .ok ⟨props, initial snapshot⟩

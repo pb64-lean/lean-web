@@ -4,7 +4,7 @@ package(default_visibility = ["//visibility:public"])
 
 lean_library(
     name = "Server",
-    srcs = ["Types.lean", "Model.lean", "ModelTheorems.lean"],
+    srcs = ["Types.lean", "Model.lean", "ModelTheorems.lean", "Task.lean"],
     strip_module_prefix = "lean/Web",
-    deps = ["//lean/Web/Remote", "//lean/Web/Route"],
+    deps = ["//lean/Web/Remote", "//lean/Web/Route", "//lean/Web/Core"],
 )

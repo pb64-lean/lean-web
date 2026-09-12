@@ -5,9 +5,10 @@ import { dirname, join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { gzipSync } from "node:zlib";
 import { ABI_VERSION, VIEW_FORMAT, WORD_BITS } from "../runtime/version.mjs";
+import { hydrationSchemas } from "./formats.mjs";
 
 const environment = Object.freeze({ LANG: "C.UTF-8", LC_ALL: "C.UTF-8", TZ: "UTC", SOURCE_DATE_EPOCH: "0" });
-const reserved = new Set(["api", "assets", "manifests", "maps"]);
+const reserved = new Set(["api", "assets", "manifests", "maps", "server"]);
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
 const escape = text => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 const encode = text => encodeURIComponent(text).replace(/[!'()*]/g, character => "%" + character.charCodeAt(0).toString(16).toUpperCase());
@@ -74,16 +75,28 @@ export async function buildPages(configuration) {
   let entry = null;
   let css = [];
   let lazyChunks = [];
+  let workers = {};
   let sourceMaps = [];
+  let clientSchemas = [];
   if (configuration.clientSite) {
     const site = resolve(configuration.clientSite);
     const manifest = JSON.parse(await readFile(join(site, "manifests/assets.json"), "utf8"));
     const build = JSON.parse(await readFile(join(site, "manifests/build.json"), "utf8"));
     if (build.leanRevision !== profile.leanRevision || build.runtimeAbi !== ABI_VERSION || build.viewFormat !== VIEW_FORMAT || build.wordBits !== WORD_BITS) throw new Error("Client and page rendering profiles disagree");
+    clientSchemas = hydrationSchemas(build.hydrationSchemas);
     if (!Array.isArray(manifest.assets) || !Array.isArray(manifest.css) || !Array.isArray(manifest.lazyChunks) || typeof manifest.entry !== "string") throw new Error("Invalid client asset manifest");
     entry = relativeFile(manifest.entry);
     css = manifest.css.map(relativeFile);
     lazyChunks = manifest.lazyChunks.map(relativeFile);
+    if (manifest.workers !== undefined) {
+      if (!manifest.workers || Array.isArray(manifest.workers) || typeof manifest.workers !== "object" ||
+          Object.keys(manifest.workers).length > 256) throw new Error("Invalid client worker manifest");
+      workers = Object.fromEntries(Object.entries(manifest.workers).map(([name, path]) => {
+        if (!/^[A-Za-z0-9_-]{1,64}$/.test(name) || typeof path !== "string" || !path.startsWith("/assets/") ||
+            path.includes("?") || path.includes("#")) throw new Error("Invalid client worker asset");
+        return [name, "/" + relativeFile(path.slice(1))];
+      }));
+    }
     for (const asset of [...manifest.assets].sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0)) {
       if (asset.path === "index.html") continue;
       if (typeof asset.immutable !== "boolean") throw new Error("Invalid client asset cache policy");
@@ -91,7 +104,7 @@ export async function buildPages(configuration) {
       if (hash(bytes) !== asset.sha256 || bytes.length !== asset.bytes) throw new Error("Client asset content differs from its manifest");
       await writePublic(asset.path, bytes, asset.immutable);
     }
-    if (![entry, ...css, ...lazyChunks].every(file => occupied.has(file))) throw new Error("Client entry references an undeclared asset");
+    if (![entry, ...css, ...lazyChunks, ...Object.values(workers).map(path => path.slice(1))].every(file => occupied.has(file))) throw new Error("Client entry references an undeclared asset");
     sourceMaps = build.sourceMaps ?? [];
     if (!Array.isArray(sourceMaps)) throw new Error("Invalid client source map manifest");
     for (const map of sourceMaps) {
@@ -106,10 +119,11 @@ export async function buildPages(configuration) {
   }
   for (const asset of [...(configuration.publicAssets ?? [])].sort((a, b) => a.to < b.to ? -1 : a.to > b.to ? 1 : 0)) {
     const destination = relativeFile(asset.to);
-    if (["api", "manifests", "maps"].includes(destination.split("/")[0])) throw new Error("Public asset uses a reserved directory");
+    if (["api", "manifests", "maps", "server"].includes(destination.split("/")[0])) throw new Error("Public asset uses a reserved directory");
     await writePublic(destination, await readFile(asset.from), false);
   }
   const inputs = [];
+  const selectedSchemas = new Map();
   for (const page of pages) {
     if ((await stat(page.input)).size > 1048576) throw new Error("Static page input exceeds byte limit: " + page.route);
     const bytes = await readFile(page.input);
@@ -120,24 +134,32 @@ export async function buildPages(configuration) {
     try { rendered = JSON.parse(execFileSync(renderer, [page.input, page.route], { encoding: "utf8", env: environment, stdio: ["ignore", "pipe", "pipe"], maxBuffer: 16777216 })); }
     catch (error) { throw new Error("Native page renderer failed for " + page.route + ": " + String(error.stderr ?? error.message).slice(-2000)); }
     if (!rendered || rendered.format !== 1 || rendered.route !== page.route ||
-      Object.keys(rendered).some(key => !["format", "route", "title", "language", "body", "client"].includes(key)) ||
+      Object.keys(rendered).some(key => !["format", "route", "title", "language", "body", "client", "hydrationSchemas"].includes(key)) ||
       typeof rendered.title !== "string" || typeof rendered.language !== "string" || !/^[A-Za-z][A-Za-z0-9-]{0,62}$/.test(rendered.language) ||
       typeof rendered.body !== "string" || rendered.client !== clients.has(page.route)) throw new Error("Invalid native page result for " + page.route);
     const browser = clients.has(page.route);
+    const schemas = hydrationSchemas(rendered.hydrationSchemas);
+    if (schemas.length && !browser) throw new Error("Hydration schemas require a client page");
+    for (const schema of schemas) {
+      const key = JSON.stringify(schema);
+      if (!clientSchemas.some(value => JSON.stringify(value) === key)) throw new Error("Page hydration schema is unavailable in the client build");
+      selectedSchemas.set(key, schema);
+    }
     const styles = browser ? css.map(file => `<link rel="stylesheet" href="/${escape(file)}">`).join("") : "";
     const script = browser ? `<script type="module" src="/${escape(entry)}"></script>` : "";
     const html = `<!doctype html>\n<html lang="${escape(rendered.language)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escape(rendered.title)}</title>${styles}${script}</head><body>${rendered.body}</body></html>\n`;
     const encoded = Buffer.from(html, "utf8");
     if (encoded.length > 8388608) throw new Error("Rendered page exceeds byte limit: " + page.route);
     await writePublic(page.file, encoded, false);
-    inputs.push({ route: page.route, inputSha256: hash(bytes), inputBytes: bytes.length, client: browser });
+    inputs.push({ route: page.route, inputSha256: hash(bytes), inputBytes: bytes.length, client: browser, hydrationSchemas: schemas });
   }
   assets.sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
   const json = (file, value) => writeFile(join(manifestDir, file), JSON.stringify(value, null, 2) + "\n");
-  await json("assets.json", { entry, css, lazyChunks, assets });
+  await json("assets.json", { entry, css, lazyChunks, workers, assets });
   await json("routes.json", { mode: "static", pages: pages.map(({ route, file }) => ({ path: route, file })),
     fallback: null, exclude: ["/assets/", "/api/"], methods: ["GET", "HEAD"], accepts: "text/html" });
-  await json("build.json", { ...profile, mode: "static", sourceMaps });
+  await json("build.json", { ...profile, mode: "static", sourceMaps, workers,
+    hydrationSchemas: hydrationSchemas([...selectedSchemas.values()]) });
   await json("inputs.json", { format: 1, pages: inputs });
   if (!Array.isArray(configuration.assurance) || configuration.assurance.length !== 1) throw new Error("Static pages require one JSON assurance report");
   await copyFile(configuration.assurance[0], join(manifestDir, "assurance.json"));

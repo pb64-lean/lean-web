@@ -77,6 +77,8 @@ test("native static-site manifests: declared assets, SPA negotiation, HEAD and p
   try {
     await writeFile(join(fixture.artifact, "public/unlisted.txt"), "must stay private");
     const assets = JSON.parse(await readFile(join(fixture.artifact, "manifests/assets.json"), "utf8"));
+    assets.workers = { compute: "/" + assets.entry };
+    await writeFile(join(fixture.artifact, "manifests/assets.json"), JSON.stringify(assets));
     server = await start(fixture.artifact);
     const entry = await wire(server, "/" + assets.entry);
     assert.equal(entry.status, 200);
@@ -100,7 +102,7 @@ test("native static-site manifests: declared assets, SPA negotiation, HEAD and p
       assert.equal((await wire(server, "/deep/route", { accept })).status, 404, accept);
     }
     assert.equal((await wire(server, "/deep/route", { accept: "application/json, TEXT/HTML; q=0.5" })).status, 200);
-    for (const path of ["/api", "/api/missing", "/assets/missing.mjs", "/manifests/assets.json", "/maps/private.mjs.map"]) {
+    for (const path of ["/api", "/api/missing", "/assets/missing.mjs", "/manifests/assets.json", "/maps/private.mjs.map", "/server/main.mjs"]) {
       assert.equal((await wire(server, path)).status, 404, path);
     }
     assert.equal((await wire(server, "/unlisted.txt", { accept: "text/plain" })).status, 404);
@@ -164,6 +166,9 @@ test("native manifest loader rejects invalid mappings, duplicate JSON, escapes a
     ["private asset", async ({ artifact }) => edit(artifact, "assets", value => { value.assets[0].path = "manifests/build.json"; })],
     ["file byte count", async ({ artifact }) => edit(artifact, "assets", value => { value.assets[0].bytes++; })],
     ["asset reference", async ({ artifact }) => edit(artifact, "assets", value => { value.entry = "assets/missing.mjs"; })],
+    ["worker reference", async ({ artifact }) => edit(artifact, "assets", value => { value.workers = { compute: "/assets/missing.mjs" }; })],
+    ["worker name", async ({ artifact }) => edit(artifact, "assets", value => { value.workers = { "../compute": "/assets/app.mjs" }; })],
+    ["worker object", async ({ artifact }) => edit(artifact, "assets", value => { value.workers = null; })],
     ["noncanonical page", async ({ artifact }) => edit(artifact, "routes", value => { value.pages[1].path = "/%67uide/"; })],
     ["page mapping", async ({ artifact }) => edit(artifact, "routes", value => { value.pages[1].file = "index.html"; })],
     ["fallback", async ({ artifact }) => edit(artifact, "routes", value => { value.fallback = "index.html"; })],

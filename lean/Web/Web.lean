@@ -4,6 +4,7 @@ import Html.Model
 import Html.Map
 import Html.ModelTheorems
 import Html.ImmediateTheorems
+import Html.RawTheorems
 import IR.Model
 import IR.ModelTheorems
 import IR.PatchTheorems
@@ -27,6 +28,10 @@ import Route.Exports
 import Remote.Remote
 import Remote.Exports
 import Server.ModelTheorems
+import Server.Task
+import Worker.Worker
+import Worker.Exports
+import Server.JavaScript.Exports
 import Server.Native.Server
 import Server.Native.Endpoint
 import Server.Native.Static

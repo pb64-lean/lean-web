@@ -6,7 +6,13 @@ def _source_path(file):
 def _static_site_impl(ctx):
     output = ctx.actions.declare_directory(ctx.label.name)
     specification = ctx.actions.declare_file(ctx.label.name + ".inputs.json")
-    sources = depset([ctx.file.entry] + ctx.files.srcs).to_list()
+    sources = depset([ctx.file.entry] + ctx.files.srcs + ctx.files.worker_entries).to_list()
+    workers = []
+    for target, name in ctx.attr.worker_entries.items():
+        files = target[DefaultInfo].files.to_list()
+        if len(files) != 1 or files[0].extension != "mjs":
+            fail("Each worker entry must name one JavaScript module")
+        workers.append({"name": name, "entry": _source_path(files[0])})
     public_assets = []
     public_files = []
     for target, destination in ctx.attr.public_assets.items():
@@ -20,18 +26,20 @@ def _static_site_impl(ctx):
         "template": ctx.file.template.path,
         "files": [{"from": file.path, "to": _source_path(file)} for file in sources],
         "publicAssets": public_assets,
+        "workers": workers,
         "output": output.path,
         "esbuild": ctx.file._esbuild.path,
         "profile": ctx.executable._profile.path,
         "sourceMaps": ctx.attr.source_maps,
         "publishSourceMaps": ctx.attr.publish_source_maps,
+        "hydrationSchemas": [json.decode(value) for value in ctx.attr.hydration_schemas],
         "assurance": [file.path for file in ctx.files.assurance if file.extension == "json"],
     }))
     ctx.actions.run(
         executable = ctx.file._node,
         arguments = ["--preserve-symlinks", "--preserve-symlinks-main", ctx.file._builder.path, specification.path],
-        inputs = depset([specification, ctx.file._builder, ctx.file._version, ctx.file.entry, ctx.file.template] +
-            public_files + ctx.files.srcs + ctx.files.assurance),
+        inputs = depset([specification, ctx.file._builder, ctx.file._formats, ctx.file._version, ctx.file.entry, ctx.file.template] +
+            public_files + ctx.files.srcs + ctx.files.worker_entries + ctx.files.assurance),
         tools = [ctx.file._esbuild, ctx.attr._profile[DefaultInfo].files_to_run],
         outputs = [output],
         mnemonic = "LeanWebStaticSite",
@@ -45,9 +53,12 @@ _static_site = rule(
         "template": attr.label(allow_single_file = [".html"], mandatory = True),
         "srcs": attr.label_list(allow_files = True),
         "public_assets": attr.label_keyed_string_dict(allow_files = True),
+        "worker_entries": attr.label_keyed_string_dict(allow_files = [".mjs"]),
         "assurance": attr.label(allow_files = True, default = Label("//:assurance_manifest")),
         "source_maps": attr.bool(),
         "publish_source_maps": attr.bool(),
+        "hydration_schemas": attr.string_list(),
+        "_formats": attr.label(allow_single_file = True, default = Label("//build:formats.mjs")),
         "_builder": attr.label(allow_single_file = True, default = Label("//build:site.mjs")),
         "_version": attr.label(allow_single_file = True, default = Label("//runtime:version.mjs")),
         "_profile": attr.label(executable = True, cfg = "exec", default = Label("//lean/Web/Compiler/Tool:profile")),
@@ -56,10 +67,10 @@ _static_site = rule(
     },
 )
 
-def static_site(name, **kwargs):
+def static_site(name, hydration_schemas = [], **kwargs):
     if "testonly" not in kwargs:
         kwargs["testonly"] = True
-    _static_site(name = name, **kwargs)
+    _static_site(name = name, hydration_schemas = [json.encode(value) for value in hydration_schemas], **kwargs)
 
 def _runfile(ctx, file):
     return file.short_path[3:] if file.short_path.startswith("../") else ctx.workspace_name + "/" + file.short_path

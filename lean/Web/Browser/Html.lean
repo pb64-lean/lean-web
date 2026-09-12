@@ -2,7 +2,7 @@ import Html.Model
 
 namespace Web.Browser
 
-def browserViewFormat : Nat := 3
+def browserViewFormat : Nat := 4
 
 def htmlKind : Html Msg → String
   | .text _ => "text"
@@ -12,6 +12,7 @@ def htmlKind : Html Msg → String
   | .keyed .. => "keyed"
   | .component .. => "component"
   | .foreign _ => "foreign"
+  | .raw _ => "raw"
   | .located .. => "located"
   | .control .. => "control"
   | .form .. => "form"
@@ -23,6 +24,7 @@ def htmlText : Html Msg → String
 def htmlTag : Html Msg → String
   | .element name .. => name.localName
   | .foreign boundary => boundary.host.localName
+  | .raw boundary => boundary.host.localName
   | _ => ""
 
 private def namespaceUri : Html.Namespace → String
@@ -34,6 +36,7 @@ private def namespaceUri : Html.Namespace → String
 def htmlNamespace : Html Msg → String
   | .element name .. => namespaceUri name.space
   | .foreign boundary => namespaceUri boundary.host.space
+  | .raw boundary => namespaceUri boundary.host.space
   | _ => ""
 
 def htmlChildren : Html Msg → Array (Html Msg)
@@ -50,6 +53,7 @@ def htmlKeys : Html Msg → Array String
 def htmlIdentity : Html Msg → String
   | .conditional identity .. | .keyed identity _ => identity
   | .foreign boundary => boundary.identity
+  | .raw boundary => boundary.identity
   | .control binding _ => binding.identity
   | .form binding _ => binding.identity
   | _ => ""
@@ -77,6 +81,7 @@ def htmlAdapter : Html Msg → String
 def htmlAttributes : Html Msg → Array Html.Attribute
   | .element _ attributes .. => attributes.toArray
   | .foreign boundary => boundary.attributes.toArray
+  | .raw boundary => boundary.attributes.toArray
   | _ => #[]
 
 def htmlProperties : Html Msg → Array Html.Property
@@ -91,6 +96,24 @@ def htmlEvents : Html Msg → Array (Html.EventBinding Msg)
 def htmlSource : Html Msg → Array Html.SourceLocation
   | .located source _ => #[source]
   | _ => #[]
+
+def rawSourceKind : Html Msg → String
+  | .raw { source := .deliberatelyTrusted _, .. } => "trusted"
+  | .raw { source := .sanitize .., .. } => "sanitize"
+  | _ => ""
+
+def rawText : Html Msg → String
+  | .raw { source := .deliberatelyTrusted markup, .. } => markup
+  | .raw { source := .sanitize _ input, .. } => input
+  | _ => ""
+
+def rawSanitizer : Html Msg → String
+  | .raw { source := .sanitize name _, .. } => name
+  | _ => ""
+
+def rawServerMode : Html Msg → String
+  | .raw { server := .placeholder, .. } => "placeholder"
+  | _ => "reject"
 
 def sourceFile (source : Html.SourceLocation) : String := source.file
 

@@ -13,6 +13,7 @@ def treeHtml : Html.Tree Msg → Html Msg
   | .keyed identity children => .keyed identity (children.map fun child => (child.1, treeHtml child.2))
   | .component boundary child => .component boundary (treeHtml child)
   | .foreign boundary => .foreign boundary
+  | .raw boundary => .raw boundary
   | .control binding child => .control binding (treeHtml child)
   | .form binding child => .form binding (treeHtml child)
 termination_by tree => sizeOf tree

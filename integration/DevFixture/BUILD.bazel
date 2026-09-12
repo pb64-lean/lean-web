@@ -1,4 +1,4 @@
-load("@rules_lean//lean:defs.bzl", "lean_library")
+load("@rules_lean//lean:defs.bzl", "lean_library", "lean_test")
 load("//build:javascript.bzl", "lean_js_module")
 load("//build:browser.bzl", "browser_test")
 load("//build:site.bzl", "static_site")
@@ -68,4 +68,45 @@ browser_test(
         "Program.lean", "main.mjs", "page.html", "style.css", "BUILD.bazel",
         "//:MODULE.bazel", "//:MODULE.bazel.lock", "//build:dev.mjs", "//build:serve.mjs", "//build:dev-client.mjs", "//build:dev.css", "//runtime/Test:browser.mjs",
     ],
+)
+
+lean_library(
+    name = "State",
+    srcs = ["State.lean"],
+    strip_module_prefix = "integration",
+    deps = ["//lean/Web/Core", "//lean/Web/Html", "//lean/Web/Codec"],
+)
+
+lean_test(
+    name = "state_native_test",
+    size = "small",
+    srcs = ["StateNative.lean"],
+    strip_module_prefix = "integration",
+    deps = [":State"],
+)
+
+lean_js_module(
+    name = "state",
+    imports = ["DevFixture.State", "Browser.Exports"],
+    export_sets = ["Web.Browser.exports"],
+    exports = {name: "Web.Integration.DevStateFixture." + name for name in [
+        "initial", "stateCount", "stateLimit", "invariant", "encodeState", "encodeOld", "encodeDraft", "decodeState", "migrateState",
+        "add", "write", "encodeInput", "decodeInput", "encodeOperation", "encodeOutcome", "decodeOutcome", "outcomeValues", "outcomeErrors", "activate", "update", "view",
+    ]},
+    runtime_module = "../../runtime/lean.mjs",
+    deps = [":State", "//lean/Web/Browser:Exports"],
+)
+
+node_test(
+    name = "state_test",
+    size = "small",
+    src = "state.test.mjs",
+    data = [":state", "state-client.mjs", "state-cases.mjs", "//runtime:browser", "//runtime:development"],
+)
+
+browser_test(
+    name = "state_browser_test",
+    size = "medium",
+    src = "state-browser.test.mjs",
+    data = [":state", "state.html", "state-main.mjs", "state-client.mjs", "state-cases.mjs", "//runtime:browser", "//runtime:development", "//runtime/Test:browser.mjs"],
 )

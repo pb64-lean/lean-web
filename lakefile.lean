@@ -9,7 +9,7 @@ package «lean-web» where
 @[default_target]
 lean_lib Web where
   srcDir := "lean/Web"
-  roots := #[`Web, `Core, `Html, `IR, `Runtime, `Compiler, `Browser, `Policy, `Codec, `Forms, `Route, `Remote, `Render, `Server, `Syntax]
+  roots := #[`Web, `Core, `Html, `IR, `Runtime, `Compiler, `Browser, `Policy, `Codec, `Forms, `Route, `Remote, `Render, `Server, `Worker, `Syntax]
   globs := #[
     .one `Web,
     .one `Browser.Browser,
@@ -43,6 +43,8 @@ lean_lib Web where
     .one `Html.Forms,
     .one `Html.Immediate,
     .one `Html.ImmediateTheorems,
+    .one `Html.Raw,
+    .one `Html.RawTheorems,
     .one `Html.Map,
     .one `Html.Model,
     .one `Html.ModelTheorems,
@@ -90,6 +92,16 @@ lean_lib Web where
     .one `Server.Types,
     .one `Server.Model,
     .one `Server.ModelTheorems,
+    .one `Server.Task,
+    .one `Worker.Types,
+    .one `Worker.Model,
+    .one `Worker.Protocol,
+    .one `Worker.Theorems,
+    .one `Worker.Bridge,
+    .one `Worker.Worker,
+    .one `Worker.Exports,
+    .one `Server.JavaScript.Bridge,
+    .one `Server.JavaScript.Exports,
     .one `Server.Native.Scope,
     .one `Server.Native.Selector,
     .one `Server.Native.Transport,
@@ -164,6 +176,14 @@ lean_exe immediate_test where
   srcDir := "lean/Web"
   root := `Html.ImmediateTest
 
+lean_exe raw_test where
+  srcDir := "lean/Web"
+  root := `Html.RawTest
+
+lean_exe worker_test where
+  srcDir := "lean/Web"
+  root := `Worker.ModelTest
+
 lean_exe patch_test where
   srcDir := "lean/Web"
   root := `IR.PatchTest
@@ -227,18 +247,22 @@ lean_lib IntegrationFixture where
   roots := #[`CompilerFixture.Program, `BrowserFixture.Program, `TreeBrowserFixture.Program, `PolicyFixture.Program,
     `StringFixture.Program, `CodecFixture.Program, `RouteFixture.Program, `SyntaxFixture.Program,
     `SourceMapFixture.Program, `ImmediateFixture.Program, `RemoteFixture.Program, `OptimizedFixture.Program,
-    `DevFixture.Program, `BenchmarkFixture.Program, `HydrationFixture.Program, `RenderFixture.Program,
-    `NativeServerFixture.Program, `FullStackFixture.Program]
+    `DevFixture.Program, `DevFixture.State, `BenchmarkFixture.Program, `HydrationFixture.Program, `RenderFixture.Program,
+    `NativeServerFixture.Program, `FullStackFixture.Program, `RawHtmlFixture.Program, `WorkerFixture.Program, `NodeFixture.Program]
   globs := #[.one `CompilerFixture.Program, .one `BrowserFixture.Program, .one `TreeBrowserFixture.Program,
     .one `PolicyFixture.Program, .one `StringFixture.Program, .one `CodecFixture.Program,
     .one `RouteFixture.Program, .one `SyntaxFixture.Program, .one `SourceMapFixture.Program,
     .one `ImmediateFixture.Program, .one `RemoteFixture.Program, .one `OptimizedFixture.Program,
-    .one `DevFixture.Program, .one `BenchmarkFixture.Program, .one `HydrationFixture.Program, .one `RenderFixture.Program,
-    .one `NativeServerFixture.Program, .one `FullStackFixture.Program]
+    .one `DevFixture.Program, .one `DevFixture.State, .one `BenchmarkFixture.Program, .one `HydrationFixture.Program, .one `RenderFixture.Program,
+    .one `NativeServerFixture.Program, .one `FullStackFixture.Program, .one `RawHtmlFixture.Program, .one `WorkerFixture.Program, .one `NodeFixture.Program]
 
 lean_exe compiler_fixture_native where
   srcDir := "integration"
   root := `CompilerFixture.Native
+
+lean_exe dev_state_test where
+  srcDir := "integration"
+  root := `DevFixture.StateNative
 
 lean_exe string_fixture_native where
   srcDir := "integration"
@@ -295,3 +319,11 @@ lean_exe full_stack_fixture_server where
 lean_exe site_fixture_server where
   srcDir := "integration"
   root := `FullStackFixture.SiteMain
+
+lean_exe raw_fixture_native where
+  srcDir := "integration"
+  root := `RawHtmlFixture.Native
+
+lean_exe worker_fixture_native where
+  srcDir := "integration"
+  root := `WorkerFixture.Native

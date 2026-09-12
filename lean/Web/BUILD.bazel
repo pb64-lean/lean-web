@@ -26,6 +26,8 @@ lean_library(
         "//lean/Web/Route:Exports",
         "//lean/Web/Runtime",
         "//lean/Web/Server",
+        "//lean/Web/Worker:Exports",
+        "//lean/Web/Server/JavaScript:Exports",
         "//lean/Web/Server/Native",
         "//lean/Web/Syntax",
     ],

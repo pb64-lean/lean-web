@@ -11,6 +11,8 @@ lean_library(
         "ImmediateTheorems.lean",
         "Model.lean",
         "ModelTheorems.lean",
+        "Raw.lean",
+        "RawTheorems.lean",
         "Security.lean",
         "Types.lean",
     ],
@@ -30,6 +32,14 @@ lean_test(
     name = "immediate_test",
     size = "small",
     srcs = ["ImmediateTest.lean"],
+    strip_module_prefix = "lean/Web",
+    deps = [":Html"],
+)
+
+lean_test(
+    name = "raw_test",
+    size = "small",
+    srcs = ["RawTest.lean"],
     strip_module_prefix = "lean/Web",
     deps = [":Html"],
 )

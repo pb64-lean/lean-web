@@ -33,6 +33,7 @@ export function hydrationPaths(view, path = []) {
       return [childPath, ...hydrationPaths(view.view, childPath)];
     }
     case "foreign": return [[...path, "foreign", view.identity, view.adapter]];
+    case "raw": return [[...path, "raw", view.identity]];
     case "located": return hydrationPaths(view.view, path);
     default: return [];
   }
@@ -99,10 +100,14 @@ export function verifyHydration(host, view, options = {}) {
       }
       return entry;
     }
-    if (view.kind === "element" || view.kind === "foreign") {
+    if (view.kind === "element" || view.kind === "foreign" || view.kind === "raw") {
       if (view.form) comment(cursor, hydrationMarker("form", [view.form.identity]), view, true);
       if (view.control) comment(cursor, hydrationMarker("control", [view.control.identity]), view, true);
       if (view.kind === "foreign") comment(cursor, hydrationMarker("foreign", [view.identity, view.adapter]), view, true);
+      if (view.kind === "raw") {
+        if (view.server !== "placeholder") failure("raw-html-server", view);
+        comment(cursor, hydrationMarker("raw", [view.identity]), view, true);
+      }
       const node = cursor.node;
       if (node?.nodeType !== 1 || node.localName !== view.tag || node.namespaceURI !== view.namespace) failure("element", view);
       const attributes = projectedAttributes(view);
@@ -117,6 +122,11 @@ export function verifyHydration(host, view, options = {}) {
       inspected.push([node, parent, null]);
       if (view.kind === "foreign") {
         if (node.childNodes.length && typeof view.implementation.hydrate !== "function") failure("foreign-handoff", view);
+        return entry;
+      }
+      if (view.kind === "raw") {
+        if (node.childNodes.length) failure("raw-html-placeholder", view);
+        childLists.set(node, []);
         return entry;
       }
       childLists.set(node, [...node.childNodes]);

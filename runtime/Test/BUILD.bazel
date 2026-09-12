@@ -1,6 +1,6 @@
 load("//build:browser.bzl", "browser_test")
 
-exports_files(["browser.mjs"])
+exports_files(["browser.mjs", "server-cases.mjs", "server-site-cases.mjs"])
 
 browser_test(
     name = "browser_test",

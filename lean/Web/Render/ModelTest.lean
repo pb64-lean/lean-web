@@ -45,6 +45,13 @@ private def serialization : IO Unit := do
   let _ ← success (html svg)
   rejected (.element ⟨.svg, "svg"⟩ [.text ⟨none, "viewbox"⟩ (some "0 0 1 1")] [] [] []) "attr-case"
   let source : Html.SourceLocation := ⟨"Example.lean", 8, 3⟩
+  let raw : Html.Raw.Boundary := { identity := "article", source := .deliberatelyTrusted "</script><strong>raw</strong>" }
+  rejected (.raw raw) "raw-html-server"
+  let placeholder ← success (html (.raw { raw with server := .placeholder } : Html Unit))
+  ensure (placeholder == "<!--web:raw:97.114.116.105.99.108.101--><div></div>") "Raw placeholders must exclude their markup"
+  rejected (.raw { raw with host := ⟨.html, "textarea"⟩, server := .placeholder }) "raw-html-boundary"
+  rejected (element "table" [.raw { raw with server := .placeholder }]) "element-context"
+  ensure (paths (Html.raw (Msg := Unit) raw) == [["raw", "article"]]) "Raw descendants must not introduce hydration paths"
   match html (.located source (element "p" [element "div" []])) with
   | .error error => ensure (error.source == some source) "Unrepresentable content lost its source location"
   | .ok _ => throw (IO.userError "Invalid nesting was accepted")

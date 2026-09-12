@@ -59,6 +59,7 @@ private def handler (counts : Mutex Counts) (site : Site) (entry : String) (css 
 
 def main (arguments : List String) : IO Unit := do
   let [client, privateFile] := arguments | throw (IO.userError "Expected client artifact and private token file")
+  let client := (← IO.getEnv "LEAN_WEB_SERVER_ARTIFACT").getD client
   let secret := (← IO.FS.readFile privateFile).trimAscii.toString
   let limits : Limits := { requestBytes := 4096, responseBytes := 2097152, timeoutMs := 10000 }
   let site ← Site.load ⟨client⟩ { limits }

@@ -1,5 +1,6 @@
 import Html.Security
 import Html.Forms
+import Html.Raw
 
 namespace Web
 
@@ -13,6 +14,7 @@ inductive Html (Msg : Type) where
   | keyed (identity : String) (children : List (String × Html Msg))
   | component (boundary : Html.ComponentBoundary) (content : Html Msg)
   | foreign (boundary : Html.ForeignBoundary)
+  | raw (boundary : Html.Raw.Boundary)
   | located (source : Html.SourceLocation) (content : Html Msg)
   | control (binding : Html.ControlBinding Msg) (content : Html Msg)
   | form (binding : Html.FormBinding Msg) (content : Html Msg)
@@ -29,6 +31,7 @@ inductive Tree (Msg : Type) where
   | keyed (identity : String) (children : List (String × Tree Msg))
   | component (boundary : ComponentBoundary) (content : Tree Msg)
   | foreign (boundary : ForeignBoundary)
+  | raw (boundary : Raw.Boundary)
   | control (binding : ControlBinding Msg) (content : Tree Msg)
   | form (binding : FormBinding Msg) (content : Tree Msg)
 
@@ -43,6 +46,7 @@ def interpret : Html Msg → Tree Msg
       .keyed identity (children.map fun child => (child.1, interpret child.2))
   | .component boundary content => .component boundary (interpret content)
   | .foreign boundary => .foreign boundary
+  | .raw boundary => .raw boundary
   | .located _ content => interpret content
   | .control binding content => .control binding (interpret content)
   | .form binding content => .form binding (interpret content)
@@ -68,6 +72,7 @@ inductive ValidationIssue where
   | content (issue : ContentIssue)
   | invalidControl (identity : String)
   | invalidForm (identity : String)
+  | invalidRaw (identity : String)
   deriving DecidableEq, Repr
 
 structure ValidationError where
@@ -104,6 +109,9 @@ def validate : Html Msg → List ValidationError
   | .foreign boundary =>
       (contentIssues boundary.host boundary.attributes boundary.properties).map
         fun issue => ⟨[], .content issue⟩
+  | .raw boundary =>
+      (if boundary.valid then [] else [⟨[], .invalidRaw boundary.identity⟩]) ++
+        (contentIssues boundary.host boundary.attributes []).map fun issue => ⟨[], .content issue⟩
   | .located _ content => validate content
   | .control binding content =>
       let errors := match content with
@@ -137,7 +145,7 @@ def Tree.textContent : Tree Msg → String
       String.join (children.map textContent)
   | .branch _ _ content | .component _ content | .control _ content | .form _ content => textContent content
   | .keyed _ children => String.join (children.map fun child => textContent child.2)
-  | .foreign _ => ""
+  | .foreign _ | .raw _ => ""
 termination_by tree => sizeOf tree
 decreasing_by
   all_goals

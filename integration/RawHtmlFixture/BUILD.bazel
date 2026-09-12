@@ -1,0 +1,43 @@
+load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library")
+load("//build:javascript.bzl", "lean_js_module")
+load("//build:browser.bzl", "browser_test")
+
+lean_library(
+    name = "Program",
+    srcs = ["Program.lean"],
+    strip_module_prefix = "integration",
+    deps = ["//lean/Web/Browser:IR", "//lean/Web/Render"],
+)
+
+lean_binary(
+    name = "native",
+    srcs = ["Native.lean"],
+    strip_module_prefix = "integration",
+    deps = [":Program"],
+)
+
+genrule(
+    name = "page",
+    outs = ["index.html"],
+    tools = [":native"],
+    cmd = "$(location :native) $@",
+)
+
+lean_js_module(
+    name = "program",
+    imports = ["RawHtmlFixture.Program", "Browser.Exports", "Browser.IRExports", "Render.Exports"],
+    export_sets = ["Web.Browser.exports", "Web.Browser.irExports", "Web.Render.exports"],
+    exports = {name: "Web.Integration.RawHtmlFixture." + name for name in [
+        "appInit", "appView", "appViewIR", "appPatch", "appActivate", "appUpdate", "appReceive",
+        "appRestore", "decodeEnvelope", "replaceMessage", "modelValue",
+    ]},
+    runtime_module = "../../runtime/lean.mjs",
+    deps = [":Program", "//lean/Web/Browser:Exports", "//lean/Web/Browser:IRExports", "//lean/Web/Render:Exports"],
+)
+
+browser_test(
+    name = "browser_test",
+    size = "medium",
+    src = "browser.test.mjs",
+    data = [":page", ":program", "main.mjs", "cases.mjs", "//runtime:browser", "//runtime/Test:browser.mjs"],
+)

@@ -28,6 +28,7 @@ structure Site where
   entry : Option String
   css : List String
   lazyChunks : List String
+  workers : List (String × String)
 
 namespace Site
 
@@ -68,6 +69,16 @@ private def nullableString : Codec (Option String) where
     | .string value => .ok (some value)
     | _ => invalid "string or null"
 
+private def workerCodec : Codec (List (String × String)) where
+  encode entries := .object (entries.map fun (name, path) => (name, .string path))
+  decode value := do
+    let entries ← Codec.objectFields [] value true
+    entries.mapM fun (name, value) => do
+      unless !name.isEmpty && name.length ≤ 64 && name.toList.all (fun char =>
+          (char.isAlphanum && char.toNat < 128) || char == '_' || char == '-') do
+        invalid "worker name"
+      return (name, ← Codec.string.decode value)
+
 private def readBounded (path : System.FilePath) (limit : Nat) : IO ByteArray :=
   IO.FS.withFile path .read fun handle => do
     let mut bytes := ByteArray.empty
@@ -93,7 +104,7 @@ private def safePart (part : String) : Bool :=
     part.toList.all (fun char => char.toNat ≥ 32 && char.toNat != 127 && char != '\\')
 
 private def privateRoot (parts : List String) : Bool :=
-  ["api", "manifests", "maps"].contains (parts.headD "")
+  ["api", "manifests", "maps", "server"].contains (parts.headD "")
 
 private def filePath (path : String) : Bool :=
   let parts := path.splitOn "/"
@@ -141,12 +152,15 @@ def load (directory : System.FilePath) (options : SiteOptions := {}) : IO Site :
   let publicRoot ← IO.FS.realPath (root / "public")
   unless publicRoot == root / "public" && (← publicRoot.isDir) do
     throw <| IO.userError "WEB_SITE_PUBLIC_PATH"
-  let assetFields ← checked "ASSETS" <| Codec.objectFields ["entry", "css", "lazyChunks", "assets"]
+  let assetFields ← checked "ASSETS" <| Codec.objectFields ["entry", "css", "lazyChunks", "workers", "assets"]
     (← readManifest root "assets.json" options.manifest)
   let entry ← checked "ENTRY" <| Codec.requiredField "entry" nullableString assetFields
   let css ← checked "CSS" <| Codec.requiredField "css" (Codec.list Codec.string) assetFields
   let lazyChunks ← checked "CHUNKS" <| Codec.requiredField "lazyChunks" (Codec.list Codec.string) assetFields
   let assets ← checked "ASSETS" <| Codec.requiredField "assets" (Codec.list assetCodec) assetFields
+  let workers ← match assetFields.find? (·.1 == "workers") with
+    | none => pure []
+    | some (_, value) => checked "WORKERS" (workerCodec.decode value)
   unless !assets.isEmpty && assets.length ≤ options.maxAssets do throw <| IO.userError "WEB_SITE_ASSET_LIMIT"
   let mut names := []
   let mut total := 0
@@ -160,6 +174,9 @@ def load (directory : System.FilePath) (options : SiteOptions := {}) : IO Site :
     unless names.contains path do throw <| IO.userError "WEB_SITE_ASSET_REFERENCE"
   unless css.all (·.endsWith ".css") && (entry.toList ++ lazyChunks).all (fun path =>
       path.endsWith ".mjs" || path.endsWith ".js") do throw <| IO.userError "WEB_SITE_ASSET_TYPE"
+  unless workers.length ≤ options.maxAssets && workers.all (fun (_, path) => assets.any fun asset =>
+      assetRoute asset.path == path && (asset.path.endsWith ".mjs" || asset.path.endsWith ".js")) do
+    throw <| IO.userError "WEB_SITE_WORKER_REFERENCE"
   let routeFields ← checked "ROUTES" <| Codec.objectFields ["mode", "pages", "fallback", "exclude", "methods", "accepts"]
     (← readManifest root "routes.json" options.manifest)
   let mode ← checked "MODE" <| Codec.requiredField "mode" Codec.string routeFields
@@ -173,7 +190,7 @@ def load (directory : System.FilePath) (options : SiteOptions := {}) : IO Site :
     let .ok target := Route.Target.parse excludedPath options.limits.target | throw <| IO.userError "WEB_SITE_EXCLUDE"
     unless target.print == excludedPath && excludedPath != "/" && excludedPath.endsWith "/" && target.query.isEmpty &&
         (target.segments.dropLast).all safePart do throw <| IO.userError "WEB_SITE_EXCLUDE"
-  let exclusions := ["/api/", "/assets/", "/manifests/", "/maps/"] ++ exclusions
+  let exclusions := ["/api/", "/assets/", "/manifests/", "/maps/", "/server/"] ++ exclusions
   let pages ← if mode == "static" then do
     unless fallback.isNone do throw <| IO.userError "WEB_SITE_FALLBACK"
     let pages ← checked "PAGES" <| Codec.requiredField "pages" (Codec.list pageCodec) routeFields
@@ -198,7 +215,7 @@ def load (directory : System.FilePath) (options : SiteOptions := {}) : IO Site :
     let some request := requestFor (assetRoute asset.path) | throw <| IO.userError "WEB_SITE_ASSET_PATH"
     let some response := files.respond request | throw <| IO.userError "WEB_SITE_ASSET_PATH"
     unless response.body.size == asset.bytes do throw <| IO.userError "WEB_SITE_ASSET_SIZE"
-  return ⟨files, assets, pages, mode == "spa", exclusions, methods, entry, css, lazyChunks⟩
+  return ⟨files, assets, pages, mode == "spa", exclusions, methods, entry, css, lazyChunks, workers⟩
 
 private def cached (response : Response) (immutable : Bool) : Response :=
   { response with headers := response.headers.filter (fun (name, _) => name.toLower != "cache-control") ++

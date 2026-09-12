@@ -79,6 +79,7 @@ lean_js_module(
 
 static_site(
     name = "ssr_dist",
+    hydration_schemas = [{"build": "fixture-build", "template": "editor-v1", "schema": 1}],
     entry = "ssr-main.mjs",
     template = ":ssr_page",
     srcs = [":ssr_program", "//runtime:browser"],

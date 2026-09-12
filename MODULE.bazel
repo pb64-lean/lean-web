@@ -31,3 +31,13 @@ use_repo(node, "lean_web_node")
 
 browsers = use_extension("//build:browser.bzl", "browsers")
 use_repo(browsers, "lean_web_browsers")
+
+native = use_extension("//build:native-server.bzl", "native_runtime")
+native.runtime(
+    name = "lean_web_native_runtime",
+    roots = [
+        "/nix/store/q90jvi1qrjxp0frar5wrxravml64aq8m-lean4-4.31.0-pre-24bef91",
+        "/nix/store/vr7ds8vwbl2fz7pr221d5y0f8n9a5wda-glibc-2.40-218",
+    ],
+)
+use_repo(native, "lean_web_native_runtime")

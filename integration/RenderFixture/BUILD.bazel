@@ -32,6 +32,7 @@ lean_js_module(
 
 static_site(
     name = "client",
+    hydration_schemas = [{"build": "static-fixture", "template": "counter-v1", "schema": 1}],
     entry = "main.mjs",
     template = "client.html",
     source_maps = True,
@@ -40,7 +41,7 @@ static_site(
 
 static_pages(
     name = "static",
-    visibility = ["//integration/FullStackFixture:__pkg__"],
+    visibility = ["//integration/FullStackFixture:__pkg__", "//integration/NodeFixture:__pkg__"],
     renderer = ":native",
     pages = {"home.json": "/", "guide.json": "/guide/"},
     public_assets = {"icon.svg": "favicon.svg"},
@@ -48,7 +49,7 @@ static_pages(
 
 static_pages(
     name = "interactive",
-    visibility = ["//integration/FullStackFixture:__pkg__"],
+    visibility = ["//integration/FullStackFixture:__pkg__", "//integration/NodeFixture:__pkg__"],
     renderer = ":native",
     pages = {"home.json": "/", "guide.json": "/guide/", "cafe.json": "/caf%C3%A9/"},
     client_site = ":client",
@@ -63,7 +64,7 @@ node_test(
     size = "small",
     src = "pages.test.mjs",
     data = [":native", ":program", ":static", ":interactive", ":client", "home.json", "guide.json", "cafe.json", "icon.svg", "test-utils.mjs",
-        "//lean/Web/Compiler/Tool:profile", "//:assurance_manifest", "//build:pages.mjs", "//build:serve.mjs", "//runtime:lean"],
+        "//lean/Web/Compiler/Tool:profile", "//:assurance_manifest", "//build:pages.mjs", "//build:formats.mjs", "//build:serve.mjs", "//runtime:lean"],
 )
 
 browser_test(

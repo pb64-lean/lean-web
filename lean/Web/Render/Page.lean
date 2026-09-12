@@ -3,6 +3,11 @@ import Render.Paths
 
 namespace Web.Render
 
+def Identity.hydrationSchema (identity : Identity) : Codec.Value := .object [
+  ("build", .string identity.build), ("template", .string identity.template),
+  ("schema", .number (toString identity.schema)), ("runtimeAbi", .number (toString identity.runtimeAbi)),
+  ("protocol", .number (toString identity.protocol)), ("viewFormat", .number (toString identity.viewFormat))]
+
 def rootAttributes (identity : Identity) : String :=
   String.join (([("id", identity.root), ("data-web-root", identity.root), ("data-web-build", identity.build),
     ("data-web-abi", toString identity.runtimeAbi), ("data-web-protocol", toString identity.protocol),

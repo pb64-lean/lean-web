@@ -26,6 +26,7 @@ test("static assembly rejects compiler and JavaScript version disagreement", asy
     await mkdir(join(directory, "build"));
     await mkdir(join(directory, "runtime"));
     await cp(new URL("../../build/site.mjs", import.meta.url), join(directory, "build/site.mjs"), { dereference: true });
+    await cp(new URL("../../build/formats.mjs", import.meta.url), join(directory, "build/formats.mjs"), { dereference: true });
     const version = await readFile(new URL("../../runtime/version.mjs", import.meta.url), "utf8");
     const declaration = `export const ABI_VERSION = ${ABI_VERSION};`;
     assert.ok(version.includes(declaration));
@@ -148,7 +149,7 @@ for (const engine of ["chromium", "firefox", "webkit"]) {
       assert.deepEqual(await readdir(join(deployment, "public")), ["assets", "index.html"]);
       const manifest = JSON.parse(await readFile(join(deployment, "manifests/assets.json")));
       const build = JSON.parse(await readFile(join(deployment, "manifests/build.json")));
-      assert.deepEqual(build, { ...compilerProfile, hydrationSchemas: [], sourceMaps: [], esbuild: "0.24.0" });
+      assert.deepEqual(build, { ...compilerProfile, hydrationSchemas: [], sourceMaps: [], workers: {}, esbuild: "0.24.0" });
       assert.equal(build.target, "browser");
       assert.match(build.leanRevision, /^[a-f0-9]{40}$/);
       assert.match(build.leanVersion, /^4\./);

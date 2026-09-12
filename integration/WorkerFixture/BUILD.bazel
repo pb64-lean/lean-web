@@ -1,0 +1,62 @@
+load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library")
+load("//build:javascript.bzl", "lean_js_module")
+load("//build:site.bzl", "static_site")
+load("//build:node.bzl", "node_test")
+load("//build:browser.bzl", "browser_test")
+
+lean_library(
+    name = "Program",
+    srcs = ["Program.lean"],
+    strip_module_prefix = "integration",
+    deps = ["//lean/Web/Worker"],
+)
+
+lean_binary(
+    name = "native",
+    srcs = ["Native.lean"],
+    strip_module_prefix = "integration",
+    deps = [":Program"],
+)
+
+genrule(name = "native_values", outs = ["native.json"], tools = [":native"], cmd = "$(location :native) $@")
+
+lean_js_module(
+    name = "program",
+    imports = ["WorkerFixture.Program", "Worker.Exports", "Browser.Exports"],
+    export_sets = ["Web.Worker.exports", "Web.Browser.exports"],
+    exports = {"task": "Web.Integration.WorkerFixture.task", "referenceValues": "Web.Integration.WorkerFixture.referenceValues"},
+    deps = [":Program", "//lean/Web/Worker:Exports", "//lean/Web/Browser:Exports"],
+    runtime_module = "../../runtime/lean.mjs",
+)
+
+lean_js_module(
+    name = "worker",
+    target = "worker",
+    imports = ["WorkerFixture.Program", "Worker.Exports"],
+    export_sets = ["Web.Worker.exports"],
+    exports = {"services": "Web.Integration.WorkerFixture.services"},
+    deps = [":Program", "//lean/Web/Worker:Exports"],
+    runtime_module = "../../runtime/lean.mjs",
+)
+
+static_site(
+    name = "dist",
+    entry = "main.mjs",
+    template = "page.html",
+    worker_entries = {"worker-entry.mjs": "compute", "prototype-entry.mjs": "__proto__", "constructor-entry.mjs": "constructor"},
+    srcs = [":program", ":worker", "client.mjs", "//runtime:browser", "//runtime:worker"],
+)
+
+node_test(
+    name = "worker_test",
+    size = "small",
+    src = "worker.test.mjs",
+    data = [":program", ":worker", ":native_values", "worker-node.mjs", "client.mjs", "//runtime:browser", "//runtime:worker"],
+)
+
+browser_test(
+    name = "browser_test",
+    size = "medium",
+    src = "browser.test.mjs",
+    data = [":dist", ":native_values", "//runtime/Test:browser.mjs"],
+)

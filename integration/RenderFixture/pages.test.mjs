@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { execFileSync } from "node:child_process";
-import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -9,6 +9,7 @@ import { buildPages, canonicalPageRoute } from "../../build/pages.mjs";
 import { serveStatic } from "../../build/serve.mjs";
 import * as api from "./program.mjs";
 import { copyArtifact } from "./test-utils.mjs";
+import { hydrationSchemas } from "../../build/formats.mjs";
 
 const file = name => fileURLToPath(new URL(name, import.meta.url));
 const native = file("native");
@@ -37,7 +38,7 @@ test("static paths use strict percent/UTF-8 and deterministic local canonicaliza
     assert.equal(canonicalPageRoute(input).route, expected);
   }
   for (const input of ["https://other.test/", "//other.test/", "/\\other.test/", "/guide?x=1", "/guide#x", "/%", "/%C0%AF/",
-    "/a%2Fb", "/a%5Cb", "/%00", "/api/x", "/%61ssets/x", "/manifests/", "/maps/x", "/a//b", "/a b"]) {
+    "/a%2Fb", "/a%5Cb", "/%00", "/api/x", "/%61ssets/x", "/manifests/", "/maps/x", "/server/x", "/a//b", "/a b"]) {
     assert.throws(() => canonicalPageRoute(input), Error, input);
   }
 });
@@ -76,6 +77,10 @@ test("declared pages and client assets produce identical bytes in repeated fresh
       assert.ok(paths.every(path => !path.startsWith("manifests/") && !path.startsWith("maps/")));
       assert.equal(paths.some(path => path.endsWith(".mjs")), interactive);
       const manifest = JSON.parse(await readFile(join(first, "manifests/assets.json"), "utf8"));
+      const build = JSON.parse(await readFile(join(first, "manifests/build.json"), "utf8"));
+      assert.deepEqual(build.hydrationSchemas, interactive ? hydrationSchemas([
+        { build: "static-fixture", template: "counter-v1", schema: 1 },
+      ]) : []);
       assert.equal(manifest.assets.find(asset => asset.path === "favicon.svg").immutable, false);
       if (interactive) {
         assert.ok(manifest.lazyChunks.length > 0);
@@ -107,6 +112,30 @@ test("declared pages and client assets produce identical bytes in repeated fresh
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
+test("page assembly rejects hydration formats absent from its selected client", async () => {
+  const client = await copyArtifact(file("client"));
+  const directory = await mkdtemp(join(tmpdir(), "lean-web-schema-check-"));
+  try {
+    const path = join(client.directory, "manifests/build.json");
+    const build = JSON.parse(await readFile(path, "utf8"));
+    await chmod(path, 0o600);
+    for (const [index, schemas] of [[], [{ build: "static-fixture", template: "counter-v1", schema: 2 }]].entries()) {
+      await writeFile(path, JSON.stringify({ ...build, hydrationSchemas: schemas }));
+      await assert.rejects(buildPages({ ...base, output: join(directory, String(index)),
+        pages: [{ input: file("cafe.json"), route: "/caf%C3%A9/" }],
+        clientSite: client.directory, clientRoutes: ["/caf%C3%A9/"] }), /hydration schema is unavailable/);
+    }
+    for (const invalid of [null, {}, [{ build: "x", template: "v1", schema: 0 }],
+      [{ build: "x", template: "v1", schema: 1, viewFormat: 0 }],
+      [{ build: "x", template: "v1", schema: 1 }, { build: "x", template: "v1", schema: 1 }]]) {
+      assert.throws(() => hydrationSchemas(invalid), /hydration schema/);
+    }
+  } finally {
+    await client.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test("static serving redirects canonical pages and never falls back for missing paths", async () => {
   const artifact = await copyArtifact(file("interactive"));
   const server = await serveStatic(artifact.directory);
@@ -126,4 +155,41 @@ test("static serving redirects canonical pages and never falls back for missing 
     assert.equal((await fetch(server.url + "/guide/", { method: "POST" })).status, 405);
     assert.equal((await fetch(server.url + "/favicon.svg")).headers.get("cache-control"), "no-cache");
   } finally { await server.close(); await artifact.close(); }
+});
+
+
+test("static pages retain bounded worker names and reject undeclared or nonlocal chunks", async () => {
+  const client = await copyArtifact(file("client"));
+  const directory = await mkdtemp(join(tmpdir(), "lean-web-static-workers-"));
+  const manifestPath = join(client.directory, "manifests/assets.json");
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
+  await chmod(manifestPath, 0o600);
+  const asset = manifest.assets.find(asset => asset.path.endsWith(".mjs") && asset.immutable);
+  assert.ok(asset);
+  const workers = Object.fromEntries(["compute", "__proto__", "constructor"].map(name => [name, "/" + asset.path]));
+  try {
+    await writeFile(manifestPath, JSON.stringify({ ...manifest, workers }));
+    const output = join(directory, "valid");
+    await buildPages({ ...base, clientSite: client.directory, output });
+    for (const name of ["assets.json", "build.json"]) {
+      const value = JSON.parse(await readFile(join(output, "manifests", name), "utf8"));
+      assert.deepEqual(value.workers, workers);
+      assert.ok(Object.hasOwn(value.workers, "__proto__"));
+    }
+    let index = 0;
+    for (const [invalid, message] of [
+      [[], /Invalid client worker manifest/],
+      [null, /Invalid client worker manifest/],
+      [{ "bad name": "/" + asset.path }, /Invalid client worker asset/],
+      [{ compute: "https://other.test/worker.mjs" }, /Invalid client worker asset/],
+      [{ compute: "/assets/missing.mjs" }, /undeclared asset/],
+      [{ compute: "/assets/../private.mjs" }, /Invalid static output/],
+      [{ compute: "/" + asset.path + "?query" }, /Invalid client worker asset/],
+      [{ compute: 1 }, /Invalid client worker asset/],
+    ]) {
+      await writeFile(manifestPath, JSON.stringify({ ...manifest, workers: invalid }));
+      await assert.rejects(buildPages({ ...base, clientSite: client.directory,
+        output: join(directory, "invalid-" + index++) }), message);
+    }
+  } finally { await client.close(); await rm(directory, { recursive: true, force: true }); }
 });

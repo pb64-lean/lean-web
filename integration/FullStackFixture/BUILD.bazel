@@ -1,11 +1,16 @@
 load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library")
 load("//build:javascript.bzl", "lean_js_module")
 load("//build:site.bzl", "static_site")
+load("//build:native-server.bzl", "native_server")
+load("//build:release.bzl", "release")
 load("//build:browser.bzl", "browser_test")
+
+exports_files(["suite.mjs"], visibility = ["//integration/NodeFixture:__pkg__"])
 load("//build:node.bzl", "node_test")
 
 lean_library(
     name = "Program",
+    visibility = ["//integration/NodeFixture:__pkg__"],
     srcs = ["Program.lean"],
     strip_module_prefix = "integration",
     deps = ["//lean/Web/Render", "//lean/Web/Browser", "//lean/Web/Forms:Controls", "//lean/Web/Remote", "//lean/Web/Route"],
@@ -45,14 +50,46 @@ lean_js_module(
 
 static_site(
     name = "client",
+    visibility = ["//integration/NodeFixture:__pkg__"],
     entry = "main.mjs",
     template = "client.html",
     srcs = ["style.css", ":program", "//runtime:browser"],
+    hydration_schemas = [{"build": "full-stack-fixture", "template": "counter-v1", "schema": 1}],
+)
+
+native_server(
+    name = "deployment",
+    executable = ":server",
+    site = ":client",
+)
+
+release(
+    name = "release",
+    artifact = ":deployment",
+    checks = [":deployment_test", ":assembly_test"],
 )
 
 browser_test(
     name = "browser_test",
     size = "medium",
     src = "browser.test.mjs",
-    data = [":server", ":client", "//runtime/Test:browser.mjs"],
+    data = ["suite.mjs", ":server", ":client", "//runtime/Test:browser.mjs"],
+)
+
+browser_test(
+    name = "deployment_test",
+    size = "medium",
+    src = "deployment.test.mjs",
+    data = ["suite.mjs", ":deployment", ":client", "//runtime/Test:browser.mjs"],
+)
+
+node_test(
+    name = "assembly_test",
+    size = "medium",
+    src = "//build:native-server.test.mjs",
+    data = [
+        ":server", ":deployment", "//build:native-server.mjs", "//runtime:version.mjs",
+        "//lean/Web/Compiler/Tool:profile", "//:assurance_manifest",
+        "@lean_web_native_runtime//:runtime.json", "@lean_web_native_runtime//:files",
+    ],
 )

@@ -39,11 +39,61 @@ filegroup(
         "islands.mjs",
         "mount.mjs",
         "patch.mjs",
+        "raw-html.mjs",
         "router.mjs",
         "scheduler.mjs",
         "tree.mjs",
         ":lean",
     ],
+)
+
+filegroup(
+    name = "server",
+    srcs = ["server.mjs", "server-scope.mjs", "server-task.mjs", "server-site.mjs", ":lean"],
+)
+
+filegroup(
+    name = "development",
+    srcs = ["replay.mjs", "reload.mjs", "inspector.mjs", "effects.mjs"],
+)
+
+node_test(
+    name = "replay_test",
+    size = "small",
+    src = "replay.test.mjs",
+    data = [":development", "scheduler.mjs"],
+)
+
+node_test(
+    name = "reload_test",
+    size = "small",
+    src = "reload.test.mjs",
+    data = ["reload.mjs"],
+)
+
+filegroup(
+    name = "worker",
+    srcs = ["worker.mjs", "worker-host.mjs", "worker-protocol.mjs", "worker-transfer.mjs", "effects.mjs", "version.mjs"],
+)
+
+node_test(
+    name = "worker_test",
+    size = "small",
+    src = "worker.test.mjs",
+    data = [":worker"],
+)
+
+node_test(
+    name = "server_scope_test",
+    size = "small",
+    src = "server-scope.test.mjs",
+    data = ["server-scope.mjs"],
+)
+
+node_test(
+    name = "server_assembly_test",
+    src = "//build:server.test.mjs",
+    data = ["//build:server.mjs", ":version.mjs", "//lean/Web/Compiler/Tool:profile", "@lean_web_node//:bin/esbuild"],
 )
 
 node_test(

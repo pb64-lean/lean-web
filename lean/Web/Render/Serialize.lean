@@ -229,6 +229,11 @@ private def render (fuel : Nat) (context : Context) (view : Html Msg) : Except D
   | .foreign boundary =>
       let content ← render (Msg := Msg) fuel context (.element boundary.host boundary.attributes boundary.properties [] [])
       return comment (marker "foreign" [boundary.identity, boundary.adapter]) ++ content
+  | .raw boundary =>
+      unless boundary.valid do throw (issue context "raw-html-boundary")
+      if boundary.server == .reject then throw (issue context "raw-html-server")
+      let content ← render (Msg := Msg) fuel context (.element boundary.host boundary.attributes [] [] [])
+      return comment (marker "raw" [boundary.identity]) ++ content
   | .located source content =>
       let content ← render fuel { context with source := some source } content
       return wrap "located" [] content

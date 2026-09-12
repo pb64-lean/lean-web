@@ -82,6 +82,7 @@ def lower : Html Msg → View Msg
   | .located source content => .located source (lower content)
   | .control binding content => .control binding (lower content)
   | .form binding content => .form binding (lower content)
+  | .raw boundary => .dynamic (.raw boundary)
 termination_by html => sizeOf html
 decreasing_by
   all_goals

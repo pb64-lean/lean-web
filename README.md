@@ -28,6 +28,7 @@ bazel test //...
 | `//lean/Web/Runtime/Test:runtime_test` | Preparation, ownership, cancellation, and dispatch ordering |
 | `//lean/Web/Runtime/Test:tree_test` | Nested component transitions, keyed ownership, and queued outputs |
 | `//lean/Web/Html:model_test` | Typed HTML and structural validation |
+| `//integration/RawHtmlFixture:browser_test` | Opaque HTML regions, sanitizer failures, Trusted Types, and hydration |
 | `//lean/Web/Codec:model_test` | Bounded JSON, typed codecs, schemas, and refined validation |
 | `//lean/Web/Forms:model_test` | Editing, composition, replacement, validation, and deferred order |
 | `//lean/Web/Route/Test:route_test` | Typed paths, queries, normalization, and overlap checks |
@@ -46,12 +47,17 @@ bazel test //...
 | `//integration/NativeServerFixture:http_test` | Native HTTP, streaming, deadlines, disconnects, and shutdown |
 | `//integration/FullStackFixture:browser_test` | Native SSR, same-origin typed API calls, hydration, and shutdown |
 | `//integration/FullStackFixture:site_test` | Native hosting of asset and page manifests |
+| `//integration/NodeFixture:browser_test` | Bundled Node hosting of the shared full-stack application |
+| `//integration/NodeFixture:task_test` | Typed server tasks, cancellation, bounded execution, and cleanup |
+| `//integration/WorkerFixture:browser_test` | Typed worker calls, transfer ownership, restart, and cancellation |
+| `//integration/ReleaseFixture:release_test` | Artifact-bound checks and rejection of a failing release |
 | `//lean/Web/Render:model_test` | HTML serialization, parser contexts, and typed startup envelopes |
 | `//integration/HydrationFixture:browser_test` | Draft adoption, startup validation, and independent islands |
 | `//integration/RenderFixture:pages_test` | Deterministic native pages, declared inputs, and asset manifests |
 | `//integration/RenderFixture:browser_test` | Static navigation and lazy hydration from built output |
 | `//integration/BenchmarkFixture:ssr_smoke_test` | Native-rendered islands and scoped disposal |
 | `//integration/DevFixture:development_test` | Rebuild errors, reloads, and application process lifecycle |
+| `//integration/DevFixture:state_browser_test` | Dependent-state migration/reset and captured-outcome replay |
 | `//lean/Web/Compiler:compiler_test` | Pinned Lean IR intake and dependency checks |
 | `//lean/Web/Compiler:emit_test` | JavaScript emission and unsupported-input diagnostics |
 | `//lean/Web/Compiler:source_map_test` | Source-map encoding and position checks |
@@ -180,6 +186,28 @@ list order in pure state. Invalid drafts survive validation and props changes.
 and provides navigation effects. Use `open scoped Web.Syntax` for `html!` and
 `component!`; both generate ordinary public Lean definitions.
 
+`Html.raw` creates an opaque region with a stable identity and a supported HTML
+host. Select `.deliberatelyTrusted markup` or `.sanitize name input`; supply named
+synchronous sanitizers through the mount's `renderer.rawHtml.sanitizers` option. On browsers
+with Trusted Types, pass an application-created `renderer.rawHtml.trustedTypesPolicy`.
+`requireTrustedTypes: true` rejects platforms without that facility. Failed
+sanitization leaves the committed DOM intact. Framework-managed children and
+controls cannot enter a raw region. SSR rejects these regions unless the boundary
+selects `.placeholder`, which renders an empty host for client initialization.
+
+`Web.Worker.Procedure` declares named request, response, and application-error
+schemas, byte limits, timeout, and transfer policy. `Worker.call` constructs a
+typed task; `Procedure.serve` supplies the worker-side computation. Compile its
+entry with `target = "worker"` and `Web.Worker.exports`, and start it with
+`startWorkerServer`. Declare `static_site(worker_entries = {"worker.mjs": "compute"})`
+and import its hashed URL from `lean-web:workers`. The caller uses
+`createWorkerInterpreter` with explicit active/pending limits and restart policy,
+and registers pool disposal with its root scope. Active cancellation terminates
+the worker, including synchronous computation; it does not run worker cleanup.
+Copy is the default. Move transfers a separately owned copy and rejects reuse of
+the detached buffer. The [worker fixture](integration/WorkerFixture/BUILD.bazel)
+shows the complete caller and worker wiring.
+
 `Web.Codec.Schema` gives wire data an explicit name and version. Decoding checks
 UTF-8, byte/depth/collection limits, duplicate fields, and schema compatibility
 before application validation. `Codec.nat` and `Codec.int` encode tagged decimal
@@ -203,13 +231,22 @@ HTML fallback for direct navigation and exclusions for assets and APIs.
 Assembly targets default to Bazel's `testonly` attribute because the pinned
 assurance report is produced by a test target; their output is deployable.
 
+Use `release` from [`build/release.bzl`](build/release.bzl) for a checked deployment
+directory. Its `artifact` is one assembled site or server, and every `checks`
+target must be a test that depends on that artifact. `bazel run :release -- OUTPUT`
+runs those tests and the exact framework assurance target with strict lockfiles,
+compares the included assurance report, and copies the tested bytes only after
+all checks pass. The private `manifests/release.json` identifies the checks and
+file hashes. Existing output directories are rejected. Deployment must retain
+old referenced hashed assets for its configured cache lifetime.
+
 Browser tests use Playwright 1.50.1 with pinned Chromium 133.0.6943.16, Firefox
 134.0, and WebKit 18.2. The validated host is Linux x86-64 using the pinned Nix
 browser packages and Mesa software rendering. Asset bundling uses esbuild 0.24.0.
 Synthetic composition tests do not establish real OS IME behavior. The pinned
 Linux WebKit fixture matches plain-input behavior but does not expose native undo;
-Chromium and Firefox exercise undo and redo. Worker and WebAssembly backends are
-unsupported.
+Chromium and Firefox exercise undo and redo. Workers use the JavaScript profile;
+WebAssembly is an optional, unselected target.
 
 ## Server rendering and hydration
 
@@ -219,6 +256,13 @@ initial state without calling `activate` or interpreting browser plans.
 script-safe JSON using explicit codecs for public initialization and snapshot
 data. `Render.Envelope` includes build, ABI, protocol, schema, root, template, view
 format, and deterministic boundary paths from `Render.paths`.
+
+Declare selected identities with `static_site(hydration_schemas = [{"build":
+"site-build", "template": "page-v1", "schema": 1}])`. Build manifests include their
+ABI, hydration protocol, and view format. A static renderer reports its selected
+`hydrationSchemas` in the page JSON; `Render.Identity.hydrationSchema` constructs
+one entry. Page assembly checks these against the client declarations and lists
+the schemas selected by each route.
 
 Envelope mode is explicit: `initialize` derives state with `init`; `restore`
 uses validated snapshot restoration and skips `init`. Export
@@ -311,6 +355,37 @@ supports applications that supply their own page and API routing. The
 [`native server fixture`](integration/NativeServerFixture/Program.lean) demonstrates
 typed endpoints, authentication, public files, streaming, and shutdown.
 
+The Node adapter compiles `Web.Server.JavaScript.exports` with `target = "server"`.
+`createNodeServer(api, handler, options)` uses the shared Lean request, response,
+authentication, and origin checks. Its handler receives a request scope,
+authority, and validated request. `createServerEndpointHandler` decodes typed
+endpoint inputs and runs the compiled task through a supplied interpreter with operation limits and
+budgeted yields. Scope cancellation is cooperative for application JavaScript.
+`loadServerSite` loads the same declared public assets and route behavior as
+native `Site.load`.
+
+`node_server` in [`build/server.bzl`](build/server.bzl) bundles an explicit entry
+and `srcs`, with optional `site` and `private_files`. It emits `server/main.mjs`,
+private source maps/data/manifests, and the selected `public/` assets. Production
+runs that entry with Node 22.16 and an application-selected artifact directory;
+the Bazel launcher supplies `LEAN_WEB_SERVER_ARTIFACT`. The
+[Node fixture](integration/NodeFixture/BUILD.bazel) runs the shared SSR, typed API,
+hydration, authorization, and shutdown scenarios against this bundle.
+
+| Compatibility field | Supported value | Mismatch handling |
+| --- | --- | --- |
+| Lean compiler | Revision `24bef91f9a20a45f074729e869461d374687de1c`, 64-bit | Backend build fails for another revision or width |
+| JavaScript runtime ABI | 1; browser, worker, server | Generated profile is checked before mounting or serving |
+| HTML/view format and browser bindings | 4 | Bridge and hydration reject mismatched views |
+| Hydration protocol | 1; application build/template/schema declared explicitly | Preserve static root or use explicit replacement after payload validation |
+| Node server bindings | 1; Node 22.16 | Server startup rejects incompatible compiled bindings |
+| Worker protocol | 1; versioned procedure schemas | Reject mismatched messages; restart creates a fresh session |
+| HTTP and application schemas | Explicit `Codec.Schema` name/version per endpoint; `web.remote.failure` version 1 | Decode rejects unsupported versions; endpoint changes select a new version |
+
+Serialized state is decoded through its declared schema. A format change requires
+an explicit migration or reset; matching a Lean type name does not establish
+serialized compatibility.
+
 ## Development
 
 Run the development example with:
@@ -333,6 +408,24 @@ error and retains the static artifact, without restarting the old process.
 call `connect(app)`, and use `mountInspector` for the panel. Optional `projectView`
 supplies named regions for change display. See
 [`DevFixture/main.mjs`](integration/DevFixture/main.mjs) for cleanup on reload.
+
+The optional `//runtime:development` files provide explicit state installation and
+replay. `captureReload` encodes a versioned snapshot; `installReload` decodes or
+migrates it, checks an application invariant, disposes old scopes, and mounts a
+fresh session. Failed compatibility checks call the required visible-reset
+callback and initialize fresh state. These helpers do not change the development
+command's default fresh reload.
+
+`createReplayCapture` requires bounded application codecs and state projections.
+Pass external inputs through `capture.input`, wrap the selected interpreters with
+`capture.wrapRegistry`, and attach `capture.trace`; `combineTraces` also retains
+the inspector display. `finish` produces the captured input/outcome timeline.
+`createReplay` uses that timeline with a virtual clock, fresh owner identities,
+and scripted interpreters. It checks order, operation identities, and rendered
+state without selecting real interpreters. Capacity or encoding failures make
+the capture unavailable for replay. The
+[dependent-state fixture](integration/DevFixture/state-client.mjs) shows codecs,
+migration, cleanup, and replay of typed task outcomes.
 
 The Lean source root is `lean/Web/`. The public entry point is
 `lean/Web/Web.lean`, built by `//lean/Web:Web` and exposed through `//:lean_web`.
