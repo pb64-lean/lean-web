@@ -21,7 +21,7 @@
       3000,
       6000
     ],
-    "method": "Static bundled helper; one event-loop yield after every disposal and a final cleanup drain; forced GC each100 cycles; snapshots at fixed milestones. No CPU or network throttle.",
+    "method": "Static bundled helper; one event-loop yield after every disposal and a final cleanup drain; forced GC each 100 cycles; snapshots at fixed milestones. No CPU or network throttle.",
     "environment": {
       "cpu": "AMD Ryzen 9 7950X 16-Core Processor",
       "kernel": "6.12.70",

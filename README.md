@@ -145,6 +145,24 @@ keyed patch path. `Web.IR.ViewStep` pairs a transition with a checked patch, so
 dynamic views use the same reference meaning. Static cloning applies to inert
 templates, with normal rendering for controls, custom elements, and properties.
 
+The performance fixtures retain a reproducible desktop simulation in
+[`profile.json`](integration/BenchmarkFixture/profile.json): Ryzen 9 7950X,
+Linux, pinned Chromium, 6× CPU slowdown, and a 10 Mbit/s, 100 ms network profile.
+This is a simulated configuration, not a physical low-end-device measurement.
+At revision `5fd884f`, the combined browser workload transferred 80,051 gzip bytes
+of JavaScript; counter startup median was 217 ms and keyed editing p95 was 76 ms.
+The fixed 6,000-cycle warmup followed by 1,000 measured mount/dispose cycles passed
+the total-heap trend check, with zero owned resources after every disposal.
+The SSR workload's three islands started in a median 632.1 ms, with editing p95
+at the measurement's conservative 20 ms upper bound. Raw samples, dispersion,
+conditions, and measurement limits are retained in the
+[`browser`](integration/BenchmarkFixture/results/browser-5fd884f.json),
+[`SSR`](integration/BenchmarkFixture/results/ssr-5fd884f.json), and
+[`warmup qualification`](integration/BenchmarkFixture/results/lifetime-qualification.json)
+results. These manual tests run with
+`bazel test //integration/BenchmarkFixture:benchmark_test` and
+`bazel test //integration/BenchmarkFixture:ssr_benchmark_test` on that host profile.
+
 `Html.EventBinding.immediate` selects typed focus, window, clipboard, or extension
 actions during the native event callback. Outcomes enter the component queue.
 Custom capabilities use an explicit `immediateRegistry`, typed text decoding,
