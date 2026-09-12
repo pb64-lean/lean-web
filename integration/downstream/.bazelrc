@@ -1,3 +1,5 @@
 common --enable_bzlmod
 common --lockfile_mode=error
+# Keep editor dependencies and directly selected tests in the same configuration.
+build --experimental_retain_test_configuration_across_testonly
 test --test_output=errors
