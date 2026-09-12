@@ -4,6 +4,7 @@ load("//build:browser.bzl", "browser_test")
 load("//build:site.bzl", "static_site")
 load("//build:dev.bzl", "development")
 load("//build:node.bzl", "node_test")
+load("//build:module-sources.bzl", "module_source_inputs")
 
 lean_library(
     name = "Program",
@@ -69,6 +70,17 @@ browser_test(
     data = [":dist", "inspector.html", "//runtime:browser", "//runtime:inspector.test.mjs", "//build:serve.mjs", "//build:static-handler.mjs", "//runtime/Test:browser.mjs"],
 )
 
+module_source_inputs(
+    name = "development_modules",
+    extractor = "@lean_web_dev_sources//:tar",
+    modules = {
+        "@lean_web_dev_sources//:http-lean.tar": "http-lean",
+        "@lean_web_dev_sources//:http2-lean.tar": "http2-lean",
+        "@lean_web_dev_sources//:lean-process.tar": "lean-process",
+        "@lean_web_dev_sources//:tls13-lean.tar": "tls13-lean",
+    },
+)
+
 browser_test(
     name = "development_test",
     size = "large",
@@ -77,6 +89,7 @@ browser_test(
     data = [
         "Program.lean", "Provider.lean", "provider.mjs", "main.mjs", "page.html", "style.css", "BUILD.bazel",
         "//:sdk_sources",
+        ":development_modules",
     ],
 )
 

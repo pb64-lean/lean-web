@@ -7,8 +7,38 @@ module(
     bazel_compatibility = [">=8.0.0"],
 )
 
+bazel_dep(name = "http-lean", version = "0.1.0", repo_name = "http_lean")
+git_override(
+    module_name = "http-lean",
+    remote = "https://github.com/pb64-lean/http-lean.git",
+    commit = "6fa3cb38444ec7875c7d52e8de53082fc3e94222",
+    patches = ["//third_party:http-lean.patch"],
+    patch_strip = 1,
+)
+
+bazel_dep(name = "lean-process", version = "0.1.0", repo_name = "lean_process")
+git_override(
+    module_name = "lean-process",
+    remote = "https://github.com/pb64-lean/lean-process.git",
+    commit = "58552baaf63760c521214291584be2b218b3b439",
+)
+
+bazel_dep(name = "http2-lean", version = "0.1.0", repo_name = "http2_lean", dev_dependency = True)
+bazel_dep(name = "tls13-lean", version = "0.1.0", repo_name = "tls13_lean", dev_dependency = True)
+
+git_override(
+    module_name = "http2-lean",
+    remote = "https://github.com/pb64-lean/http2-lean.git",
+    commit = "4dfaa5686ccdc3e90251d7146496a9708d2752d1",
+)
+git_override(
+    module_name = "tls13-lean",
+    remote = "https://github.com/pb64-lean/tls13-lean.git",
+    commit = "4fa14fe068d9ea17c85294a6a27c224b2de5cddb",
+)
+
 bazel_dep(name = "rules_lean", version = "0.1.0")
-bazel_dep(name = "rules_cc", version = "0.1.1")
+bazel_dep(name = "rules_cc", version = "0.2.17")
 archive_override(
     module_name = "rules_lean",
     integrity = "sha256-uOKwWzQTFRRrLlL70Vl/LYGln6g+Kx7in5bGr01GkV8=",
@@ -51,3 +81,15 @@ use_repo(native, "lean_web_native_runtime")
 
 system_input = use_extension("//integration/SystemInputFixture:tools.bzl", "system_input")
 use_repo(system_input, "lean_web_system_input")
+
+module_sources = use_extension("//build:module-sources.bzl", "module_snapshots", dev_dependency = True)
+module_sources.snapshot(
+    name = "lean_web_dev_sources",
+    modules = {
+        "@http_lean//:MODULE.bazel": "http-lean",
+        "@http2_lean//:MODULE.bazel": "http2-lean",
+        "@lean_process//:MODULE.bazel": "lean-process",
+        "@tls13_lean//:MODULE.bazel": "tls13-lean",
+    },
+)
+use_repo(module_sources, "lean_web_dev_sources")

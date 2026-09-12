@@ -39,10 +39,23 @@ test("real incremental Bazel development, errors, fresh reload and server lifeti
   const outputBase = join(directory, "bazel-output");
   await mkdir(join(workspace, "integration/DevFixture"), { recursive: true });
   for (const file of ["MODULE.bazel", "MODULE.bazel.lock", "BUILD.bazel", ".bazelversion", "lean-toolchain", "LICENSE", "README.md"]) await cp(new URL(file, sdk), join(workspace, file), { dereference: true });
-  for (const folder of ["lean", "runtime", "build"]) await cp(new URL(folder, sdk), join(workspace, folder), { recursive: true, dereference: true });
+  for (const folder of ["lean", "runtime", "build", "third_party"]) await cp(new URL(folder, sdk), join(workspace, folder), { recursive: true, dereference: true });
   for (const file of ["Program.lean", "Provider.lean", "provider.mjs", "main.mjs", "page.html", "style.css", "BUILD.bazel"]) await cp(new URL(file, import.meta.url), join(workspace, "integration/DevFixture", file), { dereference: true });
   assert.equal((await lstat(join(workspace, "integration/DevFixture/Program.lean"))).isSymbolicLink(), false);
-  await writeFile(join(workspace, ".bazelrc"), "common --enable_bzlmod\ncommon --lockfile_mode=error\nbuild --jobs=4\n");
+  const moduleSources = JSON.parse(await readFile(new URL("development_modules.json", import.meta.url), "utf8"));
+  const runfiles = process.env.RUNFILES_DIR || process.env.TEST_SRCDIR;
+  assert.ok(runfiles, "source archives are declared Bazel test inputs");
+  const overrides = [];
+  for (const module of moduleSources.modules) {
+    const destination = join(directory, "modules", module.name);
+    await mkdir(destination, { recursive: true });
+    const unpack = spawnManaged([join(runfiles, moduleSources.extractor), "-xf", join(runfiles, module.archive), "-C", destination]);
+    await unpack.started;
+    const result = await unpack.closed;
+    assert.equal(result.code, 0, `extract ${module.name}: ${JSON.stringify(result)}`);
+    overrides.push(`common --override_module=${module.name}=${destination}`);
+  }
+  await writeFile(join(workspace, ".bazelrc"), ["common --enable_bzlmod", "common --lockfile_mode=error", "build --jobs=4", ...overrides, ""].join("\n"));
   const eventsFile = join(workspace, "server-events.jsonl");
   await writeFile(join(workspace, "server.mjs"), `import { appendFileSync } from 'node:fs';
 const append = kind => appendFileSync(${JSON.stringify(eventsFile)}, JSON.stringify({kind,pid:process.pid,artifact:process.env.LEAN_WEB_DEV_ARTIFACT})+'\\n');
@@ -141,7 +154,7 @@ console.log('SERVER_READY');setInterval(()=>{},1000);
         host: { os: platform(), release: release(), arch: arch(), cpu: cpus()[0]?.model, logicalCpus: cpus().length, memoryBytes: totalmem() },
         tools: { node: process.version, bazel: (await readFile(join(workspace, ".bazelversion"), "utf8")).trim(),
           playwright: tools.configuration.playwright, browsers: versions, compiler: profile },
-        conditions: { initialActionCache: "Fresh isolated Bazel output base; Nix store and repository downloads may be reused",
+        conditions: { initialActionCache: "Fresh isolated Bazel output base; Git module sources are declared test inputs; Nix store and public repository downloads may be reused",
           sourceIsolation: "SDK sources copied before startup; edits apply only to temporary fixture files",
           workload: "Three browsers open during initial build; timings include debounce, static snapshot, and application process startup",
           hostIsolation: "Other host workloads are not excluded", unchangedTheoremOutputs: true },
