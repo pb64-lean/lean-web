@@ -1,6 +1,15 @@
 namespace Web.Integration.StringFixture
 
 @[noinline]
+def hashText (text : String) : UInt64 := text.hash
+
+def hashInputs : List String :=
+  (List.range 41).map (fun size => String.ofList (List.replicate size 'x')) ++
+  ["a\x00b", "🦀", "é", "é", "Content-Type", "x-request-id", "a🦀éz🦀éz"]
+
+def hashResults : List String := hashInputs.map (fun value => toString (hashText value))
+
+@[noinline]
 def copyBytes (source destination : Array UInt8) (sourceOffset destinationOffset length : Nat)
     (exact : Bool) : Array UInt8 :=
   (ByteArray.copySlice ⟨source⟩ sourceOffset ⟨destination⟩ destinationOffset length exact).data

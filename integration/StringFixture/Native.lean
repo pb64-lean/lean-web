@@ -6,6 +6,8 @@ def main (arguments : List String) : IO Unit := do
   | [output] =>
     IO.FS.writeFile output
       (Lean.Json.mkObj [
+        ("hashInputs", Lean.toJson Web.Integration.StringFixture.hashInputs),
+        ("hashes", Lean.toJson Web.Integration.StringFixture.hashResults),
         ("copies", Lean.toJson (Web.Integration.StringFixture.copyResults.map (·.map UInt8.toNat))),
         ("bytes", Lean.toJson Web.Integration.StringFixture.byteResults),
         ("slices", Lean.toJson Web.Integration.StringFixture.sliceResults)]).compress

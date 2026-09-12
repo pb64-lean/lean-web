@@ -27,6 +27,8 @@ lean_js_module(
     name = "program",
     imports = ["StringFixture.Program"],
     exports = {
+        "hashText": "Web.Integration.StringFixture.hashText",
+        "hashResults": "Web.Integration.StringFixture.hashResults",
         "copyBytes": "Web.Integration.StringFixture.copyBytes",
         "copyResults": "Web.Integration.StringFixture.copyResults",
         "compareBytes": "Web.Integration.StringFixture.compareBytes",

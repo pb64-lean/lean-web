@@ -280,6 +280,7 @@ def supportedForeignSymbols : Array String := #[
   "lean_string_foldl",
   "lean_string_from_utf8_unchecked",
   "lean_string_get_byte_fast",
+  "lean_string_hash",
   "lean_string_is_valid_pos",
   "lean_string_isempty",
   "lean_string_length",

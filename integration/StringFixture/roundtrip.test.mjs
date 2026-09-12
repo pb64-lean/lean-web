@@ -82,3 +82,10 @@ test("all valid spans compare their exact UTF-8 bytes", () => {
     }
   }
 });
+
+
+test("compiled string hashing matches native Lean across UTF-8 and block boundaries", async () => {
+  const native = JSON.parse(await readFile(new URL("./native.json", import.meta.url), "utf8"));
+  assert.deepEqual(native.hashInputs.map(value => String(generated.hashText(value))), native.hashes);
+  assert.deepEqual(listToArray(generated.hashResults()), native.hashes);
+});

@@ -7,6 +7,30 @@ const lossyDecoder = new TextDecoder("utf-8", { ignoreBOM: true });
 const maxSmallNat = (1n << 63n) - 1n;
 const bool = value => value ? 1 : 0;
 
+// Lean's pinned 64-bit runtime hashes UTF-8 bytes with MurmurHash64A and seed 11.
+export function lean_string_hash(value) {
+  const bytes = encoder.encode(value);
+  const multiplier = 0xc6a4a7935bd1e995n;
+  const multiply = number => BigInt.asUintN(64, number * multiplier);
+  let result = 11n ^ multiply(BigInt(bytes.length));
+  let offset = 0;
+  while (offset + 8 <= bytes.length) {
+    let block = 0n;
+    for (let index = 0; index < 8; index++) block |= BigInt(bytes[offset + index]) << BigInt(index * 8);
+    block = multiply(block);
+    block ^= block >> 47n;
+    result = multiply(result ^ multiply(block));
+    offset += 8;
+  }
+  if (offset < bytes.length) {
+    let tail = 0n;
+    for (let index = offset; index < bytes.length; index++) tail |= BigInt(bytes[index]) << BigInt((index - offset) * 8);
+    result = multiply(result ^ tail);
+  }
+  result = multiply(result ^ (result >> 47n));
+  return result ^ (result >> 47n);
+}
+
 export function stringFromJs(value) {
   if (typeof value !== "string") throw new LeanRuntimeError("conversion", "JavaScript string expected");
   for (let index = 0; index < value.length; index++) {
