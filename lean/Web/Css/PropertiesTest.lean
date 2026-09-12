@@ -78,6 +78,8 @@ private def mainTests : IO Unit := do
   assertInvalid "gradient with one stop" (background (linearGradient (deg 90) #[red]))
   assertInvalid "layered gradient with one stop" (background (backgroundLayers
     #[{ image := repeatingLinearGradient (deg 90) #[red] }]))
+  assertInvalid "negative layered background size" (background (backgroundLayers
+    #[{ size := BackgroundSize.axes (px (-1)) .auto }]))
   assertInvalid "radial gradient with one stop" (background (radialGradient .center #[blue]))
   assertInvalid "negative width" (width (px (-1)))
   assertInvalid "none width" (width .none)

@@ -1345,7 +1345,7 @@ def backgroundLayers (layers : Array BackgroundLayer) (color : Color := transpar
   | [] => ⟨color.value, []⟩
   | last :: rest =>
       ⟨.comma ((rest.reverse.map toValue) ++ [.space [toValue last, color.value]]),
-        layers.toList.flatMap fun layer => layer.image.errors⟩
+        layers.toList.flatMap fun layer => layer.image.errors ++ nonnegative layer.size⟩
 
 structure StackLevel where
   value : Value
