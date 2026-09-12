@@ -9,9 +9,16 @@ package «lean-web» where
 @[default_target]
 lean_lib Web where
   srcDir := "lean/Web"
-  roots := #[`Web, `Core, `Html, `IR, `Runtime, `Compiler]
+  roots := #[`Web, `Core, `Html, `IR, `Runtime, `Compiler, `Browser, `Policy]
   globs := #[
     .one `Web,
+    .one `Browser.Browser,
+    .one `Browser.Event,
+    .one `Browser.Exports,
+    .one `Browser.Html,
+    .one `Browser.Program,
+    .one `Browser.Task,
+    .one `Browser.Tree,
     .one `Core.Core,
     .one `Core.Effect,
     .one `Core.Plan,
@@ -23,9 +30,17 @@ lean_lib Web where
     .one `Html.Map,
     .one `Html.Model,
     .one `Html.ModelTheorems,
+    .one `Html.Security,
     .one `Html.Types,
     .one `IR.Model,
     .one `IR.ModelTheorems,
+    .one `Policy.Policy,
+    .one `Policy.Types,
+    .one `Policy.Queue,
+    .one `Policy.QueueTheorems,
+    .one `Policy.Debounce,
+    .one `Policy.Retry,
+    .one `Policy.Timer,
     .one `Runtime.Delivery,
     .one `Runtime.DeliveryTheorems,
     .one `Runtime.Component,
@@ -79,11 +94,34 @@ lean_exe compiler_emit_test where
   srcDir := "lean/Web"
   root := `Compiler.EmitTest
 
+lean_exe compiler_profile where
+  srcDir := "lean/Web"
+  root := `Compiler.Tool.Profile
+
+lean_exe browser_test where
+  srcDir := "lean/Web"
+  root := `Browser.BrowserTest
+
+lean_exe policy_test where
+  srcDir := "lean/Web"
+  root := `Policy.Test.Main
+
+lean_lib BrowserTestFixture where
+  srcDir := "lean/Web"
+  roots := #[`Browser.Test.Fixture]
+  globs := #[.one `Browser.Test.Fixture]
+
 lean_lib IntegrationFixture where
   srcDir := "integration"
-  roots := #[`CompilerFixture.Program]
-  globs := #[.one `CompilerFixture.Program]
+  roots := #[`CompilerFixture.Program, `BrowserFixture.Program, `TreeBrowserFixture.Program, `PolicyFixture.Program,
+    `StringFixture.Program]
+  globs := #[.one `CompilerFixture.Program, .one `BrowserFixture.Program, .one `TreeBrowserFixture.Program,
+    .one `PolicyFixture.Program, .one `StringFixture.Program]
 
 lean_exe compiler_fixture_native where
   srcDir := "integration"
   root := `CompilerFixture.Native
+
+lean_exe string_fixture_native where
+  srcDir := "integration"
+  root := `StringFixture.Native

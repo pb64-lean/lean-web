@@ -2,6 +2,8 @@ load("//build:node.bzl", "node_test")
 
 package(default_visibility = ["//visibility:public"])
 
+exports_files(["dom.test.mjs", "mount.test.mjs", "version.mjs"])
+
 filegroup(
     name = "lean",
     srcs = [
@@ -12,6 +14,7 @@ filegroup(
         "lean.mjs",
         "strings.mjs",
         "values.mjs",
+        "version.mjs",
     ],
 )
 
@@ -20,4 +23,31 @@ node_test(
     size = "small",
     src = "lean.test.mjs",
     data = [":lean"],
+)
+
+filegroup(
+    name = "browser",
+    srcs = [
+        "bridge.mjs",
+        "dom.mjs",
+        "effects.mjs",
+        "mount.mjs",
+        "scheduler.mjs",
+        "tree.mjs",
+        ":lean",
+    ],
+)
+
+node_test(
+    name = "scheduler_test",
+    size = "small",
+    src = "scheduler.test.mjs",
+    data = ["effects.mjs", "scheduler.mjs"],
+)
+
+node_test(
+    name = "effects_test",
+    size = "small",
+    src = "effects.test.mjs",
+    data = ["effects.mjs"],
 )

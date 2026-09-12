@@ -1,0 +1,46 @@
+namespace Web.Integration.StringFixture
+
+@[noinline]
+def compareBytes (left right : String) (leftStart rightStart length : Nat) : Nat :=
+  if hl : (⟨length⟩ : String.Pos.Raw).offsetBy ⟨leftStart⟩ ≤ left.rawEndPos then
+    if hr : (⟨length⟩ : String.Pos.Raw).offsetBy ⟨rightStart⟩ ≤ right.rawEndPos then
+      if String.Slice.Pattern.Internal.memcmpStr left right ⟨leftStart⟩ ⟨rightStart⟩ ⟨length⟩ hl hr then 1 else 0
+    else 2
+  else 2
+
+@[noinline]
+def slicedPredicates (left right : String) (leftSkip leftTake rightSkip rightTake : Nat) : Nat :=
+  let input := (left.drop leftSkip).take leftTake
+  let pattern := (right.drop rightSkip).take rightTake
+  (if input.startsWith pattern then 1 else 0) + (if input.endsWith pattern then 2 else 0)
+
+def byteResults : List Nat := [
+  compareBytes "onclick" "on" 0 0 2,
+  compareBytes "on" "onclick" 0 0 3,
+  compareBytes "a🦀éz" "x🦀éy" 1 1 7,
+  compareBytes "🦀" "😀" 0 0 2,
+  compareBytes "🦀" "😀" 0 0 3,
+  compareBytes "🦀" "😀" 3 3 1,
+  compareBytes "é" "ê" 1 1 1,
+  compareBytes "é" "é" 0 0 2,
+  compareBytes "a\x00b" "x\x00b" 1 1 2,
+  compareBytes "a\x00b" "a\x00c" 0 0 3,
+  compareBytes "🦀" "é" 4 2 0,
+  compareBytes "" "" 0 0 0,
+  compareBytes "" "x" 1 0 0,
+  compareBytes "a" "a" 0 0 2,
+  compareBytes "abc" "xyz" 9007199254740993 0 0,
+  compareBytes "abc" "xyz" 0 0 18446744073709551616]
+
+def sliceResults : List Nat := [
+  slicedPredicates "a🦀éz" "x🦀éy" 1 3 1 3,
+  slicedPredicates "a🦀éz" "x🦀y" 1 3 1 1,
+  slicedPredicates "a🦀éz" "x́y" 1 3 1 1,
+  slicedPredicates "a🦀éz" "xéy" 1 3 1 2,
+  slicedPredicates "aéz" "xéy" 1 1 1 2,
+  slicedPredicates "a\x00bz" "x\x00y" 1 2 1 1,
+  slicedPredicates "abc" "xyz" 99 10 99 10,
+  slicedPredicates "abc" "xyz" 0 3 99 10,
+  slicedPredicates "abc" "xyz" 99 10 0 3]
+
+end Web.Integration.StringFixture

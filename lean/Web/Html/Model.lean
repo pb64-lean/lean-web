@@ -1,4 +1,4 @@
-import Html.Types
+import Html.Security
 
 namespace Web
 
@@ -58,6 +58,7 @@ def firstDuplicate : List String → Option String
 inductive ValidationIssue where
   | duplicateKey (identity key : String)
   | passiveCancellation (name : ElementName) (eventType : EventType)
+  | content (issue : ContentIssue)
   deriving DecidableEq, Repr
 
 structure ValidationError where
@@ -77,8 +78,9 @@ private def prependPath (part : String) (errors : List ValidationError) :
 
 def validate : Html Msg → List ValidationError
   | .text _ => []
-  | .element name _ _ events children =>
-      eventIssues name events ++ children.flatMap validate
+  | .element name attributes properties events children =>
+      (contentIssues name attributes properties).map (fun issue => ⟨[], .content issue⟩) ++
+        eventIssues name events ++ children.flatMap validate
   | .fragment children => children.flatMap validate
   | .conditional identity condition whenTrue whenFalse =>
       prependPath identity (validate (if condition then whenTrue else whenFalse))
@@ -90,7 +92,9 @@ def validate : Html Msg → List ValidationError
         prependPath child.1 (validate child.2))
   | .component boundary content =>
       prependPath boundary.slot (prependPath boundary.key (validate content))
-  | .foreign _ => []
+  | .foreign boundary =>
+      (contentIssues boundary.host boundary.attributes boundary.properties).map
+        fun issue => ⟨[], .content issue⟩
   | .located _ content => validate content
 termination_by html => sizeOf html
 decreasing_by

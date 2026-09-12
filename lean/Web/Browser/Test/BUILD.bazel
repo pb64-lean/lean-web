@@ -1,0 +1,37 @@
+load("@rules_lean//lean:defs.bzl", "lean_library")
+load("//build:javascript.bzl", "lean_js_module")
+load("//build:node.bzl", "node_test")
+
+lean_library(
+    name = "Fixture",
+    srcs = ["Fixture.lean"],
+    strip_module_prefix = "lean/Web",
+    deps = ["//lean/Web/Browser"],
+)
+
+lean_js_module(
+    name = "fixture",
+    imports = ["Browser.Test.Fixture", "Browser.Exports"],
+    export_sets = ["Web.Browser.exports"],
+    exports = {
+        "fixtureView": "Web.Browser.TestFixture.view",
+        "fixtureTask": "Web.Browser.TestFixture.task",
+        "fixturePlan": "Web.Browser.TestFixture.plan",
+        "fixtureProgram": "Web.Browser.TestFixture.program",
+        "fixtureStep": "Web.Browser.TestFixture.step",
+        "fixtureCurrent": "Web.Browser.TestFixture.current",
+        "fixtureBranches": "Web.Browser.TestFixture.branches",
+        "fixtureEvents": "Web.Browser.TestFixture.events",
+        "fixtureError": "Web.Browser.TestFixture.error",
+        "fixtureOwners": "Web.Browser.TestFixture.owners",
+    },
+    runtime_module = "../../../../runtime/lean.mjs",
+    deps = [":Fixture", "//lean/Web/Browser:Exports"],
+)
+
+node_test(
+    name = "bridge_test",
+    size = "small",
+    src = "bridge.test.mjs",
+    data = [":fixture", "//runtime:browser"],
+)

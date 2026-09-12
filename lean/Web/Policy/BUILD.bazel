@@ -1,0 +1,18 @@
+load("@rules_lean//lean:defs.bzl", "lean_library")
+
+package(default_visibility = ["//visibility:public"])
+
+lean_library(
+    name = "Policy",
+    srcs = [
+        "Debounce.lean",
+        "Policy.lean",
+        "Queue.lean",
+        "QueueTheorems.lean",
+        "Retry.lean",
+        "Timer.lean",
+        "Types.lean",
+    ],
+    strip_module_prefix = "lean/Web",
+    deps = ["//lean/Web/Core"],
+)

@@ -1,4 +1,8 @@
 exports_files([
+    "browser.bzl",
     "javascript.bzl",
     "node.bzl",
+    "serve.mjs",
+    "site.bzl",
+    "site.mjs",
 ])

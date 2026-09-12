@@ -1,0 +1,91 @@
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { execFileSync } from "node:child_process";
+import { dirname, join, relative, resolve, sep } from "node:path";
+import { tmpdir } from "node:os";
+import { gzipSync } from "node:zlib";
+import { ABI_VERSION, VIEW_FORMAT, WORD_BITS } from "../runtime/version.mjs";
+
+const configuration = JSON.parse(await readFile(process.argv[2], "utf8"));
+const output = resolve(configuration.output);
+const work = await mkdtemp(join(tmpdir(), "lean-web-site-"));
+try {
+  const profile = JSON.parse(execFileSync(resolve(configuration.profile), [], { encoding: "utf8" }));
+  if (profile.runtimeAbi !== ABI_VERSION || profile.viewFormat !== VIEW_FORMAT || profile.wordBits !== WORD_BITS) {
+    throw new Error("Compiler and browser runtime profiles disagree");
+  }
+  const destinations = new Set();
+  for (const file of configuration.files) {
+    const destination = resolve(work, file.to);
+    if (!destination.startsWith(work + sep) || destinations.has(destination)) throw new Error("ambiguous site module path");
+    destinations.add(destination);
+    await mkdir(dirname(destination), { recursive: true });
+    await copyFile(file.from, destination);
+  }
+  const publicDir = join(output, "public");
+  const manifestDir = join(output, "manifests");
+  await mkdir(publicDir, { recursive: true });
+  await mkdir(manifestDir, { recursive: true });
+  const inputEntry = resolve(work, configuration.entry);
+  execFileSync(resolve(configuration.esbuild), [inputEntry, "--bundle", "--minify", "--splitting",
+    "--format=esm", "--platform=browser", "--target=es2022", "--entry-names=app.[hash]",
+    "--chunk-names=chunk.[hash]", "--asset-names=asset.[hash]",
+    ...["svg", "png", "jpg", "jpeg", "gif", "webp", "avif", "woff", "woff2"].map(extension => `--loader:.${extension}=file`),
+    "--out-extension:.js=.mjs", "--outdir=" + join(publicDir, "assets"), "--metafile=" + join(work, "meta.json")],
+  { stdio: ["ignore", "ignore", "pipe"], cwd: work });
+  const metadata = JSON.parse(await readFile(join(work, "meta.json"), "utf8"));
+  const outputPath = path => {
+    const absolute = resolve(work, path);
+    if (!absolute.startsWith(publicDir + sep)) throw new Error("bundle output is outside the public directory");
+    return relative(publicDir, absolute).split(sep).join("/");
+  };
+  const outputs = Object.entries(metadata.outputs);
+  const entries = outputs.filter(([path, value]) => path.endsWith(".mjs") && value.entryPoint && resolve(work, value.entryPoint) === inputEntry);
+  if (entries.length !== 1) throw new Error("static SPA requires one browser entry");
+  const [entryPath, entryMetadata] = entries[0];
+  const publicPaths = outputs.map(([path]) => outputPath(path));
+  const immutable = new Set(publicPaths);
+  const occupied = new Set(["index.html", ...publicPaths]);
+  for (const asset of configuration.publicAssets) {
+    if (typeof asset.to !== "string" || asset.to.startsWith("/") || asset.to.includes("\\") ||
+        asset.to.split("/").some(part => !part || part === "." || part === "..") || occupied.has(asset.to)) {
+      throw new Error("Invalid or conflicting public asset destination");
+    }
+    occupied.add(asset.to);
+    publicPaths.push(asset.to);
+    const destination = join(publicDir, asset.to);
+    await mkdir(dirname(destination), { recursive: true });
+    await copyFile(asset.from, destination);
+  }
+  const entry = outputPath(entryPath);
+  const css = entryMetadata.cssBundle ? [outputPath(entryMetadata.cssBundle)] : [];
+  const lazyChunks = [...new Set(outputs.flatMap(([, value]) => value.imports
+    .filter(imported => imported.kind === "dynamic-import" && !imported.external)
+    .map(imported => outputPath(imported.path))))].sort();
+  let template = await readFile(configuration.template, "utf8");
+  if (template.split("@@ENTRY@@").length !== 2) throw new Error("SPA template requires exactly one @@ENTRY@@ placeholder");
+  const styles = css.map(path => `<link rel="stylesheet" href="/${path}">`).join("\n");
+  if (template.includes("@@STYLES@@")) {
+    if (template.split("@@STYLES@@").length !== 2) throw new Error("SPA template permits one @@STYLES@@ placeholder");
+    template = template.replace("@@STYLES@@", styles);
+  } else if (css.length) {
+    if (!/<\/head\s*>/i.test(template)) throw new Error("SPA styles require a head element or @@STYLES@@ placeholder");
+    template = template.replace(/<\/head\s*>/i, styles + "\n</head>");
+  }
+  await writeFile(join(publicDir, "index.html"), template.replace("@@ENTRY@@", "/" + entry));
+  const assets = [];
+  for (const file of ["index.html", ...publicPaths].sort()) {
+    const bytes = await readFile(join(publicDir, file));
+    assets.push({ path: file, sha256: createHash("sha256").update(bytes).digest("hex"), bytes: bytes.length,
+      gzipBytes: gzipSync(bytes).length, immutable: immutable.has(file) });
+  }
+  const json = (file, value) => writeFile(join(manifestDir, file), JSON.stringify(value, null, 2) + "\n");
+  await json("assets.json", { entry, css, lazyChunks, assets });
+  await json("routes.json", { mode: "spa", fallback: "index.html", exclude: ["/assets/", "/api/"],
+    methods: ["GET", "HEAD"], accepts: "text/html" });
+  await json("build.json", { ...profile, hydrationSchemas: [], esbuild: "0.24.0" });
+  if (configuration.assurance.length !== 1) throw new Error("site requires one JSON assurance report");
+  await copyFile(configuration.assurance[0], join(manifestDir, "assurance.json"));
+} finally {
+  await rm(work, { recursive: true, force: true });
+}

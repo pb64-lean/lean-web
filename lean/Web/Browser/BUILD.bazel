@@ -1,0 +1,39 @@
+load("@rules_lean//lean:defs.bzl", "lean_library", "lean_test")
+
+package(default_visibility = ["//visibility:public"])
+
+lean_library(
+    name = "Browser",
+    srcs = [
+        "Browser.lean",
+        "Event.lean",
+        "Html.lean",
+        "Program.lean",
+        "Task.lean",
+        "Tree.lean",
+    ],
+    strip_module_prefix = "lean/Web",
+    deps = [
+        "//lean/Web/Core",
+        "//lean/Web/Html",
+        "//lean/Web/Runtime",
+    ],
+)
+
+lean_library(
+    name = "Exports",
+    srcs = ["Exports.lean"],
+    strip_module_prefix = "lean/Web",
+    deps = [
+        ":Browser",
+        "//lean/Web/Compiler",
+    ],
+)
+
+lean_test(
+    name = "browser_test",
+    size = "small",
+    srcs = ["BrowserTest.lean"],
+    strip_module_prefix = "lean/Web",
+    deps = [":Browser"],
+)

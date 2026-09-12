@@ -1,6 +1,12 @@
 namespace Web.Compiler.JavaScript
 
 def supportedForeignSymbols : Array String := #[
+  "ceil",
+  "ceilf",
+  "fabs",
+  "fabsf",
+  "floor",
+  "floorf",
   "lean_array_fget",
   "lean_array_fget_borrowed",
   "lean_array_fset",
@@ -269,15 +275,21 @@ def supportedForeignSymbols : Array String := #[
   "lean_string_dec_eq",
   "lean_string_dec_lt",
   "lean_string_eq",
+  "lean_string_foldl",
   "lean_string_from_utf8_unchecked",
   "lean_string_get_byte_fast",
   "lean_string_is_valid_pos",
+  "lean_string_isempty",
   "lean_string_length",
   "lean_string_lt",
+  "lean_string_memcmp",
   "lean_string_mk",
   "lean_string_ne",
   "lean_string_of_usize",
+  "lean_string_offsetofpos",
+  "lean_string_posof",
   "lean_string_push",
+  "lean_string_pushn",
   "lean_string_to_utf8",
   "lean_string_utf8_at_end",
   "lean_string_utf8_byte_size",
@@ -291,6 +303,7 @@ def supportedForeignSymbols : Array String := #[
   "lean_string_utf8_prev",
   "lean_string_utf8_set",
   "lean_string_validate_utf8",
+  "lean_system_platform_nbits",
   "lean_uint16_add",
   "lean_uint16_complement",
   "lean_uint16_dec_eq",
@@ -417,13 +430,8 @@ def supportedForeignSymbols : Array String := #[
   "lean_usize_to_uint8",
   "lean_usize_xor",
   "round",
-  "ceil",
-  "floor",
-  "fabs",
-  "roundf",
-  "ceilf",
-  "floorf",
-  "fabsf"]
+  "roundf"
+]
 
 
 end Web.Compiler.JavaScript

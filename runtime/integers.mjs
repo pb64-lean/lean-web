@@ -3,6 +3,8 @@ import { LeanRuntimeError } from "./errors.mjs";
 const bool = value => value ? 1 : 0;
 const abs = value => value < 0n ? -value : value;
 
+export const lean_system_platform_nbits = () => 64n;
+
 export const lean_nat_succ = value => value + 1n;
 export const lean_nat_add = (left, right) => left + right;
 export const lean_nat_sub = (left, right) => left < right ? 0n : left - right;

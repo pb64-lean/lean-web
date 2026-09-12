@@ -24,7 +24,19 @@ def _node_repository_impl(ctx):
     if version.return_code or version.stdout.strip() != "v22.16.0":
         fail("Expected Node v22.16.0, received " + version.stdout + version.stderr)
     ctx.symlink(prefix + "/bin/node", "bin/node")
-    ctx.file("BUILD.bazel", 'exports_files(["bin/node"], visibility = ["//visibility:public"])\n')
+    bundler = ctx.execute([
+        nix_build, "-I", "nixpkgs=" + str(nix_file),
+        "-E", "import <nixpkgs> { config = {}; overlays = []; }",
+        "-A", "esbuild", "--out-link", str(ctx.path(".esbuild-root")),
+    ], timeout = 3600, quiet = True)
+    if bundler.return_code:
+        fail("Pinned esbuild build failed: " + bundler.stderr)
+    bundler_prefix = bundler.stdout.strip().split("\n")[-1]
+    bundler_version = ctx.execute([bundler_prefix + "/bin/esbuild", "--version"])
+    if bundler_version.return_code or bundler_version.stdout.strip() != "0.24.0":
+        fail("Expected esbuild 0.24.0, received " + bundler_version.stdout + bundler_version.stderr)
+    ctx.symlink(bundler_prefix + "/bin/esbuild", "bin/esbuild")
+    ctx.file("BUILD.bazel", 'exports_files(["bin/node", "bin/esbuild"], visibility = ["//visibility:public"])\n')
 
 _node_repository = repository_rule(
     implementation = _node_repository_impl,

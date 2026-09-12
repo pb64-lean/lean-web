@@ -1,0 +1,9 @@
+load("@rules_lean//lean:defs.bzl", "lean_binary")
+
+lean_binary(
+    name = "profile",
+    srcs = ["Profile.lean"],
+    strip_module_prefix = "lean/Web",
+    deps = ["//lean/Web/Browser", "//lean/Web/Compiler"],
+    visibility = ["//visibility:public"],
+)

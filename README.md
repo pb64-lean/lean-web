@@ -1,7 +1,8 @@
 # lean-web
 
-A Lean 4 library for typed frontend transitions, effects, rendering models, and
-runtime ownership. The public module is `Web`.
+A Lean 4 library that compiles typed frontend transitions and component trees to
+JavaScript, with browser rendering, scoped effects, and static deployment output.
+The public module is `Web`.
 
 The [framework specification](SPEC.md) defines the intended architecture,
 runtime behavior, and implementation milestones.
@@ -29,8 +30,16 @@ bazel test //...
 | `//lean/Web/IR:model_test` | View lowering and reference interpretation |
 | `//lean/Web/Compiler:compiler_test` | Pinned Lean IR intake and dependency checks |
 | `//lean/Web/Compiler:emit_test` | JavaScript emission and unsupported-input diagnostics |
+| `//lean/Web/Browser/Test:bridge_test` | Generated browser accessors and runtime conversion |
+| `//lean/Web/Policy/Test:policy_test` | Typed queues, debounce, retry, and virtual-time execution |
 | `//integration/CompilerFixture:roundtrip_test` | Generated JavaScript compared with native Lean |
+| `//integration/StringFixture:roundtrip_test` | Native/JavaScript UTF-8 slices and byte-range comparisons |
+| `//integration/BrowserFixture:browser_test` | Compiled application, DOM behavior, host mounting, and static output |
+| `//integration/TreeBrowserFixture:browser_test` | Keyed child state, outputs, search, and foreign widget lifetimes |
+| `//integration/PolicyFixture:policy_test` | Compiled Lean policies executing in the JavaScript scheduler |
 | `//runtime:lean_test` | JavaScript value semantics under pinned Node |
+| `//runtime:scheduler_test` | Queue ordering, generations, failure, and cleanup |
+| `//runtime:effects_test` | Scripted outcomes and cancellable monotonic timers |
 | `//:assurance` | Exact checks of the compiled `Web` modules |
 | `//:assurance_manifest` | Text and JSON assurance reports |
 | `//:lean_lsp` | Language server using the Bazel toolchain and library dependencies |
@@ -62,9 +71,45 @@ The backend requires the pinned 64-bit Lean compiler. Its supported primitives
 cover integers, floating-point values, strings, arrays, and closures. Unsupported
 native functions, IO initialization, and IR struct/union types produce build
 errors. Host OS constants are evaluated by Lean's native compiler and can enter
-generated output. Component tree execution has a pure reference scheduler; browser DOM
-patching and effect interpreters remain implementation work defined by `SPEC.md`.
-JavaScript tests use Node 22.16.0 from the pinned Nix package set.
+generated output. JavaScript tests use Node 22.16.0 from the pinned Nix package set.
+
+## Browser applications
+
+[`BrowserFixture`](integration/BrowserFixture/BUILD.bazel) mounts a compiled Lean
+component with a counter, keyed editable rows, and asynchronous search.
+[`TreeBrowserFixture`](integration/TreeBrowserFixture/BUILD.bazel) uses typed child
+components with private drafts, queued outputs, and foreign widgets. Browser
+accessors are exported with `export_sets = ["Web.Browser.exports"]`; host props,
+outputs, and foreign messages use explicit decoders.
+
+The browser scheduler commits inputs in FIFO order and rejects obsolete owner
+and operation generations. Rendering preserves keyed nodes and tracks editing
+drafts, selection, composition, and deferred moves. `Web.Policy` supplies typed
+sequential and bounded queues, debounce, retry, and timer tasks. Applications
+select operation interpreters and retry behavior explicitly.
+
+Build and preview the static example:
+
+```sh
+bazel build //integration/BrowserFixture:dist
+bazel run //integration/BrowserFixture:preview -- 8080
+```
+
+`static_site` and `static_preview` are defined in
+[`build/site.bzl`](build/site.bzl). The site contains `public/` with hashed modules,
+CSS, and assets, plus private build, route, asset, and assurance manifests.
+Use `public_assets = {"icon.svg": "assets/icon.svg"}` for template-linked files that need stable public paths; these files use revalidation caching.
+Serve only `public/`; the preview command applies the route manifest, including
+HTML fallback for direct navigation and exclusions for assets and APIs.
+Assembly targets default to Bazel's `testonly` attribute because the pinned
+assurance report is produced by a test target; their output is deployable.
+
+Browser tests use Playwright 1.50.1 with pinned Chromium 133.0.6943.16, Firefox
+134.0, and WebKit 18.2. The validated host is Linux x86-64 using the pinned Nix
+browser packages and Mesa software rendering. Asset bundling uses esbuild 0.24.0.
+Synthetic composition tests do not establish real OS IME behavior. Typed routes,
+wire codecs, `html!`, optimized view patches, development inspection, SSR,
+hydration, workers, and application-server adapters remain specified work.
 
 ## Development
 
@@ -95,12 +140,15 @@ lake exe html_test
 lake exe ir_test
 lake exe compiler_test
 lake exe compiler_emit_test
+lake exe browser_test
+lake exe policy_test
 ```
 
 The Bazel toolchain is pinned to Lean commit
-`24bef91f9a20a45f074729e869461d374687de1c` (4.31.0-pre); Lake's toolchain file
-selects the 4.31.0 release. Bazel and Lake keep separate build outputs; Bazel
-validation is required even when Lake builds pass.
+`24bef91f9a20a45f074729e869461d374687de1c` (4.31.0-pre); `lean-toolchain` requests
+the 4.31.0 release. Check `lake env lean --version` to identify the executable
+selected by the installed launcher. Bazel and Lake keep separate build outputs;
+Bazel validation is required even when Lake builds pass.
 
 CI builds and tests both Bazel workspaces on runners labeled `self-hosted`,
 `nixos`, and `lean-hermetic`. It runs on pushes to `main` and manual dispatch.

@@ -1,7 +1,7 @@
 import { LeanRuntimeError } from "./errors.mjs";
+import { ABI_VERSION } from "./version.mjs";
 
-export const ABI_VERSION = 1;
-export const WORD_BITS = 64;
+export { ABI_VERSION, WORD_BITS } from "./version.mjs";
 
 export function assertAbi(expected) {
   if (expected !== ABI_VERSION) {

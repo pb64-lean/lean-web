@@ -26,10 +26,12 @@ lean_assurance_test(
     name = "assurance",
     policy_mode = "exact",
     module_prefixes = [
+        "Browser",
         "Compiler",
         "Core",
         "Html",
         "IR",
+        "Policy",
         "Runtime",
         "Web",
     ],
@@ -54,6 +56,13 @@ lean_assurance_test(
         "Web.Plan.keys_map",
         "Web.Plan.valid_map",
         "Web.Plan.validate_iff_valid",
+        "Web.Policy.Queue.accept_capacity",
+        "Web.Policy.Queue.cancelAll_owned",
+        "Web.Policy.Queue.cancel_capacity",
+        "Web.Policy.Queue.cancel_retains_other",
+        "Web.Policy.Queue.resume_capacity",
+        "Web.Policy.Queue.submit_capacity",
+        "Web.Policy.Queue.submit_ticket_progression",
         "Web.Program.evolve_preserves",
         "Web.Program.initial_execution_preserves",
         "Web.Runtime.Delivery.inactive_ignored",
@@ -119,6 +128,46 @@ lean_assurance_test(
         "Web.Plan.valid_map": """∀ {α β : Type} {effects : Web.EffectSig} (f : α → β) (plan : Web.Plan effects α),
           (Web.Plan.map f plan).Valid ↔ plan.Valid""",
         "Web.Plan.validate_iff_valid": "∀ {effects : Web.EffectSig} {Msg : Type} (plan : Web.Plan effects Msg), plan.validate = Except.ok () ↔ plan.Valid",
+        "Web.Policy.Queue.accept_capacity": """∀ {effects : Web.EffectSig} {α : Type}
+          (state : Web.Policy.Queue effects α) (event : Web.Policy.Event α)
+          (changed : Web.Policy.Change effects (Web.Policy.Queue effects α) (Web.Policy.Event α)),
+          state.accept event = Except.ok changed →
+            changed.state.active.length ≤ changed.state.config.limit ∧
+              changed.state.pending.length ≤ changed.state.config.pendingCapacity""",
+        "Web.Policy.Queue.cancelAll_owned": """∀ {effects : Web.EffectSig} {α : Type}
+          (state : Web.Policy.Queue effects α)
+          (changed : Web.Policy.Change effects (Web.Policy.Queue effects α) (Web.Policy.Event α)),
+          state.cancelAll = Except.ok changed →
+            changed.state.active = [] ∧ changed.state.pending = [] ∧
+              changed.plan.directives = state.active.map
+                (fun ticket => Web.Directive.cancel (Web.Policy.taskKey state.config.name ticket))""",
+        "Web.Policy.Queue.cancel_capacity": """∀ {effects : Web.EffectSig} {α : Type}
+          (state : Web.Policy.Queue effects α) (ticket : Web.Policy.Ticket)
+          (changed : Web.Policy.Change effects (Web.Policy.Queue effects α) (Web.Policy.Event α)),
+          state.cancel ticket = Except.ok changed →
+            changed.state.active.length ≤ changed.state.config.limit ∧
+              changed.state.pending.length ≤ changed.state.config.pendingCapacity""",
+        "Web.Policy.Queue.cancel_retains_other": """∀ {effects : Web.EffectSig} {α : Type}
+          (state : Web.Policy.Queue effects α) (target other : Web.Policy.Ticket)
+          (changed : Web.Policy.Change effects (Web.Policy.Queue effects α) (Web.Policy.Event α)),
+          state.cancel target = Except.ok changed → other ∈ state.active → other ≠ target →
+            other ∈ changed.state.active""",
+        "Web.Policy.Queue.resume_capacity": """∀ {effects : Web.EffectSig} {α : Type}
+          (state : Web.Policy.Queue effects α)
+          (changed : Web.Policy.Change effects (Web.Policy.Queue effects α) (Web.Policy.Event α)),
+          state.resume = Except.ok changed →
+            changed.state.active.length ≤ changed.state.config.limit ∧
+              changed.state.pending.length ≤ changed.state.config.pendingCapacity""",
+        "Web.Policy.Queue.submit_capacity": """∀ {effects : Web.EffectSig} {α : Type}
+          (state : Web.Policy.Queue effects α) (start : Web.TaskStart effects α)
+          (changed : Web.Policy.Change effects (Web.Policy.Queue effects α) (Web.Policy.Event α)),
+          state.submit start = Except.ok changed →
+            changed.state.active.length ≤ changed.state.config.limit ∧
+              changed.state.pending.length ≤ changed.state.config.pendingCapacity""",
+        "Web.Policy.Queue.submit_ticket_progression": """∀ {effects : Web.EffectSig} {α : Type}
+          (state : Web.Policy.Queue effects α) (start : Web.TaskStart effects α)
+          (changed : Web.Policy.Change effects (Web.Policy.Queue effects α) (Web.Policy.Event α)),
+          state.submit start = Except.ok changed → changed.state.nextTicket = state.nextTicket + 1""",
         "Web.Program.evolve_preserves": """∀ {effects : Web.EffectSig} {Model Msg InitialData View : Type}
           (program : Web.Program effects Model Msg InitialData View) (invariant : Model → Prop),
           (∀ (state : Model) (message : Msg), invariant state → invariant (program.update state message).fst) →

@@ -868,6 +868,7 @@ decoder returning a value or structured errors. Decoding must impose configurabl
 byte, nesting, and collection limits before expensive validation. Unknown fields,
 missing fields, and duplicate keys have explicit policies; JSON object duplicates
 are rejected for framework payloads rather than accepted by implementation order.
+See [JSON object interoperability](https://www.rfc-editor.org/rfc/rfc8259.html#section-4).
 
 The default JSON codec must encode arbitrary-precision integers as tagged decimal
 strings or schema-declared decimal-string fields, never inexact JSON numbers.

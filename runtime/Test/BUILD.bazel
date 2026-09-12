@@ -1,0 +1,10 @@
+load("//build:browser.bzl", "browser_test")
+
+exports_files(["browser.mjs"])
+
+browser_test(
+    name = "browser_test",
+    size = "medium",
+    src = "browser.test.mjs",
+    data = ["browser.mjs"],
+)

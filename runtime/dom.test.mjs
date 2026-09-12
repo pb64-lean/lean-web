@@ -1,0 +1,594 @@
+import { canMoveBefore, controlCapabilities, createRenderer, DomError } from "./dom.mjs";
+import { createScheduler } from "./scheduler.mjs";
+
+const text = (value) => ({ kind: "text", value });
+const element = (tag, children = [], rest = {}) => ({ kind: "element", tag, children, ...rest });
+const keyed = (children) => ({ kind: "keyed", identity: "items", children: children.map(([key, view]) => ({ key, view })) });
+const assert = (condition, message) => { if (!condition) throw new Error(message); };
+const equal = (actual, expected, message) => assert(Object.is(actual, expected), `${message}: ${String(actual)} !== ${String(expected)}`);
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+export async function runDomTests() {
+  const passed = [];
+  async function test(name, run) {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const renderers = [];
+    const renderer = (options) => {
+      const value = createRenderer(host, options);
+      renderers.push(value);
+      return value;
+    };
+    try { await run(host, renderer); passed.push(name); }
+    finally { for (const value of renderers) value.dispose(); host.remove(); }
+  }
+
+  await test("literal text, namespace transitions, attributes, and properties", (host, renderer) => {
+    const r = renderer();
+    r.commit(r.prepare(element("div", [
+      text("<script>throw 'bad'</script>"),
+      element("svg", [element("a", [element("foreignObject", [element("input", [], { properties: { value: "🦆abc", checked: true } })], { namespace: "svg" })], {
+        namespace: "svg", attributes: [{ name: "xlink:href", namespace: "http://www.w3.org/1999/xlink", value: "#target" }],
+      })], { namespace: "svg" }),
+      element("math", [element("mi", [text("x")], { namespace: "mathml" })], { namespace: "mathml" }),
+    ], { attributes: [{ name: "data-empty", value: "" }, { name: "hidden", value: null }] })));
+    equal(host.querySelector("script"), null, "Text cannot create markup");
+    equal(host.querySelector("svg").namespaceURI, "http://www.w3.org/2000/svg", "SVG namespace");
+    equal(host.querySelector("input").namespaceURI, "http://www.w3.org/1999/xhtml", "HTML namespace transition");
+    equal(host.querySelector("mi").namespaceURI, "http://www.w3.org/1998/Math/MathML", "MathML namespace");
+    equal(host.querySelector("svg a").getAttributeNS("http://www.w3.org/1999/xlink", "href"), "#target", "Namespaced attribute");
+    equal(host.firstChild.getAttribute("data-empty"), "", "Empty attribute retained");
+    equal(host.firstChild.hasAttribute("hidden"), false, "Absent attribute retained");
+    equal(host.querySelector("input").value, "🦆abc", "Live value set");
+    equal(host.querySelector("input").getAttribute("value"), null, "Property differs from initial attribute");
+  });
+
+  await test("preparation rejects nested duplicates before any DOM mutation", (host, renderer) => {
+    const r = renderer();
+    r.commit(r.prepare(element("p", [text("stable")])));
+    const existing = host.firstChild;
+    let error;
+    try { r.prepare(element("section", [keyed([["same", text("a")], ["same", text("b")]])])); }
+    catch (value) { error = value; }
+    assert(error instanceof DomError && error.code === "duplicate-key", "Duplicate key diagnostic");
+    equal(host.firstChild, existing, "Existing node retained after preparation failure");
+    equal(host.textContent, "stable", "Existing text retained after preparation failure");
+    const pending = element("p", [text("copied")]);
+    const prepared = r.prepare(pending);
+    pending.children[0].value = "mutated";
+    r.commit(prepared);
+    equal(host.textContent, "copied", "Prepared descriptors are copied");
+    let stale;
+    try { r.commit(prepared); } catch (value) { stale = value; }
+    equal(stale?.code, "stale-preparation", "A prepared update commits once");
+  });
+
+  await test("ordinary views reject active content before mutating the DOM", (host, renderer) => {
+    const r = renderer();
+    r.commit(r.prepare(text("unchanged")));
+    const existing = host.firstChild;
+    const unsafeUrls = ["javascript:alert(1)", "JaVaScRiPt:alert(1)", " java\tscript:alert(1)", "\u0000\u001f\nJava\r\nScript:alert(1)", "data:text/html,<script>alert(1)</script>", "vbscript:msgbox(1)"];
+    const views = [
+      element("script", [text("globalThis.unexpected = true")]),
+      element("svg:script", [text("globalThis.unexpected = true")], { namespace: "svg" }),
+      element("button", [], { attributes: [{ name: "oNcLiCk", value: "alert(1)" }] }),
+      element("button", [], { properties: { onclick: "alert(1)" } }),
+      element("iframe", [], { attributes: [{ name: "srcdoc", value: "<script>alert(1)</script>" }] }),
+      element("iframe", [], { properties: { srcdoc: "<script>alert(1)</script>" } }),
+      element("meta", [], { attributes: [{ name: "http-equiv", value: "refresh" }, { name: "content", value: "0; url=https://example.com" }] }),
+      element("html:meta", [], { properties: { httpEquiv: "refresh", content: "0; url=https://example.com" } }),
+      ...[" \tReFrEsH\n", "\u00a0refresh\u00a0", "\u3000refresh\u3000"].flatMap(value => [
+        element("meta", [], { attributes: [{ name: "http-equiv", value }] }),
+        element("meta", [], { properties: { httpEquiv: value } }),
+      ]),
+      element("meta", [], { attributes: [{ name: "http-equiv", value: "refresh" }], properties: { httpEquiv: "content-type" } }),
+      element("set", [], { namespace: "svg", attributes: [{ name: "attributeName", value: "href" }, { name: "to", value: "javascript:alert(1)" }] }),
+      element("set", [], { namespace: "http://www.w3.org/2000/svg", attributes: [{ name: "attributeName", value: "href" }, { name: "to", value: "javascript:alert(1)" }] }),
+      ...unsafeUrls.flatMap(value => [
+        element("a", [], { attributes: [{ name: "href", value }] }),
+        element("a", [], { properties: { href: value } }),
+        element("a", [], { namespace: "svg", attributes: [{ name: "xlink:href", namespace: "http://www.w3.org/1999/xlink", value }] }),
+      ]),
+    ];
+    for (const view of views) {
+      let error;
+      try { r.prepare(view); } catch (value) { error = value; }
+      assert(error instanceof DomError && ["active-content", "unsupported-url-scheme"].includes(error.code), "Active content has an explicit preparation failure");
+      equal(host.firstChild, existing, "Rejected content does not mutate the existing DOM");
+    }
+    const links = ["https://example.com/path", "/relative", "../route", "#fragment", "mailto:person@example.com", "tel:+1234567", "1:2", "2026-09-11:report", "a b:c", ":name", "é:part", "https\\relative:part"];
+    r.commit(r.prepare(element("nav", links.map(value => element("a", [text(value)], { attributes: [{ name: "href", value }] })))));
+    equal([...host.querySelectorAll("a")].map(node => node.getAttribute("href")).join("|"), links.join("|"), "Ordinary links keep native URL semantics");
+  });
+
+  await test("attribute duplicates use their DOM names before preparation", (host, renderer) => {
+    const r = renderer();
+    r.commit(r.prepare(text("unchanged")));
+    for (const view of [
+      element("meta", [], { attributes: [{ name: "http-equiv", value: "content-type" }, { name: "HTTP-EQUIV", value: "refresh" }] }),
+      element("a", [], { namespace: "svg", attributes: [
+        { name: "a:href", namespace: "http://www.w3.org/1999/xlink", value: "/first" },
+        { name: "b:href", namespace: "http://www.w3.org/1999/xlink", value: "/second" },
+      ] }),
+    ]) {
+      let error;
+      try { r.prepare(view); } catch (value) { error = value; }
+      equal(error?.code, "duplicate-attribute", "DOM-equivalent attributes cannot bypass preparation");
+      equal(host.textContent, "unchanged", "Rejected duplicates leave the DOM untouched");
+    }
+    r.commit(r.prepare(element("svg", [], { namespace: "svg", attributes: [{ name: "viewBox", value: "0 0 10 10" }, { name: "viewbox", value: "distinct" }] })));
+    equal(host.firstChild.getAttribute("viewBox"), "0 0 10 10", "SVG attribute names preserve case");
+    equal(host.firstChild.getAttribute("viewbox"), "distinct", "Distinct SVG case variants remain distinct");
+  });
+
+  await test("srcset URL tokenization retains commas and checks every later candidate", (host, renderer) => {
+    const r = renderer();
+    r.commit(r.prepare(text("unchanged")));
+    const safe = [
+      "https://example.com/a,b:c.png 1x, /large.png 2x", "/a.png, /b.png", "/a.png,,\t/b.png 2x",
+      ", , /a.png descriptor(unused,javascript:ignored), /b.png 2x",
+      "/a.png ((ignored), /b.png 2x", "/a.png (unterminated, javascript:ignored",
+    ];
+    const unsafe = [
+      "/a.png 1x, javascript:alert(1) 2x", "/a.png, javascript:alert(1)", "/a.png,, \tjavascript:alert(1)",
+      "/a.png calc(a,b), javascript:alert(1)", "/a.png ((a), javascript:alert(1)", "/a.png 1x,, JaVaScript:alert(1)",
+    ];
+    for (const name of ["srcset", "imagesrcset"]) {
+      for (const property of [false, true]) {
+        const view = value => element("img", [], property ? { properties: { [name]: value } } : { attributes: [{ name, value }] });
+        for (const value of safe) r.prepare(view(value));
+        for (const value of unsafe) {
+          let error;
+          try { r.prepare(view(value)); } catch (failure) { error = failure; }
+          equal(error?.code, "unsupported-url-scheme", "Executable later candidates remain visible after descriptor parsing");
+        }
+      }
+    }
+    equal(host.textContent, "unchanged", "URL validation leaves the existing DOM untouched");
+  });
+
+  await test("event snapshots, policies, and changing mappings", (host, renderer) => {
+    const messages = [];
+    const r = renderer({ enqueue: (message) => messages.push(message) });
+    const view = (label) => element("input", [], {
+      properties: { value: "a🦆b" }, events: [{ type: "input", preventDefault: true, handler: (snapshot) => ({ label, snapshot }) }],
+    });
+    r.commit(r.prepare(view("first")));
+    const input = host.firstChild;
+    input.setSelectionRange(1, 3, "backward");
+    const event = new InputEvent("input", { bubbles: true, cancelable: true, inputType: "insertText", data: "🦆" });
+    input.dispatchEvent(event);
+    assert(event.defaultPrevented, "Default action prevented during dispatch");
+    input.value = "different";
+    equal(messages[0].snapshot.value, "a🦆b", "Snapshot retains copied draft");
+    equal(messages[0].snapshot.selection.stop, 3, "Selection uses UTF-16 offsets");
+    equal(messages[0].snapshot.selection.direction, "backward", "Selection direction copied");
+    assert(Object.isFrozen(messages[0].snapshot) && Object.isFrozen(messages[0].snapshot.selection), "Snapshots are immutable");
+    equal("target" in messages[0].snapshot, false, "Native targets do not escape");
+    r.commit(r.prepare(view("second")));
+    input.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    equal(messages.length, 2, "Listener is not duplicated");
+    equal(messages[1].label, "second", "Listener uses updated mapping");
+    const invalid = view("invalid");
+    invalid.events[0].passive = true;
+    let rejected = false;
+    try { r.prepare(invalid); } catch (error) { rejected = error.code === "passive-default"; }
+    assert(rejected, "Invalid passive policy rejected before patching");
+    r.dispose();
+    input.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    equal(messages.length, 2, "Disposed listener is removed");
+  });
+
+  await test("keyed fallback retains focus, selection, node identity, and equal values", (host, renderer) => {
+    const r = renderer({ movement: "fallback" });
+    const view = (order) => keyed(order.map((key) => [key, element("input", [], { properties: { value: `${key}🦆text` }, attributes: [{ name: "data-key", value: key }] })]));
+    r.commit(r.prepare(view(["a", "b", "c"])));
+    const input = host.querySelector('[data-key="b"]');
+    input.focus();
+    input.setSelectionRange(1, 3, "backward");
+    let writes = 0;
+    const descriptor = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+    Object.defineProperty(input, "value", { configurable: true, get() { return descriptor.get.call(this); }, set(value) { writes++; descriptor.set.call(this, value); } });
+    r.commit(r.prepare(view(["c", "b", "a"])));
+    equal(host.querySelector('[data-key="b"]'), input, "Retained keyed node");
+    equal(document.activeElement, input, "Focus restored");
+    equal(input.selectionStart, 1, "Selection start retained");
+    equal(input.selectionEnd, 3, "Selection end retained");
+    equal(input.selectionDirection, "backward", "Selection direction retained");
+    equal(writes, 0, "Equal live values do not write");
+    equal([...host.querySelectorAll("input")].map((node) => node.dataset.key).join(","), "c,b,a", "Keyed order applied");
+  });
+
+  await test("custom element movement profiles", (host, renderer) => {
+    const tag = `web-movement-${Math.random().toString(36).slice(2)}`;
+    let disconnected = 0;
+    let moved = 0;
+    customElements.define(tag, class extends HTMLElement {
+      disconnectedCallback() { disconnected++; }
+      connectedMoveCallback() { moved++; }
+    });
+    const r = renderer({ movement: "fallback" });
+    const view = (order) => keyed(order.map((key) => [key, element(tag, [text(key)])]));
+    r.commit(r.prepare(view(["a", "b"])));
+    const initial = [...host.querySelectorAll(tag)];
+    r.commit(r.prepare(view(["b", "a"])));
+    assert(disconnected > 0, "Fallback uses ordinary movement callbacks");
+    equal(host.querySelector(tag), initial[1], "Fallback retains custom element identity");
+    r.dispose();
+    if (typeof host.moveBefore === "function") {
+      const native = renderer();
+      native.commit(native.prepare(view(["a", "b"])));
+      disconnected = 0;
+      moved = 0;
+      native.commit(native.prepare(view(["b", "a"])));
+      equal(disconnected, 0, "State-preserving movement avoids disconnect callbacks");
+      assert(moved > 0, "State-preserving movement invokes the move callback");
+    }
+  });
+
+  await test("native movement preserves nested focused input selection", (host, renderer) => {
+    const r = renderer();
+    const view = order => element("ul", [keyed(order.map(key => [key, element("li", [
+      element("label", [text(key)]), element("input", [], { properties: { value: "draft 🦀é" }, attributes: [{ name: "data-key", value: key }] }),
+    ])]))]);
+    r.commit(r.prepare(view(["a", "b", "c"])));
+    const input = host.querySelector('[data-key="b"]');
+    input.focus();
+    input.setSelectionRange(2, 8, "backward");
+    let nativeMoves = 0;
+    const list = host.firstChild;
+    if (list.moveBefore) {
+      const move = list.moveBefore.bind(list);
+      list.moveBefore = (...args) => { nativeMoves++; return move(...args); };
+    }
+    r.commit(r.prepare(view(["c", "b", "a"])));
+    equal(document.activeElement, input, "Nested input keeps focus");
+    equal(input.selectionStart, 2, "Native movement preserves selection start");
+    equal(input.selectionEnd, 8, "Native movement preserves selection end");
+    equal(input.selectionDirection, "backward", "Native movement preserves selection direction");
+    if (list.moveBefore) assert(nativeMoves > 0, "The native movement path ran");
+  });
+
+  await test("movement eligibility and default custom-element callbacks", (host, renderer) => {
+    const tag = `web-default-move-${Math.random().toString(36).slice(2)}`;
+    let connected = 0;
+    let disconnected = 0;
+    customElements.define(tag, class extends HTMLElement {
+      connectedCallback() { connected++; }
+      disconnectedCallback() { disconnected++; }
+    });
+    const r = renderer();
+    const view = order => keyed(order.map(key => [key, element(tag, [text(key)])]));
+    r.commit(r.prepare(view(["a", "b"])));
+    connected = 0;
+    disconnected = 0;
+    r.commit(r.prepare(view(["b", "a"])));
+    assert(connected > 0 && disconnected > 0, "Absent move callbacks retain the connection callbacks");
+    const detached = document.createElement("div");
+    const node = document.createElement(tag);
+    const other = document.createElement("span");
+    detached.append(node, other);
+    equal(canMoveBefore(host, [node]), false, "Different roots are ineligible");
+    equal(canMoveBefore(detached, [detached]), false, "A parent cannot move into itself");
+    equal(canMoveBefore(host, [host.firstChild], other), false, "The insertion reference must belong to the parent");
+    if (typeof detached.moveBefore === "function") {
+      equal(canMoveBefore(detached, [node]), true, "A shared disconnected root permits movement");
+      connected = 0;
+      disconnected = 0;
+      detached.moveBefore(node, null);
+      equal(connected + disconnected, 0, "Disconnected movement does not call connection callbacks");
+    }
+  });
+
+  await test("unsupported selection APIs are not called", (host, renderer) => {
+    const r = renderer({ movement: "fallback" });
+    const view = order => keyed(order.map(key => [key, element("input", [], {
+      attributes: [{ name: "type", value: "number" }, { name: "data-key", value: key }], properties: { value: "12" },
+    })]));
+    r.commit(r.prepare(view(["a", "b"])));
+    const input = host.querySelector('[data-key="a"]');
+    input.focus();
+    let selectionCalls = 0;
+    input.setSelectionRange = () => { selectionCalls++; throw new Error("unsupported selection"); };
+    r.commit(r.prepare(view(["b", "a"])));
+    equal(selectionCalls, 0, "Unsupported selection setters are avoided");
+    equal(controlCapabilities(input).selection, "none", "Native selection capability is explicit");
+    equal(r.inspectDrafts().inputs[0].capabilities.draft, "native", "Sanitized controls declare native draft limitations");
+  });
+
+  await test("shadow-root movement restores the focused control rather than its host", host => {
+    const shadow = host.attachShadow({ mode: "open" });
+    const r = createRenderer(shadow, { movement: "fallback" });
+    try {
+      const view = order => keyed(order.map(key => [key, element("input", [], { properties: { value: "a🦆b" }, attributes: [{ name: "data-key", value: key }] })]));
+      r.commit(r.prepare(view(["a", "b"])));
+      const input = shadow.querySelector('[data-key="a"]');
+      input.focus();
+      input.setSelectionRange(1, 3, "backward");
+      r.commit(r.prepare(view(["b", "a"])));
+      equal(shadow.activeElement, input, "The focused shadow descendant is restored");
+      equal(input.selectionStart, 1, "Shadow selection start survives movement");
+      equal(input.selectionEnd, 3, "Shadow selection end survives movement");
+      equal(input.selectionDirection, "backward", "Shadow selection direction survives movement");
+    } finally { r.dispose(); }
+  });
+
+  await test("composition defers fallback order and preserves the active draft", async (host, renderer) => {
+    const r = renderer({ movement: "fallback" });
+    const view = (order, first = "model") => keyed(order.map((key) => [key, element("input", [], { properties: { value: key === "a" ? first : key }, attributes: [{ name: "data-key", value: key }] })]));
+    r.commit(r.prepare(view(["a", "b"])));
+    const input = host.querySelector('[data-key="a"]');
+    input.focus();
+    input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    input.value = "編集中";
+    input.dispatchEvent(new InputEvent("input", { bubbles: true, isComposing: true, data: "編集中" }));
+    r.commit(r.prepare(view(["b", "a"])));
+    equal(input.value, "編集中", "An unrelated render retains the active composition draft");
+    equal([...host.querySelectorAll("input")].map((node) => node.dataset.key).join(","), "a,b", "Fallback order is deferred");
+    const draft = r.inspectDrafts();
+    equal(draft.orders[0].rendered.join(","), "a,b", "Explicit state describes rendered order");
+    equal(draft.orders[0].pending.join(","), "b,a", "Explicit state describes pending order");
+    equal(draft.inputs.find((value) => value.composing).value, "編集中", "Explicit state contains active draft");
+    input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "編集中" }));
+    await tick();
+    equal([...host.querySelectorAll("input")].map((node) => node.dataset.key).join(","), "b,a", "Order applies after composition ends");
+    equal(input.value, "編集中", "Final draft retained without a declared external replacement");
+    equal(r.inspectDrafts().orders.length, 0, "Pending order clears");
+  });
+
+  await test("newer edits exclude an older pending external replacement", async (host, renderer) => {
+    const r = renderer();
+    const view = (value, revision) => element("input", [], { properties: { value }, draft: { revision, reconciliation: "external" } });
+    r.commit(r.prepare(view("initial", 0)));
+    const input = host.firstChild;
+    input.dispatchEvent(new CompositionEvent("compositionstart"));
+    input.value = "draft";
+    input.dispatchEvent(new InputEvent("input", { isComposing: true }));
+    r.commit(r.prepare(view("external", 1)));
+    equal(input.value, "draft", "Pending replacement waits during composition");
+    equal(r.inspectDrafts().inputs[0].pending.value, "external", "Pending replacement is explicit");
+    input.value = "newer";
+    input.dispatchEvent(new InputEvent("input", { isComposing: true }));
+    input.dispatchEvent(new CompositionEvent("compositionend"));
+    await tick();
+    equal(input.value, "newer", "Older replacement cannot overwrite a newer user edit");
+  });
+
+  await test("conditional removal remounts component boundaries", (host, renderer) => {
+    const r = renderer();
+    const view = (condition) => ({ kind: "conditional", identity: "visible", condition, whenTrue: { kind: "component", slot: "editor", componentType: "Editor", key: "same", view: element("input") }, whenFalse: { kind: "fragment", children: [] } });
+    r.commit(r.prepare(view(true)));
+    const first = host.querySelector("input");
+    r.commit(r.prepare(view(false)));
+    equal(host.querySelector("input"), null, "Conditional removal removes the child");
+    r.commit(r.prepare(view(true)));
+    assert(host.querySelector("input") !== first, "Conditional reappearance remounts");
+  });
+
+  await test("component identity spans ordinary element and fragment placements", (host, renderer) => {
+    const r = renderer();
+    const component = (key) => ({ kind: "component", slot: "item", componentType: "Item", key, view: element("input", [], { attributes: [{ name: "data-key", value: key }] }) });
+    r.commit(r.prepare({ kind: "fragment", children: [component("a"), component("b")] }));
+    const first = host.querySelector('[data-key="a"]');
+    r.commit(r.prepare({ kind: "fragment", children: [component("b"), component("a")] }));
+    equal(host.querySelector('[data-key="a"]'), first, "Component reorder retains its DOM instance");
+    let error;
+    try { r.prepare(element("section", [element("div", [component("a")]), { kind: "fragment", children: [component("a")] }])); }
+    catch (value) { error = value; }
+    equal(error?.code, "duplicate-component", "Duplicate slots are rejected across transparent placements");
+  });
+
+  await test("form reset updates the explicit editing state", async (host, renderer) => {
+    const r = renderer();
+    r.commit(r.prepare(element("form", [element("input", [], {
+      attributes: [{ name: "value", value: "initial" }], properties: { value: "controlled" },
+    })])));
+    const input = host.querySelector("input");
+    input.value = "draft";
+    input.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "historyUndo" }));
+    equal(r.inspectDrafts().inputs[0].value, "draft", "Undo input updates editing state");
+    host.querySelector("form").reset();
+    await tick();
+    equal(input.value, "initial", "Native form reset remains available");
+    equal(r.inspectDrafts().inputs[0].value, "initial", "Reset draft matches the browser value");
+  });
+
+  await test("cancelled native reset preserves drafts and composition state", async (host, renderer) => {
+    const edits = [];
+    const r = renderer({ enqueue: message => edits.push(message) });
+    r.commit(r.prepare(element("form", [element("input", [], {
+      attributes: [{ name: "value", value: "initial" }], properties: { value: "draft" }, draft: { onEdit: snapshot => snapshot.value },
+    })], { events: [{ type: "reset", preventDefault: true, handler: () => null }] })));
+    const input = host.querySelector("input");
+    input.dispatchEvent(new CompositionEvent("compositionstart"));
+    const before = r.inspectDrafts().inputs[0];
+    host.firstChild.reset();
+    await tick();
+    equal(input.value, "draft", "Cancelled reset leaves the value alone");
+    equal(r.inspectDrafts().inputs[0].revision, before.revision, "Cancelled reset creates no editing revision");
+    equal(r.inspectDrafts().inputs[0].composing, true, "Cancelled reset does not end composition");
+    equal(edits.length, 0, "Cancelled reset creates no semantic edit");
+  });
+
+  await test("semantic drafts deduplicate input and composition while raw bindings keep every event", (host, renderer) => {
+    const messages = [];
+    const r = renderer({ enqueue: message => messages.push(message) });
+    r.commit(r.prepare(element("input", [], {
+      properties: { value: "initial" }, draft: { onEdit: snapshot => ({ kind: "edit", snapshot }) },
+      events: ["beforeinput", "input", "compositionstart", "compositionupdate", "compositionend", "change"].map(type => ({ type, handler: snapshot => ({ kind: "raw", type, value: snapshot.value }) })),
+    })));
+    const input = host.firstChild;
+    input.dispatchEvent(new CompositionEvent("compositionstart"));
+    input.dispatchEvent(new CompositionEvent("compositionupdate", { data: "編" }));
+    input.dispatchEvent(new InputEvent("beforeinput", { inputType: "insertCompositionText", data: "編", isComposing: true }));
+    equal(messages.filter(message => message.kind === "edit").length, 0, "Intent events do not emit an applied draft");
+    input.value = "編";
+    input.dispatchEvent(new InputEvent("input", { inputType: "insertCompositionText", data: "編", isComposing: true }));
+    input.dispatchEvent(new CompositionEvent("compositionend", { data: "編" }));
+    input.dispatchEvent(new InputEvent("input", { inputType: "insertText", data: "編" }));
+    input.dispatchEvent(new Event("change"));
+    const edits = messages.filter(message => message.kind === "edit");
+    equal(edits.length, 1, "One applied text change emits one semantic edit");
+    equal(edits[0].snapshot.value, "編", "Semantic edit contains the resulting draft");
+    equal(messages.filter(message => message.kind === "raw").length, 7, "Raw bindings retain every native event");
+    equal(r.inspectDrafts().inputs[0].composing, false, "Composition end updates adapter state independently");
+    equal(r.inspectDrafts().inputs[0].revision, 1n, "Duplicate notifications do not add revisions");
+  });
+
+  await test("native reset copies all controlled drafts before delivering messages", async (host, renderer) => {
+    const messages = [];
+    const r = renderer({ enqueue(message) {
+      messages.push(message);
+      if (message.id === "a") host.querySelector('[name="b"]').value = "changed by the first callback";
+    } });
+    r.commit(r.prepare(element("form", ["a", "b"].map(id => element("input", [], {
+      attributes: [{ name: "name", value: id }, { name: "value", value: `initial:${id}` }],
+      properties: { value: `draft:${id}` }, draft: { onEdit: snapshot => ({ id, value: snapshot.value }) },
+    })))));
+    host.firstChild.reset();
+    await tick();
+    equal(JSON.stringify(messages), JSON.stringify([{ id: "a", value: "initial:a" }, { id: "b", value: "initial:b" }]), "Each reset outcome is copied before a callback can change another control");
+  });
+
+  await test("foreign subtree ownership, mapped callbacks, and disposal", (host, renderer) => {
+    const actions = [];
+    const messages = [];
+    let emit;
+    const r = renderer({ enqueue: (message) => messages.push(message), foreignAdapters: {
+      widget: {
+        mount(node, props, api) {
+          actions.push(`mount:${props}`);
+          api.onCleanup(() => actions.push("release:first"));
+          api.onCleanup(() => actions.push("release:second"));
+          emit = api.emit;
+          node.append(document.createElement("button"));
+          return { node };
+        },
+        update(handle, props) { actions.push(`update:${props}`); handle.node.firstChild.textContent = props; },
+        dispose() { actions.push("dispose"); },
+      },
+    } });
+    const view = (props) => ({ kind: "foreign", identity: "widget", adapter: "widget", tag: "section", props });
+    r.commit(r.prepare(view("a")));
+    const button = host.querySelector("button");
+    r.commit(r.prepare(view("b")));
+    equal(host.querySelector("button"), button, "Foreign descendants stay with their adapter");
+    equal(button.textContent, "b", "Foreign update receives props");
+    equal(emit(0), true, "A live foreign callback is accepted");
+    equal(messages[0], 0, "Numeric zero is a valid message");
+    r.dispose();
+    r.dispose();
+    equal(actions.join(","), "mount:a,update:b,dispose,release:second,release:first", "Cleanup is idempotent and reverses acquisition order");
+    equal(emit(1), false, "Disposed foreign callbacks are excluded");
+  });
+
+  await test("partial foreign mount failure releases every registered resource", (host, renderer) => {
+    const actions = [];
+    const errors = [];
+    const r = renderer({ onError: (error) => errors.push(error), foreignAdapters: {
+      broken: {
+        mount(node, props, api) {
+          api.onCleanup(() => actions.push("first"));
+          api.onCleanup(() => { actions.push("second"); throw new Error("cleanup failed"); });
+          api.onCleanup(() => actions.push("third"));
+          throw new Error("mount failed");
+        },
+        dispose() { actions.push("unacquired"); },
+      },
+    } });
+    let failure;
+    try { r.commit(r.prepare({ kind: "foreign", identity: "broken", adapter: "broken", tag: "div" })); }
+    catch (error) { failure = error; }
+    equal(failure?.message, "mount failed", "Mount failure is surfaced");
+    equal(actions.join(","), "third,second,first", "A throwing cleanup does not skip the others");
+    assert(errors.length >= 1, "Host receives failures");
+    equal(host.textContent, "The application could not continue.", "Failure fallback is plain text");
+  });
+
+  await test("foreign replacement releases before acquiring the replacement", (host, renderer) => {
+    const actions = [];
+    const adapter = (name) => ({
+      mount() { actions.push(`mount:${name}`); },
+      dispose() { actions.push(`dispose:${name}`); },
+    });
+    const r = renderer({ foreignAdapters: { a: adapter("a"), b: adapter("b") } });
+    const view = (name) => ({ kind: "foreign", identity: "widget", adapter: name, tag: "div" });
+    r.commit(r.prepare(view("a")));
+    r.commit(r.prepare(view("b")));
+    equal(actions.join(","), "mount:a,dispose:a,mount:b", "Replacement releases before acquisition");
+  });
+
+  await test("foreign subtree release clears scheduler resources before reporting cleanup failures", (host, renderer) => {
+    const actions = [];
+    const errors = [];
+    const owner = { session: "dom-cleanup", generation: 0n };
+    const r = renderer({ foreignAdapters: {
+      widget: {
+        mount(_node, name, api) { api.onCleanup(() => actions.push(`extra:${name}`)); return name; },
+        dispose(name) { actions.push(`dispose:${name}`); if (name === "b") throw new Error("release failed"); },
+      },
+    } });
+    const view = present => present ? element("section", ["a", "b"].map(name => ({
+      kind: "foreign", owner, identity: name, adapter: "widget", tag: "div", props: name,
+    }))) : text("removed");
+    const frame = present => ({ state: present, view: view(present), scopes: [{ owner, parent: null }], plans: [], outputs: [] });
+    const scheduler = createScheduler({
+      state: true, prepare: (_state, input) => frame(input.message),
+      dom: { prepare: next => r.prepare(next), commit: (patch, context) => r.commit(patch, context), dispose: () => r.dispose(), fallback: () => r.dispose() },
+      onError: error => errors.push(error),
+      onCleanupError(failures) { errors.push(...failures); actions.push("reported"); },
+    });
+    try {
+      scheduler.start(frame(true));
+      equal(scheduler.inspect().scopes[0].resources, 4, "Foreign resources register with their scope");
+      scheduler.enqueue({ target: owner, message: false });
+      equal(scheduler.inspect().scopes[0].resources, 0, "Renderer removal removes scheduler resource registrations");
+      equal(actions.join(","), "dispose:b,extra:b,dispose:a,extra:a,reported", "Cleanup failures are reported after all subtree resources release");
+      equal(errors.length, 1, "A throwing cleanup is reported once");
+      equal(scheduler.status, "running", "Cleanup failure alone leaves the root live");
+    } finally { scheduler.dispose(); }
+  });
+
+  await test("external changes to owned children are rejected during preparation", (host, renderer) => {
+    const r = renderer();
+    r.commit(r.prepare(element("div", [text("owned")])));
+    host.firstChild.append(document.createElement("span"));
+    let error;
+    try { r.prepare(element("div", [text("changed")])); } catch (value) { error = value; }
+    equal(error?.code, "detached-boundary", "Unmanaged owned descendants are diagnosed");
+    equal(host.firstChild.textContent, "owned", "Preparation does not patch after external mutation");
+  });
+
+  await test("external foreign boundary removal fails and releases its resources", async (host, renderer) => {
+    const errors = [];
+    let released = 0;
+    const r = renderer({ onError: (error) => errors.push(error), foreignAdapters: {
+      widget: { mount() { return null; }, dispose() { released++; } },
+    } });
+    r.commit(r.prepare({ kind: "foreign", identity: "widget", adapter: "widget", tag: "div" }));
+    host.firstChild.remove();
+    await tick();
+    equal(released, 1, "Removed foreign resource is released");
+    equal(errors[0]?.code, "detached-foreign", "External removal is reported");
+    r.dispose();
+    equal(released, 1, "Cleanup remains idempotent after failure");
+  });
+
+  await test("independent root failure leaves other mounts live", () => {
+    const left = document.createElement("div");
+    const right = document.createElement("div");
+    document.body.append(left, right);
+    const errors = [];
+    const a = createRenderer(left, { onError: (error) => errors.push(error) });
+    const b = createRenderer(right);
+    try {
+      a.commit(a.prepare(element("button", [text("fail")], { events: [{ type: "click", handler: () => { throw new Error("bad reducer input"); } }] })));
+      b.commit(b.prepare(text("independent")));
+      left.querySelector("button").click();
+      equal(errors.length, 1, "Failed root calls its host");
+      b.commit(b.prepare(text("still live")));
+      equal(right.textContent, "still live", "Independent root can continue");
+    } finally { a.dispose(); b.dispose(); left.remove(); right.remove(); }
+  });
+  return passed;
+}

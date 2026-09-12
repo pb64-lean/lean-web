@@ -28,3 +28,6 @@ register_toolchains("@lean4_toolchain//:all", dev_dependency = True)
 
 node = use_extension("//build:node.bzl", "node")
 use_repo(node, "lean_web_node")
+
+browsers = use_extension("//build:browser.bzl", "browsers")
+use_repo(browsers, "lean_web_browsers")

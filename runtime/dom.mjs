@@ -1,0 +1,907 @@
+const namespaces = Object.freeze({
+  html: "http://www.w3.org/1999/xhtml",
+  svg: "http://www.w3.org/2000/svg",
+  mathml: "http://www.w3.org/1998/Math/MathML",
+});
+const owners = new WeakMap();
+const own = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
+const freeze = Object.freeze;
+const ns = (value = "html") => namespaces[value] ?? value;
+const textSelectionTypes = new Set(["text", "search", "url", "tel", "password"]);
+const urlNames = new Set(["href", "src", "action", "formaction", "poster", "cite", "background", "longdesc", "manifest", "profile", "data", "codebase", "classid"]);
+const urlProtocols = new Set(["http:", "https:", "mailto:", "tel:"]);
+
+function srcsetUrls(value) {
+  const urls = [];
+  let state = "separators";
+  let token = "";
+  for (const character of value) {
+    const space = /[\t\n\f\r ]/.test(character);
+    if (state === "separators") {
+      if (!space && character !== ",") { token = character; state = "url"; }
+    } else if (state === "url") {
+      if (space) {
+        urls.push(token.replace(/,+$/, ""));
+        state = token.endsWith(",") ? "separators" : "descriptors";
+        token = "";
+      } else token += character;
+    } else if (state === "descriptors") {
+      if (character === ",") state = "separators";
+      else if (character === "(") state = "parentheses";
+    } else if (character === ")") state = "descriptors";
+  }
+  if (state === "url") urls.push(token.replace(/,+$/, ""));
+  return urls;
+}
+
+export function controlCapabilities(node) {
+  if (node?.localName === "textarea" && node.namespaceURI === namespaces.html) return freeze({ selection: "utf16", draft: "text" });
+  if (node?.localName === "select" && node.namespaceURI === namespaces.html) return freeze({ selection: "none", draft: "options" });
+  if (node?.localName !== "input" || node.namespaceURI !== namespaces.html) return freeze({ selection: "none", draft: "none" });
+  const type = node.type;
+  return freeze({
+    selection: textSelectionTypes.has(type) ? "utf16" : "none",
+    draft: ["text", "search", "tel", "password"].includes(type) ? "text"
+      : ["checkbox", "radio"].includes(type) ? "checked"
+      : type === "file" ? "files" : "native",
+  });
+}
+
+export function canMoveBefore(parent, moved, before = null) {
+  if (typeof parent?.moveBefore !== "function" || ![1, 9, 11].includes(parent.nodeType) || (before !== null && before.parentNode !== parent)) return false;
+  const root = parent.getRootNode({ composed: true });
+  return moved.every(node => {
+    if (![1, 3, 4, 7, 8].includes(node.nodeType) || !node.parentNode || node.getRootNode({ composed: true }) !== root || (node.nodeType === 3 && parent.nodeType === 9)) return false;
+    for (let ancestor = parent; ancestor; ancestor = ancestor.parentNode ?? ancestor.host) if (ancestor === node) return false;
+    return true;
+  });
+}
+
+export class DomError extends Error {
+  constructor(code, message, path = [], source = null, cause) {
+    super(message, cause === undefined ? undefined : { cause });
+    this.name = "DomError";
+    this.code = code;
+    this.path = freeze([...path]);
+    this.source = source;
+  }
+}
+
+function selection(node) {
+  if (controlCapabilities(node).selection !== "utf16") return null;
+  try {
+    return typeof node.selectionStart === "number"
+      ? freeze({ start: node.selectionStart, stop: node.selectionEnd, direction: node.selectionDirection ?? "none" })
+      : null;
+  } catch { return null; }
+}
+
+export function snapshotEvent(event) {
+  const node = event.currentTarget ?? event.target;
+  const facts = freeze({ trusted: event.isTrusted, cancelable: event.cancelable, bubbles: event.bubbles });
+  const modifiers = freeze({ altKey: !!event.altKey, controlKey: !!event.ctrlKey, metaKey: !!event.metaKey, shiftKey: !!event.shiftKey });
+  return freeze({
+    facts, modifiers, type: event.type, value: typeof node?.value === "string" ? node.value : "",
+    checked: !!node?.checked, selected: !!node?.selected, inputType: event.inputType ?? "", data: event.data ?? null,
+    composing: !!event.isComposing, isComposing: !!event.isComposing, selection: selection(node),
+    key: event.key ?? "", code: event.code ?? "", repeating: !!event.repeat, repeat: !!event.repeat,
+    button: event.button ?? 0, clipboardText: event.clipboardData?.getData("text/plain") ?? null,
+    timestamp: event.timeStamp,
+  });
+}
+
+function applyPolicy(event, policy = {}) {
+  if (policy.preventDefault) {
+    if (policy.passive) throw new DomError("passive-default", "A passive listener cannot prevent the default action");
+    if (event.cancelable) event.preventDefault();
+  }
+  if (policy.propagation === "stop") event.stopPropagation();
+  if (policy.propagation === "stopImmediate") event.stopImmediatePropagation();
+}
+
+function normalize(view, adapters, path = [], source = null, visiting = new Set(), baseURL = "https://lean-web.invalid/") {
+  const fail = (code, message) => { throw new DomError(code, message, path, source); };
+  if (view === null || typeof view !== "object" || !own(view, "kind")) fail("invalid-view", "A view must have its own kind field");
+  if (visiting.has(view)) fail("cyclic-view", "A view cannot contain itself");
+  visiting.add(view);
+  const kind = view.kind;
+  const child = (value, index) => normalize(value, adapters, [...path, index], source, visiting, baseURL);
+  const url = value => {
+    let parsed;
+    try { parsed = new URL(value, baseURL); }
+    catch { fail("invalid-url", "A URL could not be parsed"); }
+    if (!urlProtocols.has(parsed.protocol)) fail("unsupported-url-scheme", `URL scheme ${parsed.protocol} requires an explicit supported interface`);
+  };
+  const field = (name, value) => {
+    const local = name.toLowerCase().split(":").at(-1);
+    if (local.startsWith("on") || local === "srcdoc") fail("active-content", `Field ${name} requires an explicit supported interface`);
+    if (value === null) return;
+    if (urlNames.has(local)) {
+      if (typeof value !== "string") fail("invalid-url", `URL field ${name} must be text`);
+      url(value);
+    } else if (["ping", "archive"].includes(local)) {
+      if (typeof value !== "string") fail("invalid-url", `URL field ${name} must be text`);
+      for (const item of value.split(/[\t\n\f\r ]+/).filter(Boolean)) url(item);
+    } else if (local === "srcset" || local === "imagesrcset") {
+      if (typeof value !== "string") fail("invalid-url", `URL field ${name} must be text`);
+      for (const candidate of srcsetUrls(value)) url(candidate);
+    }
+  };
+  const identity = () => {
+    if (typeof view.identity !== "string") fail("invalid-identity", "A boundary identity must be a string");
+    return view.identity;
+  };
+  const children = (values) => {
+    if (!Array.isArray(values)) fail("invalid-children", "Children must be an array");
+    const result = values.map(child);
+    const seen = new Set();
+    for (const item of result) {
+      let value = item;
+      while (value.kind === "located") value = value.view;
+      if (value.kind !== "component") continue;
+      const key = JSON.stringify([value.slot, value.key]);
+      if (seen.has(key)) fail("duplicate-component", `Duplicate component in slot ${value.slot} with key ${value.key}`);
+      seen.add(key);
+    }
+    return freeze(result);
+  };
+  const element = () => {
+    if (typeof view.tag !== "string" || !/^[A-Za-z][A-Za-z0-9._:-]*$/.test(view.tag)) fail("invalid-tag", "An element tag must be a valid name");
+    const localTag = view.tag.toLowerCase().split(":").at(-1);
+    if (localTag === "script") fail("active-content", "Script elements require an explicit supported interface");
+    const namespace = ns(view.namespace);
+    if (typeof namespace !== "string" || namespace.length === 0) fail("invalid-namespace", "An element namespace must be a nonempty string");
+    const seen = new Set();
+    const attributes = (view.attributes ?? []).map((attribute) => {
+      if (!attribute || typeof attribute.name !== "string" || !/^[A-Za-z_][A-Za-z0-9._:-]*$/.test(attribute.name)) fail("invalid-attribute", "An attribute must have a valid name");
+      if (attribute.value !== null && typeof attribute.value !== "string") fail("invalid-attribute-value", "An attribute value must be a string or null");
+      field(attribute.name, attribute.value);
+      const space = attribute.namespace ?? null;
+      if (space !== null && (typeof space !== "string" || !space)) fail("invalid-attribute-namespace", "An attribute namespace must be a nonempty string or null");
+      const local = attribute.name.split(":").at(-1);
+      const key = JSON.stringify([space, space ? local : namespace === namespaces.html ? attribute.name.toLowerCase() : attribute.name]);
+      if (seen.has(key)) fail("duplicate-attribute", `Duplicate attribute ${attribute.name}`);
+      seen.add(key);
+      return freeze({ name: attribute.name, value: attribute.value, namespace: space });
+    });
+    const properties = Object.create(null);
+    for (const name of Object.keys(view.properties ?? {})) {
+      const value = view.properties[name];
+      if (!["string", "boolean", "number", "bigint"].includes(typeof value)) fail("invalid-property", `Property ${name} must have a scalar value`);
+      if (["innerHTML", "outerHTML", "textContent", "innerText", "outerText", "children", "childNodes"].includes(name)) fail("owned-property", `Property ${name} would replace owned descendants`);
+      field(name, value);
+      properties[name] = value;
+    }
+    const refresh = value => typeof value === "string" && value.trim().toLowerCase() === "refresh";
+    if (localTag === "meta" && (Object.entries(properties).some(([name, value]) => name.toLowerCase() === "httpequiv" && refresh(value)) ||
+      attributes.some(attribute => attribute.name.toLowerCase().split(":").at(-1) === "http-equiv" && refresh(attribute.value)))) fail("active-content", "Meta refresh requires an explicit supported interface");
+    if (namespace === namespaces.svg && ["animate", "set"].includes(localTag)) {
+      if (attributes.some(attribute => {
+        if (attribute.name !== "attributeName" || !attribute.value) return false;
+        const local = attribute.value.toLowerCase().split(":").at(-1);
+        return urlNames.has(local) || local.startsWith("on") || local === "srcdoc";
+      })) fail("active-content", "Animation of an active field requires an explicit supported interface");
+    }
+    return { tag: view.tag, namespace, attributes: freeze(attributes), properties: freeze(properties), owner: view.owner };
+  };
+  let result;
+  switch (kind) {
+    case "text":
+      if (typeof view.value !== "string") fail("invalid-text", "Text must be a string");
+      result = { kind, value: view.value };
+      break;
+    case "element": {
+      const fields = element();
+      const events = (view.events ?? []).map((binding) => {
+        if (!binding || typeof binding.type !== "string" || !binding.type || typeof binding.handler !== "function") fail("invalid-event", "An event needs a type and handler");
+        const policy = typeof binding.policy === "function" ? binding.policy : freeze({
+          capture: !!binding.capture, passive: !!binding.passive, preventDefault: !!binding.preventDefault,
+          propagation: binding.propagation ?? "normal", ...(binding.policy ?? {}),
+        });
+        if (typeof policy !== "function" && policy.passive && policy.preventDefault) fail("passive-default", "A passive listener cannot prevent the default action");
+        if (typeof policy !== "function" && !["normal", "stop", "stopImmediate"].includes(policy.propagation ?? "normal")) fail("invalid-propagation", "Unknown event propagation policy");
+        return freeze({ ...binding, owner: binding.owner ?? view.owner, policy });
+      });
+      const draft = view.draft === undefined ? null : freeze({ ...view.draft });
+      if (draft && draft.revision !== undefined && !((typeof draft.revision === "number" && Number.isSafeInteger(draft.revision) && draft.revision >= 0) || (typeof draft.revision === "bigint" && draft.revision >= 0n))) fail("invalid-draft-revision", "An editing revision must be a nonnegative integer");
+      if (draft?.reconciliation && !["user", "external"].includes(draft.reconciliation)) fail("invalid-draft-policy", "Unknown editing reconciliation policy");
+      if (draft?.onEdit !== undefined && typeof draft.onEdit !== "function") fail("invalid-draft-handler", "An editing handler must be callable");
+      result = { kind, ...fields, events: freeze(events), children: children(view.children ?? []), draft };
+      break;
+    }
+    case "fragment": result = { kind, children: children(view.children ?? []) }; break;
+    case "conditional": {
+      const condition = view.condition;
+      if (typeof condition !== "boolean") fail("invalid-condition", "A conditional requires a boolean condition");
+      result = { kind, identity: identity(), condition, view: child(condition ? view.whenTrue : view.whenFalse, condition ? "true" : "false") };
+      break;
+    }
+    case "keyed": {
+      if (!Array.isArray(view.children)) fail("invalid-children", "Keyed children must be an array");
+      const seen = new Set();
+      result = { kind, identity: identity(), children: freeze(view.children.map((entry, index) => {
+        if (typeof entry?.key !== "string") fail("invalid-key", "A child key must be a string");
+        if (seen.has(entry.key)) fail("duplicate-key", `Duplicate key ${entry.key} in ${view.identity}`);
+        seen.add(entry.key);
+        return freeze({ key: entry.key, view: child(entry.view, index) });
+      })) };
+      break;
+    }
+    case "component":
+      for (const name of ["slot", "componentType", "key"]) if (typeof view[name] !== "string") fail("invalid-component", `Component ${name} must be a string`);
+      result = { kind, slot: view.slot, componentType: view.componentType, key: view.key, view: child(view.view, "component") };
+      break;
+    case "foreign": {
+      const adapter = adapters instanceof Map ? adapters.get(view.adapter) : own(adapters, view.adapter) ? adapters[view.adapter] : undefined;
+      if (!adapter || typeof adapter.mount !== "function" || typeof adapter.dispose !== "function") fail("unknown-adapter", `Foreign adapter ${view.adapter} must supply mount and dispose`);
+      result = { kind, identity: identity(), adapter: view.adapter, implementation: adapter, ...element(), props: view.props };
+      break;
+    }
+    case "located":
+      source = view.source === undefined ? source : freeze({ ...view.source });
+      result = { kind, source, view: child(view.view, "located") };
+      break;
+    default: fail("unknown-view", `Unknown view kind ${kind}`);
+  }
+  visiting.delete(view);
+  return freeze({ ...result, path: freeze(path), source });
+}
+
+function first(entry) { return entry.node ?? entry.start; }
+function last(entry) { return entry.node ?? entry.end; }
+function nodes(entry) {
+  const result = [];
+  for (let node = first(entry); node; node = node.nextSibling) {
+    result.push(node);
+    if (node === last(entry)) return result;
+  }
+  throw new DomError("detached-boundary", "An owned boundary was removed outside its renderer", entry.view.path, entry.view.source);
+}
+function same(a, b) {
+  if (a.kind !== b.kind) return false;
+  switch (a.kind) {
+    case "element": return a.tag === b.tag && a.namespace === b.namespace;
+    case "conditional": case "keyed": return a.identity === b.identity;
+    case "component": return a.slot === b.slot && a.componentType === b.componentType && a.key === b.key;
+    case "foreign": return a.identity === b.identity && a.adapter === b.adapter && a.tag === b.tag && a.namespace === b.namespace;
+    default: return true;
+  }
+}
+function componentKey(view) {
+  while (view.kind === "located") view = view.view;
+  return view.kind === "component" ? JSON.stringify([view.slot, view.componentType, view.key]) : null;
+}
+function nested(entry, visit) {
+  visit(entry);
+  for (const child of entry.children ?? []) nested(child.entry ?? child, visit);
+  if (entry.child) nested(entry.child, visit);
+}
+
+function validateComponents(view, seen = new Set()) {
+  if (view.kind === "component") {
+    const key = JSON.stringify([view.slot, view.key]);
+    if (seen.has(key)) throw new DomError("duplicate-component", `Duplicate component in slot ${view.slot} with key ${view.key}`, view.path, view.source);
+    seen.add(key);
+    validateComponents(view.view, new Set());
+  } else if (view.kind === "keyed") {
+    for (const child of view.children) validateComponents(child.view, seen);
+  } else {
+    for (const child of view.children ?? []) validateComponents(child, seen);
+    if (view.view) validateComponents(view.view, seen);
+  }
+}
+
+export function createRenderer(host, options = {}) {
+  if (!host || ![1, 11].includes(host.nodeType)) throw new DomError("invalid-host", "The mount host must be an element or document fragment");
+  if (owners.has(host)) throw new DomError("owned-host", "The mount host already belongs to a renderer");
+  const document = host.ownerDocument;
+  const adapters = options.foreignAdapters ?? Object.create(null);
+  const drafts = new Map();
+  const resetGroups = new Map();
+  const pendingOrders = new Set();
+  const prepared = new WeakSet();
+  const foreignEntries = new Set();
+  let current = null;
+  let version = 0;
+  let disposed = false;
+  let failed = false;
+  let context = options.context ?? null;
+  let nextDraft = 0;
+  let cleanupDepth = 0;
+  const cleanupErrors = [];
+  const report = (error) => {
+    try { options.onError?.(error); } catch { }
+  };
+  const ensureLive = () => {
+    if (disposed || failed) throw new DomError("inactive-renderer", "The renderer is inactive");
+  };
+  const notifyDraft = () => options.onDraftChange?.(inspectDrafts());
+  const live = (entry) => !disposed && !failed && !entry.disposed && (!options.isHostLive || options.isHostLive()) && (!context?.isLive || context.isLive(entry.view.owner ?? context.root));
+  const policy = (binding) => typeof binding.policy === "function" ? {
+    capture: !!binding.capture, passive: !!binding.passive,
+  } : binding.policy;
+
+  function cleanupGroup(action) {
+    let result;
+    const run = () => {
+      cleanupDepth++;
+      try { result = action(); }
+      finally {
+        cleanupDepth--;
+        if (cleanupDepth === 0 && cleanupErrors.length) report(new AggregateError(cleanupErrors.splice(0), "DOM resource cleanup failed"));
+      }
+    };
+    if (context?.cleanupBatch) context.cleanupBatch(run);
+    else run();
+    return result;
+  }
+
+  function fail(error) {
+    if (failed || disposed) return;
+    failed = true;
+    cleanupGroup(() => {
+      if (current) disposeEntry(current, false);
+      for (const entry of [...foreignEntries]) disposeEntry(entry, false);
+    });
+    current = null;
+    try { host.replaceChildren(document.createTextNode(options.errorText ?? "The application could not continue.")); } catch { }
+    if (context?.fail) context.fail(error);
+    else report(error);
+  }
+
+  function invoke(binding, event, snapshot) {
+    if (disposed || failed) return;
+    const action = {
+      snapshot: () => snapshot ?? snapshotEvent(event), message: (snapshot) => binding.handler(snapshot),
+      policy: binding.policy, immediate: binding.immediate, outcome: binding.outcome,
+    };
+    const externalDispatch = context?.dispatch ?? options.dispatch;
+    if (externalDispatch) {
+      externalDispatch(binding.owner, event, action);
+      return;
+    }
+    {
+      try {
+        const snapshot = action.snapshot();
+        const message = action.message(snapshot);
+        const decision = typeof binding.policy === "function" ? binding.policy(snapshot, options.state?.()) : binding.policy;
+        applyPolicy(event, decision);
+        if (message !== undefined && message !== null) options.enqueue?.(message, binding.owner);
+        if (binding.immediate) {
+          let outcome;
+          try { outcome = binding.immediate(snapshot, options.state?.()); }
+          catch (error) {
+            if (!binding.outcome) throw error;
+            options.enqueue?.(binding.outcome({ ok: false, error }), binding.owner);
+            return;
+          }
+          if (outcome && typeof outcome.then === "function") {
+            Promise.resolve(outcome).then((value) => {
+              if (!disposed && !failed && binding.outcome) options.enqueue?.(binding.outcome({ ok: true, value }), binding.owner);
+            }, (error) => {
+              if (disposed || failed) return;
+              if (binding.outcome) options.enqueue?.(binding.outcome({ ok: false, error }), binding.owner);
+              else fail(error);
+            }).catch(fail);
+          } else if (binding.outcome) options.enqueue?.(binding.outcome({ ok: true, value: outcome }), binding.owner);
+        }
+      } catch (error) { fail(error); }
+    }
+  }
+
+  function syncEvents(entry, view) {
+    const old = entry.listeners ?? [];
+    const next = [];
+    for (let index = 0; index < view.events.length; index++) {
+      const binding = view.events[index];
+      const settings = policy(binding);
+      let listener = old[index];
+      if (!listener || listener.binding.type !== binding.type || !!policy(listener.binding).capture !== !!settings.capture || !!policy(listener.binding).passive !== !!settings.passive) {
+        if (listener) entry.node.removeEventListener(listener.binding.type, listener.callback, !!policy(listener.binding).capture);
+        listener = { binding, callback: null };
+        listener.callback = (event) => { if (live(entry)) invoke(listener.binding, event); };
+        entry.node.addEventListener(binding.type, listener.callback, { capture: !!settings.capture, passive: !!settings.passive });
+      }
+      listener.binding = binding;
+      next.push(listener);
+    }
+    for (let index = view.events.length; index < old.length; index++) {
+      const listener = old[index];
+      entry.node.removeEventListener(listener.binding.type, listener.callback, !!policy(listener.binding).capture);
+    }
+    entry.listeners = next;
+  }
+
+  function setupDraft(entry) {
+    const node = entry.node;
+    if (!("value" in node) || !["INPUT", "TEXTAREA", "SELECT"].includes(node.tagName)) return;
+    const selectedValues = () => node.localName === "select" ? [...node.selectedOptions].map(option => option.value) : [];
+    const draft = { id: nextDraft++, entry, composing: false, revision: 0n, value: node.value, checked: !!node.checked, selectedValues: selectedValues(), selection: selection(node), pending: null, externalRevision: -1n };
+    entry.draft = draft;
+    drafts.set(draft.id, draft);
+    const refresh = () => {
+      const values = selectedValues();
+      const changed = draft.value !== node.value || draft.checked !== !!node.checked || draft.selectedValues.length !== values.length || draft.selectedValues.some((value, index) => value !== values[index]);
+      draft.value = node.value;
+      draft.checked = !!node.checked;
+      draft.selectedValues = values;
+      draft.selection = selection(node);
+      if (changed) {
+        draft.revision++;
+        draft.pending = null;
+      }
+      return changed;
+    };
+    entry.refreshDraft = refresh;
+    const deliver = (event, changed) => {
+      const handler = entry.view.draft?.onEdit;
+      if (changed && handler && live(entry)) invoke({ owner: entry.view.owner, handler, policy: {} }, event, draftSnapshot(draft));
+    };
+    const update = (event) => {
+      if (!live(entry)) return;
+      let changed = false;
+      if (event.type === "compositionstart") draft.composing = true;
+      if (["input", "change", "compositionend"].includes(event.type)) changed = refresh();
+      if (["select", "selectionchange"].includes(event.type)) draft.selection = selection(node);
+      if (event.type === "compositionend") {
+        draft.composing = false;
+        if (draft.pending && entry.view.draft?.reconciliation === "external" && draft.pending.editRevision === draft.revision) {
+          if (node.value !== draft.pending.value) node.value = draft.pending.value;
+          draft.value = node.value;
+          draft.selection = selection(node);
+        }
+        draft.pending = null;
+        queueMicrotask(() => {
+          if (!disposed && !failed) {
+            try { reconcileDrafts(); } catch (error) { fail(error); }
+          }
+        });
+      }
+      notifyDraft();
+      deliver(event, changed);
+    };
+    const observe = (event) => {
+      try { update(event); } catch (error) { fail(error); }
+    };
+    entry.draftListeners = ["input", "change", "compositionstart", "compositionend", "select", "selectionchange"].map((type) => {
+      node.addEventListener(type, observe, true);
+      return [type, observe];
+    });
+    syncReset(entry);
+  }
+
+  function removeReset(entry) {
+    const group = entry.resetGroup;
+    if (!group) return;
+    group.entries.delete(entry);
+    if (group.entries.size === 0) {
+      group.form.removeEventListener("reset", group.listener, true);
+      resetGroups.delete(group.form);
+    }
+    entry.resetGroup = null;
+  }
+
+  function syncReset(entry) {
+    if (!entry.draft || entry.resetGroup?.form === entry.node.form) return;
+    removeReset(entry);
+    const form = entry.node.form;
+    if (!form) return;
+    let group = resetGroups.get(form);
+    if (!group) {
+      group = { form, entries: new Set(), listener: null };
+      group.listener = event => queueMicrotask(() => {
+        if (disposed || failed || event.defaultPrevented) return;
+        try {
+          const deliveries = [];
+          for (const control of group.entries) {
+            if (!live(control) || control.node.form !== form) continue;
+            control.draft.composing = false;
+            control.draft.pending = null;
+            const changed = control.refreshDraft();
+            if (changed && control.view.draft?.onEdit) deliveries.push({
+              control, binding: { owner: control.view.owner, handler: control.view.draft.onEdit, policy: {} }, snapshot: draftSnapshot(control.draft),
+            });
+          }
+          notifyDraft();
+          for (const delivery of deliveries) if (live(delivery.control)) invoke(delivery.binding, event, delivery.snapshot);
+        } catch (error) { fail(error); }
+      });
+      form.addEventListener("reset", group.listener, true);
+      resetGroups.set(form, group);
+    }
+    group.entries.add(entry);
+    entry.resetGroup = group;
+  }
+
+  function setProperties(entry, view) {
+    const node = entry.node;
+    const old = entry.view.properties ?? {};
+    for (const name of Object.keys(old)) {
+      if (name === "value" && entry.draft?.composing && (view.draft?.composition ?? options.composition ?? "defer") !== "replace") continue;
+      if (!own(view.properties, name) && own(entry.defaults, name) && node[name] !== entry.defaults[name]) node[name] = entry.defaults[name];
+    }
+    for (const [name, value] of Object.entries(view.properties)) {
+      if (!own(entry.defaults, name)) entry.defaults[name] = node[name];
+      const draft = entry.draft;
+      if (name === "value" && draft?.composing && (view.draft?.composition ?? options.composition ?? "defer") !== "replace") {
+        const revision = view.draft?.revision;
+        if (value !== old.value && revision !== undefined && BigInt(revision) > draft.externalRevision) {
+          draft.externalRevision = BigInt(revision);
+          draft.pending = { value, revision: BigInt(revision), editRevision: draft.revision };
+          notifyDraft();
+        }
+        continue;
+      }
+      if (name === "value" && draft?.composing && node.value !== value) {
+        draft.composing = false;
+        draft.pending = null;
+        node.blur();
+      }
+      if (node[name] !== value) node[name] = value;
+      if (name === "value" && draft) {
+        draft.value = node.value;
+        draft.selection = selection(node);
+      }
+    }
+  }
+
+  function setAttributes(entry, view) {
+    const before = new Map((entry.view.attributes ?? []).map((attribute) => [JSON.stringify([attribute.namespace, attribute.name]), attribute]));
+    const after = new Map(view.attributes.map((attribute) => [JSON.stringify([attribute.namespace, attribute.name]), attribute]));
+    for (const [key, attribute] of before) {
+      if (after.has(key)) continue;
+      if (attribute.namespace) entry.node.removeAttributeNS(attribute.namespace, attribute.name.split(":").at(-1));
+      else entry.node.removeAttribute(attribute.name);
+    }
+    for (const attribute of view.attributes) {
+      const local = attribute.name.split(":").at(-1);
+      const actual = attribute.namespace ? entry.node.getAttributeNS(attribute.namespace, local) : entry.node.getAttribute(attribute.name);
+      if (attribute.value === null) {
+        if (attribute.namespace) entry.node.removeAttributeNS(attribute.namespace, local);
+        else entry.node.removeAttribute(attribute.name);
+      } else if (actual !== attribute.value) {
+        if (attribute.namespace) entry.node.setAttributeNS(attribute.namespace, attribute.name, attribute.value);
+        else entry.node.setAttribute(attribute.name, attribute.value);
+      }
+    }
+  }
+
+  function cleanup(entry, fn) {
+    let active = true;
+    const once = () => {
+      if (!active) return;
+      active = false;
+      fn();
+    };
+    const release = context?.acquire ? context.acquire(entry.view.owner ?? context.root, once) : once;
+    entry.cleanups.push(release);
+    return release;
+  }
+
+  function mount(view, parent, before) {
+    const entry = { view, kind: view.kind, disposed: false, defaults: Object.create(null), cleanups: [] };
+    if (view.kind === "text") {
+      entry.node = document.createTextNode(view.value);
+      parent.insertBefore(entry.node, before);
+      return entry;
+    }
+    if (view.kind === "element" || view.kind === "foreign") {
+      entry.node = document.createElementNS(view.namespace, view.tag);
+      entry.view = { ...view, attributes: [], properties: {} };
+      setAttributes(entry, view);
+      setProperties(entry, view);
+      parent.insertBefore(entry.node, before);
+      entry.view = view;
+      if (view.kind === "element") {
+        entry.children = [];
+        try {
+          for (const child of view.children) entry.children.push(mount(child, entry.node, null));
+          setupDraft(entry);
+          syncEvents(entry, view);
+        } catch (error) { disposeEntry(entry); throw error; }
+      } else {
+        foreignEntries.add(entry);
+        const api = freeze({
+          owner: view.owner ?? context?.root,
+          onCleanup: (fn) => {
+            if (!live(entry)) throw new DomError("inactive-foreign", "The foreign boundary is inactive", view.path, view.source);
+            if (typeof fn !== "function") throw new DomError("invalid-cleanup", "A cleanup must be callable", view.path, view.source);
+            return cleanup(entry, fn);
+          },
+          emit: (message) => {
+            if (!live(entry) || !host.contains(entry.node)) return false;
+            if (context?.enqueue) return context.enqueue({ target: entry.view.owner ?? context.root, message });
+            options.enqueue?.(message, entry.view.owner);
+            return true;
+          },
+          isLive: () => live(entry) && host.contains(entry.node),
+        });
+        entry.api = api;
+        try {
+          entry.handle = view.implementation.mount(entry.node, view.props, api);
+          cleanup(entry, () => view.implementation.dispose(entry.handle, entry.node));
+        } catch (error) { disposeEntry(entry); throw error; }
+      }
+      return entry;
+    }
+    entry.start = document.createComment(`web:${view.kind}`);
+    entry.end = document.createComment(`/web:${view.kind}`);
+    parent.insertBefore(entry.start, before);
+    parent.insertBefore(entry.end, before);
+    try {
+      if (view.kind === "fragment") {
+        entry.children = [];
+        for (const child of view.children) entry.children.push(mount(child, parent, entry.end));
+      } else if (view.kind === "keyed") {
+        entry.children = [];
+        for (const child of view.children) entry.children.push({ key: child.key, entry: mount(child.view, parent, entry.end) });
+      } else entry.child = mount(view.view, parent, entry.end);
+    } catch (error) { disposeEntry(entry); throw error; }
+    return entry;
+  }
+
+  function disposeEntry(entry, remove = true) {
+    if (entry.disposed) return;
+    entry.disposed = true;
+    cleanupDepth++;
+    for (const child of [...(entry.children ?? [])].reverse()) disposeEntry(child.entry ?? child, false);
+    if (entry.child) disposeEntry(entry.child, false);
+    if (entry.draft) drafts.delete(entry.draft.id);
+    pendingOrders.delete(entry);
+    foreignEntries.delete(entry);
+    for (const listener of entry.listeners ?? []) entry.node.removeEventListener(listener.binding.type, listener.callback, !!policy(listener.binding).capture);
+    for (const [type, listener] of entry.draftListeners ?? []) entry.node.removeEventListener(type, listener, true);
+    removeReset(entry);
+    for (const fn of [...entry.cleanups].reverse()) {
+      try { fn(); } catch (error) { cleanupErrors.push(error); }
+    }
+    if (remove) {
+      try { for (const node of nodes(entry)) node.remove(); }
+      catch (error) { cleanupErrors.push(error); }
+    }
+    cleanupDepth--;
+    if (cleanupDepth === 0 && cleanupErrors.length) report(new AggregateError(cleanupErrors.splice(0), "DOM resource cleanup failed"));
+  }
+
+  function canPreserve(parent, entries) {
+    return options.movement !== "fallback" && canMoveBefore(parent, entries.flatMap(nodes));
+  }
+
+  function savedPosition(entries) {
+    const active = activeElement();
+    const moved = entries.some((entry) => nodes(entry).some((node) => node === active || node.contains?.(active)));
+    const scroll = new Map();
+    for (const entry of entries) for (const node of nodes(entry)) {
+      if (node.nodeType === 1) {
+        scroll.set(node, [node.scrollLeft, node.scrollTop]);
+        for (const descendant of node.querySelectorAll("*")) scroll.set(descendant, [descendant.scrollLeft, descendant.scrollTop]);
+      }
+    }
+    for (let node = active; node?.nodeType === 1; node = node.parentElement ?? node.getRootNode().host) scroll.set(node, [node.scrollLeft, node.scrollTop]);
+    return { active: moved ? active : null, selection: moved ? selection(active) : null, scroll, window: [document.defaultView?.scrollX ?? 0, document.defaultView?.scrollY ?? 0] };
+  }
+
+  function activeElement() {
+    let active = host.getRootNode().activeElement ?? document.activeElement;
+    while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
+    return active;
+  }
+
+  function restorePosition(saved) {
+    if (saved.active?.isConnected && activeElement() !== saved.active) {
+      try { saved.active.focus({ preventScroll: true }); } catch { saved.active.focus(); }
+    }
+    if (saved.selection && saved.active?.isConnected) {
+      const currentSelection = selection(saved.active);
+      if (currentSelection && (currentSelection.start !== saved.selection.start || currentSelection.stop !== saved.selection.stop || currentSelection.direction !== saved.selection.direction)) {
+        saved.active.setSelectionRange(saved.selection.start, saved.selection.stop, saved.selection.direction);
+      }
+    }
+    for (const [node, [left, top]] of saved.scroll) {
+      if (node.scrollLeft !== left) node.scrollLeft = left;
+      if (node.scrollTop !== top) node.scrollTop = top;
+    }
+    const window = document.defaultView;
+    if (window && (window.scrollX !== saved.window[0] || window.scrollY !== saved.window[1])) window.scrollTo(...saved.window);
+  }
+
+  function move(entry, parent, before, preserving) {
+    if (last(entry).nextSibling === before) return;
+    for (const node of nodes(entry)) {
+      if (preserving) parent.moveBefore(node, before);
+      else parent.insertBefore(node, before);
+    }
+  }
+
+  function arrange(entries, parent, before) {
+    const preserving = canPreserve(parent, entries);
+    const saved = savedPosition(entries);
+    for (let index = entries.length - 1; index >= 0; index--) {
+      move(entries[index], parent, before, preserving);
+      before = first(entries[index]);
+    }
+    restorePosition(saved);
+  }
+
+  function patchChildren(previous, views, parent, before) {
+    const keyed = new Map(previous.map((entry) => [componentKey(entry.view), entry]).filter(([key]) => key !== null));
+    const retained = new Set();
+    const matched = views.map((view, index) => {
+      const key = componentKey(view);
+      const candidate = key === null ? previous[index] : keyed.get(key);
+      const old = candidate && !retained.has(candidate) && (key !== null || componentKey(candidate.view) === null) ? candidate : null;
+      if (old) retained.add(old);
+      return old;
+    });
+    for (const old of previous) if (!retained.has(old)) disposeEntry(old);
+    const next = views.map((view, index) => patch(matched[index], view, parent, before));
+    arrange(next, parent, before);
+    return next;
+  }
+
+  function hasComposition(entry) {
+    let result = false;
+    nested(entry, (node) => { if (node.draft?.composing) result = true; });
+    return result;
+  }
+
+  function patchKeyed(entry, view, parent) {
+    const old = new Map(entry.children.map((child) => [child.key, child.entry]));
+    const keys = new Set(view.children.map((child) => child.key));
+    for (const [key, child] of old) if (!keys.has(key)) disposeEntry(child);
+    const desired = view.children.map((child) => ({ key: child.key, entry: patch(old.get(child.key) ?? null, child.view, parent, entry.end) }));
+    const sameKeys = old.size === desired.length && desired.every((child) => old.has(child.key));
+    const reordered = sameKeys && desired.some((child, index) => entry.children[index].key !== child.key);
+    if (reordered && options.composition !== "replace" && !canPreserve(parent, desired.map((child) => child.entry)) && desired.some((child) => hasComposition(child.entry))) {
+      const byKey = new Map(desired.map((child) => [child.key, child]));
+      entry.children = entry.children.map((child) => byKey.get(child.key));
+      entry.pendingOrder = desired.map((child) => child.key);
+      pendingOrders.add(entry);
+      notifyDraft();
+      return;
+    }
+    entry.children = desired;
+    entry.pendingOrder = null;
+    pendingOrders.delete(entry);
+    arrange(desired.map((child) => child.entry), parent, entry.end);
+  }
+
+  function patch(entry, view, parent, before) {
+    if (!entry) return mount(view, parent, before);
+    if (!same(entry.view, view)) {
+      const following = last(entry).nextSibling;
+      disposeEntry(entry);
+      return mount(view, parent, following);
+    }
+    if (view.kind === "text") {
+      if (entry.node.data !== view.value) entry.node.data = view.value;
+    } else if (view.kind === "element") {
+      setAttributes(entry, view);
+      setProperties(entry, view);
+      syncEvents(entry, view);
+      entry.children = patchChildren(entry.children, view.children, entry.node, null);
+      if (entry.draft) {
+        entry.draft.value = entry.node.value;
+        entry.draft.checked = !!entry.node.checked;
+        entry.draft.selectedValues = entry.node.localName === "select" ? [...entry.node.selectedOptions].map(option => option.value) : [];
+        entry.draft.selection = selection(entry.node);
+      }
+    } else if (view.kind === "foreign") {
+      setAttributes(entry, view);
+      setProperties(entry, view);
+      view.implementation.update?.(entry.handle, view.props, entry.node, entry.api);
+    } else if (view.kind === "keyed") patchKeyed(entry, view, parent);
+    else if (view.kind === "fragment") entry.children = patchChildren(entry.children, view.children, parent, entry.end);
+    else if (view.kind === "conditional" && entry.view.condition !== view.condition) {
+      disposeEntry(entry.child);
+      entry.child = mount(view.view, parent, entry.end);
+    } else entry.child = patch(entry.child, view.view, parent, entry.end);
+    entry.view = view;
+    return entry;
+  }
+
+  function expectedNodes(entry) {
+    if (entry.node) return [entry.node];
+    const children = entry.child ? [entry.child] : (entry.children ?? []).map((child) => child.entry ?? child);
+    return [entry.start, ...children.flatMap(expectedNodes), entry.end];
+  }
+
+  function checkChildren(parent, entries, view) {
+    const expected = entries.flatMap(expectedNodes);
+    const actual = [...parent.childNodes];
+    if (actual.length !== expected.length || actual.some((node, index) => node !== expected[index])) throw new DomError("detached-boundary", "Owned children were changed outside their renderer", view.path, view.source);
+    const inspect = (entry) => {
+      if (entry.kind === "element") checkChildren(entry.node, entry.children, entry.view);
+      else {
+        for (const child of entry.children ?? []) inspect(child.entry ?? child);
+        if (entry.child) inspect(entry.child);
+      }
+    };
+    for (const entry of entries) inspect(entry);
+  }
+
+  function checkAttached(entry, parent) {
+    checkChildren(parent, [entry], entry.view);
+  }
+
+  function prepare(view) {
+    ensureLive();
+    const normalized = normalize(view, adapters, [], null, new Set(), document.baseURI);
+    validateComponents(normalized);
+    if (current) checkAttached(current, host);
+    const value = freeze({ view: normalized, version });
+    prepared.add(value);
+    return value;
+  }
+
+  function commit(value, nextContext) {
+    ensureLive();
+    if (!prepared.has(value) || value.version !== version) throw new DomError("stale-preparation", "The prepared view does not match this renderer state");
+    prepared.delete(value);
+    if (nextContext !== undefined) context = nextContext;
+    try {
+      if (current) checkAttached(current, host);
+      else host.replaceChildren();
+      current = cleanupGroup(() => patch(current, value.view, host, null));
+      nested(current, syncReset);
+      version++;
+      return inspectDrafts();
+    } catch (error) { fail(error); throw error; }
+  }
+
+  function inspectDrafts() {
+    return freeze({
+      inputs: freeze([...drafts.values()].map(draftSnapshot)),
+      orders: freeze([...pendingOrders].map((entry) => freeze({ identity: entry.view.identity, path: entry.view.path, rendered: freeze(entry.children.map((child) => child.key)), pending: freeze([...entry.pendingOrder]) }))),
+    });
+  }
+
+  function draftSnapshot(draft) {
+    return freeze({
+      id: draft.id, path: draft.entry.view.path, composing: draft.composing, revision: draft.revision,
+      value: draft.value, checked: draft.checked, selectedValues: freeze([...draft.selectedValues]), selection: draft.selection,
+      capabilities: controlCapabilities(draft.entry.node), pending: draft.pending ? freeze({ ...draft.pending }) : null,
+    });
+  }
+
+  function reconcileDrafts() {
+    ensureLive();
+    let changed = false;
+    for (const entry of [...pendingOrders]) {
+      if (entry.children.some((child) => hasComposition(child.entry))) continue;
+      const children = new Map(entry.children.map((child) => [child.key, child]));
+      entry.children = entry.pendingOrder.map((key) => children.get(key));
+      arrange(entry.children.map((child) => child.entry), entry.start.parentNode, entry.end);
+      entry.pendingOrder = null;
+      pendingOrders.delete(entry);
+      changed = true;
+    }
+    if (changed) { version++; notifyDraft(); }
+    return inspectDrafts();
+  }
+
+  const observer = typeof document.defaultView?.MutationObserver === "function" ? new document.defaultView.MutationObserver(() => {
+    if (disposed || failed) return;
+    for (const entry of foreignEntries) if (!host.contains(entry.node)) {
+      fail(new DomError("detached-foreign", "A foreign boundary was removed outside its renderer", entry.view.path, entry.view.source));
+      return;
+    }
+  }) : null;
+  observer?.observe(host, { subtree: true, childList: true });
+  const api = freeze({
+    prepare, commit, inspectDrafts, reconcileDrafts,
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      observer?.disconnect();
+      cleanupGroup(() => {
+        if (current) disposeEntry(current);
+        for (const entry of [...foreignEntries]) disposeEntry(entry);
+      });
+      current = null;
+      if (owners.get(host) === api) owners.delete(host);
+    },
+  });
+  owners.set(host, api);
+  return api;
+}

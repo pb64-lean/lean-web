@@ -8,6 +8,7 @@ lean_library(
         "Map.lean",
         "Model.lean",
         "ModelTheorems.lean",
+        "Security.lean",
         "Types.lean",
     ],
     strip_module_prefix = "lean/Web",

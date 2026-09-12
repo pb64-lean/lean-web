@@ -1,0 +1,61 @@
+load("@rules_lean//lean:defs.bzl", "lean_library")
+load("//build:javascript.bzl", "lean_js_module")
+load("//build:browser.bzl", "browser_test")
+load("//build:site.bzl", "static_preview", "static_site")
+
+lean_library(
+    name = "Program",
+    srcs = ["Program.lean"],
+    strip_module_prefix = "integration",
+    deps = ["//lean/Web/Core", "//lean/Web/Html"],
+)
+
+lean_js_module(
+    name = "program",
+    imports = ["BrowserFixture.Program", "Browser.Exports"],
+    export_sets = ["Web.Browser.exports"],
+    exports = {
+        "appInit": "Web.Integration.BrowserFixture.appInit",
+        "appView": "Web.Integration.BrowserFixture.appView",
+        "appActivate": "Web.Integration.BrowserFixture.appActivate",
+        "appUpdate": "Web.Integration.BrowserFixture.appUpdate",
+        "appReceive": "Web.Integration.BrowserFixture.appReceive",
+        "operationName": "Web.Integration.BrowserFixture.operationName",
+        "operationQuery": "Web.Integration.BrowserFixture.operationQuery",
+        "operationOutcome": "Web.Integration.BrowserFixture.operationOutcome",
+    },
+    runtime_module = "../../runtime/lean.mjs",
+    deps = [":Program", "//lean/Web/Browser:Exports"],
+)
+
+filegroup(
+    name = "site",
+    srcs = ["index.html", "main.mjs", ":program", "//runtime:browser"],
+)
+
+static_site(
+    name = "dist",
+    testonly = True,
+    entry = "bundle.mjs",
+    template = "page.html",
+    srcs = ["main.mjs", "lazy.mjs", "style.css", "TestMark.svg", ":program", "//runtime:browser"],
+    public_assets = {"TestMark.svg": "assets/favicon.svg"},
+)
+
+browser_test(
+    name = "browser_test",
+    size = "medium",
+    src = "browser.test.mjs",
+    data = [
+        ":site", ":dist", "dom.html",
+        "//build:serve.mjs", "//build:site.mjs",
+        "//lean/Web/Compiler/Tool:profile",
+        "//runtime:dom.test.mjs", "//runtime:mount.test.mjs", "//runtime:version.mjs",
+        "//runtime/Test:browser.mjs",
+    ],
+)
+
+static_preview(
+    name = "preview",
+    site = ":dist",
+)

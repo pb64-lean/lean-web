@@ -1,0 +1,9 @@
+#count {
+  color: rgb(30, 70, 110);
+}
+
+#app {
+  background-image: url("./TestMark.svg");
+  background-position: right top;
+  background-repeat: no-repeat;
+}

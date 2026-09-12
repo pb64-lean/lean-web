@@ -2,6 +2,37 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import * as rt from "./lean.mjs";
 
+test("platform word size follows the browser ABI", () => {
+  assert.equal(rt.lean_system_platform_nbits(), 64n);
+  assert.equal(rt.lean_usize_of_nat(1n << rt.lean_system_platform_nbits()), 0n);
+});
+
+test("string emptiness includes embedded NUL and non-BMP scalars", () => {
+  assert.equal(rt.lean_string_isempty(""), 1);
+  assert.equal(rt.lean_string_isempty("\0"), 0);
+  assert.equal(rt.lean_string_isempty("🦊"), 0);
+});
+
+test("string folding invokes Lean closures once per Unicode scalar", () => {
+  const suffix = rt.pap((initial, scalar) => initial + `${scalar},`, 2);
+  assert.equal(rt.lean_string_foldl(suffix, "start:", "A🦊\0"), "start:65,129418,0,");
+  assert.equal(rt.lean_string_foldl(suffix, "unchanged", ""), "unchanged");
+});
+
+test("string repetition preserves scalar boundaries and rejects impossible host sizes", () => {
+  assert.equal(rt.lean_string_pushn("a", 0x1f98a, 3n), "a🦊🦊🦊");
+  assert.equal(rt.lean_string_pushn("a", 0, 0n), "a");
+  assert.throws(() => rt.lean_string_pushn("", 0x41, 1n << 100n), rt.LeanRuntimeError);
+});
+
+test("string position search and scalar counts follow raw UTF-8 offsets", () => {
+  assert.equal(rt.lean_string_posof("a🦊x", 0x78), 5n);
+  assert.equal(rt.lean_string_posof("a🦊x", 0x79), 6n);
+  assert.equal(rt.lean_string_posof("", 0x79), 0n);
+  assert.deepEqual([0n, 1n, 2n, 4n, 5n, 50n].map(byte => rt.lean_string_offsetofpos("L∃∀N", byte)),
+    [0n, 1n, 2n, 2n, 3n, 4n]);
+});
+
 test("arbitrary precision natural arithmetic and zero divisors", () => {
   const large = (1n << 100n) + 17n;
   assert.equal(rt.lean_nat_add(large, 9n), (1n << 100n) + 26n);

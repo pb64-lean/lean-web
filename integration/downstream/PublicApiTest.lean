@@ -10,3 +10,5 @@ def main : IO Unit := do
   let html : Web.Html Unit := .keyed "items" [("a", .text "first"), ("b", .text "second")]
   unless html.validate.isEmpty && (Web.IR.lower html).interpret.textContent == "firstsecond" do
     throw (IO.userError "Downstream rendering model failed")
+  unless Web.Browser.exports.any (fun entry => entry.name == ``Web.Browser.browserViewFormat) do
+    throw (IO.userError "Public browser exports omit their format version")

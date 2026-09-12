@@ -9,6 +9,7 @@ open Lean IR Pinned
 structure Export where
   name : Name
   exportName : String
+  omittedParameters : Array Nat := #[]
   deriving Repr
 
 structure Options where
@@ -216,6 +217,68 @@ private def renderDeclaration (program : ReachableProgram) (symbol : Symbol) (op
     pure <| step ++ s!"function {symbol.id}(...args)" ++
       "{return rt.run(" ++ symbol.id ++ "$step,args);}\n"
 
+private def argumentUses (wanted : VarId) : Arg → Bool
+  | .var id => id == wanted
+  | .erased => false
+
+private def expressionUses (wanted : VarId) : IR.Expr → Bool
+  | .ctor _ values | .fap _ values | .pap _ values => values.any (argumentUses wanted)
+  | .reset _ id | .proj _ id | .uproj _ id | .sproj _ _ id | .box _ id
+    | .unbox id | .isShared id => id == wanted
+  | .reuse id _ _ values | .ap id values => id == wanted || values.any (argumentUses wanted)
+  | .lit _ => false
+
+private def bodyUses (body : FnBody) (wanted : VarId) (limit : Nat) : Except IntakeFailure Bool := do
+  let mut pending := [body]
+  for _ in [:limit] do
+    match pending with
+    | [] => return false
+    | body :: rest =>
+      pending := rest
+      match body with
+      | .vdecl _ _ value next =>
+        if expressionUses wanted value then return true
+        pending := next :: pending
+      | .jdecl _ _ body next => pending := body :: next :: pending
+      | .set id _ value next =>
+        if id == wanted || argumentUses wanted value then return true
+        pending := next :: pending
+      | .uset id _ value next | .sset id _ _ value _ next =>
+        if id == wanted || value == wanted then return true
+        pending := next :: pending
+      | .setTag id _ next | .inc id _ _ _ next | .dec id _ _ _ next | .del id next =>
+        if id == wanted then return true
+        pending := next :: pending
+      | .case _ id _ alternatives =>
+        if id == wanted then return true
+        pending := alternatives.toList.map Alt.body ++ pending
+      | .ret value => if argumentUses wanted value then return true
+      | .jmp _ values => if values.any (argumentUses wanted) then return true
+      | .unreachable => pure ()
+  if pending.isEmpty then return false
+  throw (.limitExceeded "export parameter analysis" limit)
+
+private def exportParameters (declaration : IR.Decl) (entry : Export) (limit : Nat) :
+    Except IntakeFailure (Array Param × Array String) := do
+  for index in entry.omittedParameters do
+    let some parameter := declaration.params[index]? |
+      throw (.unsupportedInstruction s!"export parameter index {index}")
+    if parameter.ty != .erased then
+      let used ← match declaration with
+        | .fdecl _ _ _ body _ => bodyUses body parameter.x limit
+        | .extern .. => pure true
+      if used then throw (.unsupportedInstruction s!"export parameter {index} is used")
+  let mut visible := #[]
+  let mut values := #[]
+  for index in [:declaration.params.size] do
+    let some parameter := declaration.params[index]? | continue
+    if parameter.ty == .erased || entry.omittedParameters.contains index then
+      values := values.push "0"
+    else
+      visible := visible.push parameter
+      values := values.push (varName parameter.x)
+  return (visible, values)
+
 /-- Emits only programs whose reachable declarations and foreign bindings have passed intake. -/
 def emitModule (program : ReachableProgram) (exports : Array Export) (options : Options := {}) :
     Except IntakeDiagnostic String := do
@@ -240,10 +303,20 @@ def emitModule (program : ReachableProgram) (exports : Array Export) (options : 
       match result with
       | .ok source => output := output ++ source
       | .error failure => throw (emissionDiagnostic declaration.name failure)
-  for entry in exports do
+  for index in [:exports.size] do
+    let some entry := exports[index]? | continue
     match resolve program entry.name with
     | .ok symbol =>
-      output := output ++ "export {" ++ symbol.id ++ " as " ++ quoted entry.exportName ++ "};\n"
+      let (visible, values) ← match exportParameters symbol.declaration entry options.instructionLimit with
+        | .ok result => pure result
+        | .error failure => throw (emissionDiagnostic entry.name failure)
+      if visible.size != symbol.declaration.params.size then
+        let wrapper := s!"e{index}"
+        output := output ++ s!"function {wrapper}({parameters visible})" ++ "{return " ++
+          symbol.id ++ "(" ++ String.intercalate "," values.toList ++ ");}\n" ++
+          "export {" ++ wrapper ++ " as " ++ quoted entry.exportName ++ "};\n"
+      else
+        output := output ++ "export {" ++ symbol.id ++ " as " ++ quoted entry.exportName ++ "};\n"
     | .error failure => throw (emissionDiagnostic entry.name failure)
   return output
 

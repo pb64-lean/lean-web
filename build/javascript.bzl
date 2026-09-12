@@ -8,7 +8,7 @@ def _import_name(value):
 def _emitter_source_impl(ctx):
     imports = "\n".join(["import " + _import_name(module) for module in ctx.attr.imports])
     exports = ",\n    ".join([
-        "⟨String.toName %s, %s⟩" % (json.encode(symbol), json.encode(export))
+        "{ name := String.toName %s, exportName := %s }" % (json.encode(symbol), json.encode(export))
         for export, symbol in ctx.attr.exports.items()
     ])
     source = """%s
@@ -16,7 +16,7 @@ import Compiler.Emit
 import Lean.Elab.Command
 
 run_cmd do
-  let exports : Array Web.Compiler.JavaScript.Export := #[
+  let exports : Array Web.Compiler.JavaScript.Export := %s#[
     %s]
   let source ← match Web.Compiler.JavaScript.compileEnvironment (← Lean.getEnv) exports
       { runtimeModule := %s } with
@@ -29,7 +29,7 @@ def main (arguments : List String) : IO Unit := do
   match arguments with
   | [output] => IO.FS.writeFile output generatedModule
   | _ => throw (IO.userError "expected the JavaScript output path")
-""" % (imports, exports, json.encode(ctx.attr.runtime_module))
+""" % (imports, "".join([_import_name(name) + " ++ " for name in ctx.attr.export_sets]), exports, json.encode(ctx.attr.runtime_module))
     ctx.actions.write(ctx.outputs.out, source)
     return [DefaultInfo(files = depset([ctx.outputs.out]))]
 
@@ -38,6 +38,7 @@ _emitter_source = rule(
     attrs = {
         "imports": attr.string_list(mandatory = True),
         "exports": attr.string_dict(mandatory = True),
+        "export_sets": attr.string_list(),
         "runtime_module": attr.string(mandatory = True),
         "out": attr.output(mandatory = True),
     },
@@ -64,8 +65,8 @@ _runtime_files = rule(
     },
 )
 
-def lean_js_module(name, imports, exports, deps, runtime_module = None, visibility = None):
-    if not exports:
+def lean_js_module(name, imports, exports, deps, export_sets = [], runtime_module = None, visibility = None):
+    if not exports and not export_sets:
         fail("lean_js_module requires at least one export")
     output_deps = []
     if runtime_module == None:
@@ -84,6 +85,7 @@ def lean_js_module(name, imports, exports, deps, runtime_module = None, visibili
         name = source_name,
         imports = imports,
         exports = exports,
+        export_sets = export_sets,
         runtime_module = runtime_module,
         out = name + "_Emit.lean",
         visibility = ["//visibility:private"],

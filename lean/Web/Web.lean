@@ -8,3 +8,6 @@ import IR.ModelTheorems
 import Compiler.Profile
 import Compiler.Pinned
 import Compiler.Emit
+import Browser.Browser
+import Browser.Exports
+import Policy.Policy

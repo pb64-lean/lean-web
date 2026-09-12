@@ -1,0 +1,48 @@
+load("@rules_lean//lean:defs.bzl", "lean_library")
+load("//build:javascript.bzl", "lean_js_module")
+load("//build:node.bzl", "node_test")
+
+lean_library(
+    name = "Program",
+    srcs = ["Program.lean"],
+    strip_module_prefix = "integration",
+    deps = ["//lean/Web/Core", "//lean/Web/Policy"],
+)
+
+lean_js_module(
+    name = "program",
+    imports = ["PolicyFixture.Program", "Browser.Exports"],
+    export_sets = ["Web.Browser.exports"],
+    exports = {
+        "appInit": "Web.Integration.PolicyFixture.appInit",
+        "appActivate": "Web.Integration.PolicyFixture.appActivate",
+        "appUpdate": "Web.Integration.PolicyFixture.appUpdate",
+        "submitQueue": "Web.Integration.PolicyFixture.submitQueue",
+        "cancelQueue": "Web.Integration.PolicyFixture.cancelQueue",
+        "resumeQueue": "Web.Integration.PolicyFixture.resumeQueue",
+        "submitDebounce": "Web.Integration.PolicyFixture.submitDebounce",
+        "cancelDebounce": "Web.Integration.PolicyFixture.cancelDebounce",
+        "submitRetry": "Web.Integration.PolicyFixture.submitRetry",
+        "cancelRetry": "Web.Integration.PolicyFixture.cancelRetry",
+        "stateResults": "Web.Integration.PolicyFixture.stateResults",
+        "stateErrors": "Web.Integration.PolicyFixture.stateErrors",
+        "queueActive": "Web.Integration.PolicyFixture.queueActive",
+        "queuePending": "Web.Integration.PolicyFixture.queuePending",
+        "queuePaused": "Web.Integration.PolicyFixture.queuePaused",
+        "operationKind": "Web.Integration.PolicyFixture.operationKind",
+        "operationMilliseconds": "Web.Integration.PolicyFixture.operationMilliseconds",
+        "operationValue": "Web.Integration.PolicyFixture.operationValue",
+        "operationAttempt": "Web.Integration.PolicyFixture.operationAttempt",
+        "operationKey": "Web.Integration.PolicyFixture.operationKey",
+        "operationUnit": "Web.Integration.PolicyFixture.operationUnit",
+    },
+    runtime_module = "../../runtime/lean.mjs",
+    deps = [":Program", "//lean/Web/Browser:Exports"],
+)
+
+node_test(
+    name = "policy_test",
+    size = "small",
+    src = "policy.test.mjs",
+    data = [":program", "//runtime:browser"],
+)

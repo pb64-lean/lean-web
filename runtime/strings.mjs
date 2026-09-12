@@ -1,5 +1,5 @@
 import { LeanRuntimeError, panic } from "./errors.mjs";
-import { listFromArray, listToArray, none, some } from "./values.mjs";
+import { apply, listFromArray, listToArray, none, some } from "./values.mjs";
 
 const encoder = new TextEncoder();
 const strictDecoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
@@ -81,14 +81,42 @@ function atByte(value, byte) {
 }
 
 export const lean_string_length = value => BigInt([...value].length);
+export const lean_string_isempty = value => bool(value.length === 0);
+export function lean_string_foldl(callback, initial, value) {
+  let result = initial;
+  for (const char of value) result = apply(callback, [result, char.codePointAt(0)]);
+  return result;
+}
 export const lean_string_utf8_byte_size = value => BigInt(encoder.encode(value).length);
 export const lean_string_append = (left, right) => left + right;
 export const lean_string_push = (value, code) => value + charString(code);
+export function lean_string_pushn(value, code, count) {
+  if (count > BigInt(Number.MAX_SAFE_INTEGER)) {
+    throw new LeanRuntimeError("primitive", "string repeat count exceeds host capacity");
+  }
+  return value + charString(code).repeat(Number(count));
+}
 export const lean_string_mk = chars => listToArray(chars).map(charString).join("");
 export const lean_string_data = value => listFromArray([...value].map(char => char.codePointAt(0)));
 export const lean_string_eq = (left, right) => bool(left === right);
 export const lean_string_dec_eq = lean_string_eq;
 export const lean_string_ne = (left, right) => bool(left !== right);
+
+export function lean_string_memcmp(left, right, leftStart, rightStart, length) {
+  const leftBytes = encoder.encode(left);
+  const rightBytes = encoder.encode(right);
+  if ([leftStart, rightStart, length].some(value => typeof value !== "bigint" || value < 0n) ||
+      leftStart + length > BigInt(leftBytes.length) || rightStart + length > BigInt(rightBytes.length)) {
+    throw new LeanRuntimeError("primitive", "invalid checked string byte range");
+  }
+  const a = Number(leftStart);
+  const b = Number(rightStart);
+  const size = Number(length);
+  for (let index = 0; index < size; index++) {
+    if (leftBytes[a + index] !== rightBytes[b + index]) return 0;
+  }
+  return 1;
+}
 export const lean_string_of_usize = value => value.toString();
 export const lean_char_default_value = () => 65;
 
@@ -104,6 +132,20 @@ export function lean_string_lt(left, right) {
 }
 
 export const lean_string_dec_lt = lean_string_lt;
+
+export function lean_string_posof(value, code) {
+  const offsets = positions(value);
+  return offsets.find(position => position.code === code)?.byte ?? offsets.at(-1).byte;
+}
+
+export function lean_string_offsetofpos(value, byte) {
+  let count = 0n;
+  for (const position of positions(value)) {
+    if (position.byte >= byte || position.code === null) return count;
+    count++;
+  }
+  return count;
+}
 
 export function lean_string_is_valid_pos(value, byte) {
   return bool(atByte(value, byte) !== undefined);

@@ -79,6 +79,67 @@ def run : IO Unit := do
   | _ => throw <| IO.userError "unexpected namespaced tree"
   assertEqual "distinct keyed siblings" (firstDuplicate ["a", "b", "c"]) none
   assertEqual "duplicate key location" (firstDuplicate ["a", "b", "c", "b"]) (some "b")
+  for value in ["javascript:alert(1)", " \tJaVa\nScRiPt:alert(1)", "data:text/html,<script>", "blob:https://example.test/id"] do
+    assertEqual "active URL scheme is excluded" (allowsUrlScheme value) false
+  for value in ["/projects/42", "../draft", "#part", "?next=javascript:ignored", "https://example.test/", "mailto:user@example.test", "tel:+12025550123",
+      "1:2", "2026-09-11:report", "a b:c", ":name", "é:part", "https\\relative:part"] do
+    assertEqual "ordinary URL references remain available" (allowsUrlScheme value) true
+  for value in ["https+extra:part", "custom.name:part", "custom-name:part", "custom1:part"] do
+    assertEqual "valid unsupported scheme prefixes are excluded" (allowsUrlScheme value) false
+  for value in ["refresh", " \tReFrEsH\n", " refresh ", "　refresh　"] do
+    let attributeMeta : Html Message := .element ⟨.html, "meta"⟩
+      [.text ⟨none, "http-equiv"⟩ (some value)] [] [] []
+    let propertyMeta : Html Message := .element ⟨.html, "meta"⟩ []
+      [.customText "httpEquiv" value] [] []
+    assertEqual "refresh attribute whitespace is checked" attributeMeta.validate
+      [⟨[], .content (.activeElement "meta")⟩]
+    assertEqual "refresh property whitespace is checked" propertyMeta.validate
+      [⟨[], .content (.activeElement "meta")⟩]
+  let duplicateMeta : Html Message := .element ⟨.html, "meta"⟩
+    [.text ⟨none, "http-equiv"⟩ (some "content-type"),
+      .text ⟨none, "HTTP-EQUIV"⟩ (some "refresh")] [] [] []
+  assertEqual "every refresh attribute is checked" duplicateMeta.validate
+    [⟨[], .content (.activeElement "meta")⟩]
+  for field in ["srcset", "imagesrcset"] do
+    for value in ["https://example.test/a,b:c.png 1x, /large.png 2x",
+        "/a.png, /b.png", "/a.png,,\t/b.png 2x",
+        ", , /a.png descriptor(unused,javascript:ignored), /b.png 2x",
+        "/a.png ((ignored), /b.png 2x", "/a.png (unterminated, javascript:ignored"] do
+      assertEqual "srcset URL tokens preserve internal commas" (contentIssues ⟨.html, "img"⟩
+        [.text ⟨none, field⟩ (some value)] [.customText field value]) []
+    for value in ["/a.png 1x, javascript:alert(1) 2x", "/a.png, javascript:alert(1)",
+        "/a.png,, \tjavascript:alert(1)", "/a.png calc(a,b), javascript:alert(1)",
+        "/a.png ((a), javascript:alert(1)", "/a.png 1x,, JaVaScript:alert(1)"] do
+      assertEqual "later srcset candidates cannot hide executable schemes"
+        (contentIssues ⟨.html, "img"⟩ [.text ⟨none, field⟩ (some value)] [.customText field value])
+        [.unsupportedUrl field, .unsupportedUrl field]
+  let script : Html Message := .element ⟨.html, "script"⟩ [] [] [] [.text "alert(1)"]
+  assertEqual "text cannot become an executable script" script.validate
+    [⟨[], .content (.activeElement "script")⟩]
+  let active : Html Message := .element ⟨.html, "iframe"⟩
+    [.text ⟨none, "onload"⟩ (some "alert(1)"), .text ⟨none, "srcdoc"⟩ (some "<script>")]
+    [.customText "outerText" "replacement"] [] []
+  assertEqual "active fields and ownership-changing properties are rejected" active.validate
+    [⟨[], .content (.activeField "onload")⟩, ⟨[], .content (.activeField "srcdoc")⟩,
+      ⟨[], .content (.ownedField "outerText")⟩]
+  let link : Html Message := .element ⟨.svg, "a"⟩
+    [.text ⟨some "http://www.w3.org/1999/xlink", "xlink:href"⟩ (some "javascript:alert(1)")]
+    [] [] []
+  assertEqual "namespaced URLs use the same scheme rules" link.validate
+    [⟨[], .content (.unsupportedUrl "xlink:href")⟩]
+  let animation : Html Message := .element ⟨.svg, "set"⟩
+    [.text ⟨none, "attributeName"⟩ (some "href"), .text ⟨none, "to"⟩ (some "javascript:alert(1)")]
+    [] [] []
+  assertEqual "animation cannot bypass URL validation" animation.validate
+    [⟨[], .content (.activeField "href")⟩]
+  let customSvg : Html Message := .element ⟨.custom "http://www.w3.org/2000/svg", "set"⟩
+    [.text ⟨none, "attributeName"⟩ (some "href"), .text ⟨none, "to"⟩ (some "javascript:alert(1)")]
+    [] [] []
+  assertEqual "custom SVG namespace uses the SVG animation checks" customSvg.validate
+    [⟨[], .content (.activeField "href")⟩]
+  let foreign : Html Message := .foreign { foreignBoundary with properties := [.customText "srcdoc" "<script>"] }
+  assertEqual "foreign boundary fields are validated" foreign.validate
+    [⟨[], .content (.activeField "srcdoc")⟩]
 
 end Web.Html.Test
 
