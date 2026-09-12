@@ -18,6 +18,7 @@ def _release_impl(ctx):
         "checks": [_label(target) for target in ctx.attr.checks],
         "assurance": _label(ctx.attr._assurance),
         "assuranceManifest": _label(ctx.attr._assurance_manifest),
+        "buildOptions": ctx.attr.build_options,
     }))
     executable = ctx.actions.declare_file(ctx.label.name + ".sh")
     ctx.actions.write(executable, """#!/usr/bin/env bash
@@ -33,6 +34,7 @@ _release = rule(
     attrs = {
         "artifact": attr.label(allow_single_file = True, mandatory = True),
         "checks": attr.label_list(mandatory = True),
+        "build_options": attr.string_list(),
         "_assurance": attr.label(default = Label("//:assurance")),
         "_assurance_manifest": attr.label(default = Label("//:assurance_manifest")),
         "_node": attr.label(default = Label("@lean_web_node//:bin/node"), allow_single_file = True, cfg = "exec"),

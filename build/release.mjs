@@ -34,10 +34,16 @@ export async function assembleRelease(configuration, options) {
   if (!checks.length) throw new Error("Release requires application checks");
   const assurance = label(configuration.assurance);
   const assuranceManifest = label(configuration.assuranceManifest);
+  const buildOptions = configuration.buildOptions ?? [];
+  if (!Array.isArray(buildOptions) || buildOptions.some(value => typeof value !== "string" ||
+      !/^--(?:compilation_mode|platforms|cpu|define|features|copt|cxxopt|linkopt|host_copt|host_cxxopt|extra_toolchains|jobs)=.+$/.test(value))) {
+    throw new Error("Unsupported release build option");
+  }
   try { await lstat(output); throw new Error("Release output already exists"); }
   catch (error) { if (error.code !== "ENOENT") throw error; }
   const run = async (command, args) => {
-    const result = await exec(options.bazel ?? "bazel", [...(options.startupArguments ?? []), command, ...args, "--lockfile_mode=error"],
+    const result = await exec(options.bazel ?? "bazel", [...(options.startupArguments ?? []), "--ignore_all_rc_files", command,
+      ...args, ...buildOptions, "--lockfile_mode=error"],
       { cwd: workspace, encoding: "utf8", maxBuffer: 32 * 1024 * 1024, env: options.environment ?? process.env });
     if (options.onOutput && result.stderr) options.onOutput(result.stderr);
     return result.stdout;
@@ -55,6 +61,10 @@ export async function assembleRelease(configuration, options) {
   const source = resolve(workspace, outputs[0]);
   if (!(await lstat(source)).isDirectory() || output === source || output.startsWith(source + sep) || source.startsWith(output + sep)) {
     throw new Error("Release output must be separate from its assembled input");
+  }
+  for (const check of checks) {
+    const paths = lines(await run("cquery", [`allpaths(${check}, ${artifact})`, "--output=files"]));
+    if (!paths.includes(outputs[0])) throw new Error("Release check uses a different artifact configuration: " + check);
   }
   const files = await artifactFiles(source);
   if (!files.length || files.some(file => file.path === "manifests/release.json")) throw new Error("Invalid release input directory");
@@ -77,7 +87,7 @@ export async function assembleRelease(configuration, options) {
       await chmod(destination, file.executable ? 0o755 : 0o644);
     }
     if (JSON.stringify(await artifactFiles(staged)) !== JSON.stringify(files)) throw new Error("Release copy differs from the checked artifact");
-    const result = { format: 1, artifact, artifactSha256: hash(JSON.stringify(files)), assuranceSha256: reportHash,
+    const result = { format: 1, artifact, buildOptions, artifactSha256: hash(JSON.stringify(files)), assuranceSha256: reportHash,
       checks: requiredChecks.map(target => ({ target, status: "passed" })), files };
     await writeFile(join(staged, "manifests/release.json"), JSON.stringify(result, null, 2) + "\n");
     await rename(staged, output);
