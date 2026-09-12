@@ -26,7 +26,7 @@ a user identity. Projects and team members are predefined.
 the rendered interface. `Main.lean` selects browser startup settings, shortcuts,
 preferences, page titles, and dialog behavior. `Provider.lean` defines requests
 and error messages using the shared HTTP adapter. The build generates the
-JavaScript entry; `style.css` supplies the stylesheet.
+JavaScript entry and emits CSS from the typed declarations in `Styles.lean`.
 
 Both browser and server use the Lean model. `Server/Native.lean` serves requests;
 `Server/Storage.lean` serializes writes and replaces the data file atomically.
@@ -51,5 +51,6 @@ lake build WorkspaceExample workspace_model_test workspace_app_test workspace_ma
 ```
 
 Tests cover the Lean model and transitions, file persistence and concurrent
-writes, and complete browser flows in Chromium, Firefox, and WebKit. In the UI,
+writes, and complete browser flows in Chromium, Firefox, and WebKit. Stylesheet
+comparisons use `Test/reference.css` across viewport sizes and interaction states. In the UI,
 `/` or Ctrl/Cmd+K focuses search, `N` opens a task, and Escape closes a dialog.

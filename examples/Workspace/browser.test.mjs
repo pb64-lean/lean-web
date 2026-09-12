@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, mkdir, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -164,6 +164,126 @@ for (const engine of ["chromium", "firefox", "webkit"]) {
       assert.equal(await page.locator("[data-web-error]").count(), 0);
       assert.deepEqual(await page.evaluate(() => harborPolicyErrors), []);
       assert.deepEqual(errors, []);
+    } finally { await browser.close(); await server.close(); }
+  });
+}
+
+const referenceStyles = await readFile(new URL("./Test/reference.css", import.meta.url), "utf8");
+const comparedProperties = [...new Set([
+  ...referenceStyles.matchAll(/(?:^|[;{])\s*([-a-z]+)\s*:/gm),
+].map(match => match[1]))].concat([
+  "border-top-width", "border-right-width", "border-bottom-width", "border-left-width",
+  "padding-top", "padding-right", "padding-bottom", "padding-left",
+  "margin-top", "margin-right", "margin-bottom", "margin-left",
+  "animation-name", "animation-duration", "animation-timing-function", "animation-iteration-count",
+  "transition-property", "transition-duration", "transition-timing-function",
+  "background-color", "font-family", "font-size", "font-weight", "line-height",
+]);
+
+async function styledSnapshot(page) {
+  return page.evaluate(properties => [...document.querySelectorAll("body, body *")].map(node => {
+    const box = node.getBoundingClientRect();
+    const styles = pseudo => {
+      const computed = getComputedStyle(node, pseudo);
+      if ((pseudo === "::before" || pseudo === "::after") && ["none", "normal"].includes(computed.content)) return null;
+      return properties.map(property => {
+        const value = computed.getPropertyValue(property).trim();
+        return property === "font" || property === "font-family"
+          ? value.replace(/(["'])(Inter|-apple-system|BlinkMacSystemFont|Segoe UI)\1/g, "$2")
+          : value;
+      });
+    };
+    return {
+      element: [node.tagName, node.id, node.getAttribute("class")],
+      box: [box.x, box.y, box.width, box.height],
+      styles: styles(null),
+      before: styles("::before"),
+      after: styles("::after"),
+      placeholder: node.matches("input, textarea") ? styles("::placeholder") : null,
+    };
+  }), comparedProperties);
+}
+
+for (const engine of ["chromium", "firefox", "webkit"]) {
+  test(engine + " Lean stylesheet preserves responsive, interactive, and motion styles", { timeout: 180000 }, async () => {
+    const server = await serve();
+    const browser = await tools[engine].launch({ headless: true });
+    try {
+      const contexts = await Promise.all([0, 1].map(() => browser.newContext({
+        viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce",
+      })));
+      const pages = await Promise.all(contexts.map(context => context.newPage()));
+      for (const page of pages) page.setDefaultTimeout(10000);
+      await pages[1].route("**/*.css", route => route.fulfill({ contentType: "text/css", body: referenceStyles }));
+      for (const page of pages) {
+        await page.bringToFront();
+        await ready(page, server.url + "/projects/1");
+      }
+      const equalStyles = async (label, prepare = page => page.mouse.move(0, 0)) => {
+        const snapshots = [];
+        for (const page of pages) {
+          await page.bringToFront();
+          await prepare(page);
+          await page.evaluate(() => new Promise(resolve => {
+            const timeout = setTimeout(resolve, 1000);
+            requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(timeout); resolve(); }));
+          }));
+          await page.evaluate(() => {
+            for (const animation of document.getAnimations())
+              if (typeof animation.transitionProperty === "string") animation.finish();
+          });
+          snapshots.push(await styledSnapshot(page));
+        }
+        const [actual, reference] = snapshots;
+        assert.equal(actual.length, reference.length, label + " element count");
+        for (let index = 0; index < actual.length; index++) {
+          const node = actual[index], expected = reference[index];
+          const subject = label + " " + node.element.join(" ");
+          assert.deepEqual(node.element, expected.element, subject);
+          assert.deepEqual(node.box, expected.box, subject + " geometry");
+          for (const kind of ["styles", "before", "after", "placeholder"]) {
+            if (node[kind] === null) { assert.equal(expected[kind], null); continue; }
+            for (let property = 0; property < comparedProperties.length; property++)
+              assert.equal(node[kind][property], expected[kind][property], subject + " " + kind + " " + comparedProperties[property]);
+          }
+        }
+      };
+      for (const width of [390, 760, 761, 1000, 1001, 1200, 1201, 1550, 1600]) {
+        for (const page of pages) {
+          await page.bringToFront();
+          await page.setViewportSize({ width, height: 1000 });
+          await ready(page, server.url + "/projects/1");
+        }
+        await equalStyles("viewport " + width);
+      }
+      await Promise.all(pages.map(page => page.setViewportSize({ width: 390, height: 1000 })));
+      await Promise.all(pages.map(page => page.getByRole("button", { name: "Open navigation" }).click()));
+      await equalStyles("visible navigation after resize");
+      for (const page of pages) {
+        await page.bringToFront();
+        await page.setViewportSize({ width: 1440, height: 1000 });
+        await ready(page, server.url + "/projects/1");
+      }
+      await equalStyles("button hover", page => page.getByRole("button", { name: "New task", exact: true }).hover());
+      await Promise.all(pages.map(page => page.getByRole("button", { name: "Board view" }).click()));
+      await equalStyles("board");
+      await Promise.all(pages.map(page => page.getByRole("button", { name: "New task", exact: true }).click()));
+      await Promise.all(pages.map(page => page.locator("#task-title:focus").waitFor()));
+      await equalStyles("editor focus and placeholders");
+      await Promise.all(pages.map(page => page.locator('[data-dialog="editor"] button[type="submit"]').evaluate(node => {
+        node.disabled = true;
+      })));
+      await equalStyles("disabled action");
+      await Promise.all(pages.map(page => page.evaluate(() => {
+        const spinner = document.createElement("i");
+        spinner.className = "spinner";
+        document.body.append(spinner);
+        for (const animation of document.getAnimations()) { animation.pause(); animation.currentTime = 0; }
+      })));
+      await equalStyles("reduced motion and keyframes");
+      for (const page of pages) {
+        assert.equal(await page.locator(".spinner").evaluate(node => parseFloat(getComputedStyle(node).animationDuration)), 0.00001);
+      }
     } finally { await browser.close(); await server.close(); }
   });
 }

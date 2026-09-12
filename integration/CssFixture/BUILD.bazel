@@ -1,0 +1,76 @@
+load("@rules_lean//lean:defs.bzl", "lean_library")
+load("//build:application.bzl", "browser_entry")
+load("//build:browser.bzl", "browser_test")
+load("//build:css.bzl", "lean_stylesheet")
+load("//build:javascript.bzl", "lean_js_module")
+load("//build:site.bzl", "static_site")
+
+lean_library(
+    name = "Names",
+    srcs = ["Names.lean"],
+    strip_module_prefix = "integration",
+    deps = ["//lean/Web/Css:Values"],
+)
+
+lean_library(
+    name = "Program",
+    visibility = ["//:__pkg__"],
+    srcs = ["Program.lean"],
+    strip_module_prefix = "integration",
+    deps = [":Names", "//lean/Web/Core", "//lean/Web/Html", "//lean/Web/Browser/Application", "//lean/Web/Css"],
+)
+
+lean_library(
+    name = "Styles",
+    visibility = ["//:__pkg__"],
+    srcs = ["Styles.lean"],
+    strip_module_prefix = "integration",
+    deps = [":Names", "//lean/Web/Css"],
+)
+
+lean_stylesheet(
+    name = "styles",
+    imports = ["CssFixture.Styles"],
+    declaration = "Web.Integration.CssFixture.styles",
+    deps = [":Styles"],
+    assets = {"mark#shape.svg": "mark"},
+)
+
+lean_stylesheet(
+    name = "nested/styles",
+    imports = ["CssFixture.Styles"],
+    declaration = "Web.Integration.CssFixture.styles",
+    deps = [":Styles"],
+    assets = {"mark#shape.svg": "mark"},
+)
+
+lean_js_module(
+    name = "program",
+    imports = ["CssFixture.Program", "Browser.Exports", "Browser.Application.Exports"],
+    export_sets = ["Web.Browser.exports", "Web.Browser.Application.exports"],
+    exports = {name: "Web.Integration.CssFixture." + name for name in [
+        "appInit", "appView", "appActivate", "appUpdate", "appReceive", "application",
+    ]},
+    runtime_module = "../../runtime/lean.mjs",
+    deps = [":Program", "//lean/Web/Browser:Exports", "//lean/Web/Browser/Application:Exports"],
+)
+
+browser_entry(
+    name = "main",
+    module = ":program",
+    styles = [":styles"],
+)
+
+static_site(
+    name = "dist",
+    entry = ":main",
+    template = "page.html",
+    srcs = [":program", "//runtime:browser"],
+)
+
+browser_test(
+    name = "browser_test",
+    size = "medium",
+    src = "browser.test.mjs",
+    data = [":dist", ":styles", ":nested/styles", "//runtime/Test:browser.mjs"],
+)
