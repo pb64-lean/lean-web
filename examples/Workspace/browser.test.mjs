@@ -181,27 +181,50 @@ const comparedProperties = [...new Set([
 ]);
 
 async function styledSnapshot(page) {
-  return page.evaluate(properties => [...document.querySelectorAll("body, body *")].map(node => {
-    const box = node.getBoundingClientRect();
-    const styles = pseudo => {
-      const computed = getComputedStyle(node, pseudo);
-      if ((pseudo === "::before" || pseudo === "::after") && ["none", "normal"].includes(computed.content)) return null;
-      return properties.map(property => {
-        const value = computed.getPropertyValue(property).trim();
-        return property === "font" || property === "font-family"
-          ? value.replace(/(["'])(Inter|-apple-system|BlinkMacSystemFont|Segoe UI)\1/g, "$2")
-          : value;
+  return page.evaluate(async properties => {
+    const nodes = [...document.querySelectorAll("body, body *")];
+    let stablePasses = 0;
+    for (let pass = 0; pass < 100 && stablePasses < 2; pass++) {
+      await new Promise(resolve => {
+        const frame = requestAnimationFrame(() => { clearTimeout(timeout); resolve(); });
+        const timeout = setTimeout(() => { cancelAnimationFrame(frame); resolve(); }, 1000);
       });
-    };
-    return {
-      element: [node.tagName, node.id, node.getAttribute("class")],
-      box: [box.x, box.y, box.width, box.height],
-      styles: styles(null),
-      before: styles("::before"),
-      after: styles("::after"),
-      placeholder: node.matches("input, textarea") ? styles("::placeholder") : null,
-    };
-  }), comparedProperties);
+      for (const node of nodes) {
+        node.getBoundingClientRect();
+        getComputedStyle(node).color;
+      }
+      const transitions = document.getAnimations().filter(animation =>
+        typeof animation.transitionProperty === "string" &&
+        (animation.pending || animation.playState === "running") &&
+        Number.isFinite(animation.effect?.getComputedTiming().endTime));
+      if (transitions.length) {
+        stablePasses = 0;
+        for (const transition of transitions) transition.finish();
+      } else stablePasses++;
+    }
+    if (stablePasses < 2) throw new Error("CSS transitions did not settle before stylesheet comparison");
+    return nodes.map(node => {
+      const box = node.getBoundingClientRect();
+      const styles = pseudo => {
+        const computed = getComputedStyle(node, pseudo);
+        if ((pseudo === "::before" || pseudo === "::after") && ["none", "normal"].includes(computed.content)) return null;
+        return properties.map(property => {
+          const value = computed.getPropertyValue(property).trim();
+          return property === "font" || property === "font-family"
+            ? value.replace(/(["'])(Inter|-apple-system|BlinkMacSystemFont|Segoe UI)\1/g, "$2")
+            : value;
+        });
+      };
+      return {
+        element: [node.tagName, node.id, node.getAttribute("class")],
+        box: [box.x, box.y, box.width, box.height],
+        styles: styles(null),
+        before: styles("::before"),
+        after: styles("::after"),
+        placeholder: node.matches("input, textarea") ? styles("::placeholder") : null,
+      };
+    });
+  }, comparedProperties);
 }
 
 for (const engine of ["chromium", "firefox", "webkit"]) {
@@ -224,14 +247,6 @@ for (const engine of ["chromium", "firefox", "webkit"]) {
         for (const page of pages) {
           await page.bringToFront();
           await prepare(page);
-          await page.evaluate(() => new Promise(resolve => {
-            const timeout = setTimeout(resolve, 1000);
-            requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(timeout); resolve(); }));
-          }));
-          await page.evaluate(() => {
-            for (const animation of document.getAnimations())
-              if (typeof animation.transitionProperty === "string") animation.finish();
-          });
           snapshots.push(await styledSnapshot(page));
         }
         const [actual, reference] = snapshots;
