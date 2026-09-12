@@ -4,6 +4,7 @@ load("//build:node.bzl", "node_test")
 
 lean_binary(
     name = "native",
+    visibility = ["//:__pkg__"],
     srcs = ["Native.lean"],
     strip_module_prefix = "integration",
     deps = ["//lean/Web/Server/Test:Cases"],

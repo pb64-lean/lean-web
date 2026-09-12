@@ -12,6 +12,7 @@ lean_library(
 
 lean_binary(
     name = "native",
+    visibility = ["//:__pkg__"],
     srcs = ["Native.lean"],
     strip_module_prefix = "integration",
     deps = [":Program"],

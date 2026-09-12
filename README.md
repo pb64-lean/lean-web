@@ -83,7 +83,7 @@ bazel test //...
 | `//runtime:effects_test` | Scripted outcomes and cancellable monotonic timers |
 | `//:assurance` | Exact checks of the compiled `Web` modules |
 | `//:assurance_manifest` | Text and JSON assurance reports |
-| `//:lean_lsp` | Language server using the Bazel toolchain and library dependencies |
+| `//:lean_lsp` | Language server for all project Lean sources using the Bazel toolchain |
 
 The standalone consumer fixture validates the public target as a Bzlmod
 dependency:
@@ -498,9 +498,11 @@ For editors that accept a language-server command, run from the repository root:
 bazel run //:lean_lsp
 ```
 
-The server uses Bazel's pinned Lean compiler and compiled dependencies of
-`//:lean_web`. It communicates over stdin/stdout and disables automatic Lake
-setup so open buffers use the Bazel dependency environment.
+The server uses Bazel's pinned Lean compiler and includes the library, tests,
+compiler tools, integration fixtures, and examples. It communicates over
+stdin/stdout and disables automatic Lake setup so open buffers use the Bazel
+dependency environment. The separate `integration/downstream` module provides
+its own `//:lean_lsp` target; run that target from its directory.
 
 For Lake-based editors, install the toolchain in `lean-toolchain` and run:
 

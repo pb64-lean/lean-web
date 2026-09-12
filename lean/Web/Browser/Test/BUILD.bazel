@@ -35,6 +35,7 @@ lean_js_module(
 
 lean_library(
     name = "Provider",
+    visibility = ["//:__pkg__"],
     srcs = ["Provider.lean"],
     strip_module_prefix = "lean/Web",
     deps = [":Fixture", "//lean/Web/Compiler:CapabilityTypes"],

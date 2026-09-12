@@ -4,6 +4,7 @@ load("//build:browser.bzl", "browser_test")
 
 lean_library(
     name = "Program",
+    visibility = ["//:__pkg__"],
     srcs = ["Program.lean"],
     strip_module_prefix = "integration",
     deps = ["//lean/Web/Core", "//lean/Web/Forms:Controls"],

@@ -6,6 +6,7 @@ load("//build:site.bzl", "static_site")
 
 lean_library(
     name = "Program",
+    visibility = ["//:__pkg__"],
     srcs = ["Program.lean"],
     strip_module_prefix = "integration",
 )

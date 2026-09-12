@@ -4,6 +4,7 @@ package(default_visibility = ["//visibility:private"])
 
 lean_test(
     name = "runtime_test",
+    visibility = ["//:__pkg__"],
     size = "small",
     srcs = ["Main.lean"],
     strip_module_prefix = "lean/Web",
@@ -12,6 +13,7 @@ lean_test(
 
 lean_test(
     name = "tree_test",
+    visibility = ["//:__pkg__"],
     size = "small",
     srcs = ["Tree.lean"],
     strip_module_prefix = "lean/Web",

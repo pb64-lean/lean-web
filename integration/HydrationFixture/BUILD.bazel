@@ -20,6 +20,7 @@ lean_library(
 
 lean_binary(
     name = "native",
+    visibility = ["//:__pkg__"],
     srcs = ["Native.lean"],
     strip_module_prefix = "integration",
     deps = [":Program"],
@@ -48,7 +49,7 @@ lean_js_module(
 
 lean_library(
     name = "Provider",
-    visibility = ["//integration/BenchmarkFixture:__pkg__"],
+    visibility = ["//integration/BenchmarkFixture:__pkg__", "//:__pkg__"],
     srcs = ["Provider.lean"],
     strip_module_prefix = "integration",
     deps = [":Program", "//lean/Web/Compiler:CapabilityTypes"],

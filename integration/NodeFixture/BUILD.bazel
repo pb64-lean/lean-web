@@ -16,6 +16,7 @@ lean_library(
 
 lean_library(
     name = "Provider",
+    visibility = ["//:__pkg__"],
     srcs = ["Provider.lean"],
     strip_module_prefix = "integration",
     deps = [":Program", "//lean/Web/Compiler:CapabilityTypes", "//lean/Web/Codec"],

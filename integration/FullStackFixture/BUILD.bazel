@@ -18,6 +18,7 @@ lean_library(
 
 lean_binary(
     name = "server",
+    visibility = ["//:__pkg__"],
     srcs = ["Main.lean"],
     strip_module_prefix = "integration",
     deps = [":Program", "//lean/Web/Server/Native", "//lean/Web/Codec"],
@@ -25,6 +26,7 @@ lean_binary(
 
 lean_binary(
     name = "site_server",
+    visibility = ["//:__pkg__"],
     srcs = ["SiteMain.lean"],
     strip_module_prefix = "integration",
     deps = ["//lean/Web/Server/Native"],

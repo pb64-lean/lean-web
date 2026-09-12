@@ -10,6 +10,7 @@ lean_library(
 
 lean_binary(
     name = "server",
+    visibility = ["//:__pkg__"],
     srcs = ["Main.lean"],
     strip_module_prefix = "integration",
     deps = [":Program"],

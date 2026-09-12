@@ -14,6 +14,7 @@ lean_library(
 
 lean_library(
     name = "Provider",
+    visibility = ["//:__pkg__"],
     srcs = ["Provider.lean"],
     strip_module_prefix = "integration",
     deps = [":Program", "//lean/Web/Compiler:CapabilityTypes"],
@@ -88,6 +89,7 @@ lean_library(
 
 lean_test(
     name = "state_native_test",
+    visibility = ["//:__pkg__"],
     size = "small",
     srcs = ["StateNative.lean"],
     strip_module_prefix = "integration",
@@ -96,6 +98,7 @@ lean_test(
 
 lean_library(
     name = "StateProvider",
+    visibility = ["//:__pkg__"],
     srcs = ["StateProvider.lean"],
     strip_module_prefix = "integration",
     deps = [":State", "//lean/Web/Compiler:CapabilityTypes"],

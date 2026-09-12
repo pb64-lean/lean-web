@@ -4,6 +4,7 @@ package(default_visibility = ["//visibility:private"])
 
 lean_test(
     name = "core_test",
+    visibility = ["//:__pkg__"],
     size = "small",
     srcs = ["Main.lean"],
     strip_module_prefix = "lean/Web",
