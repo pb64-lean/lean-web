@@ -21,6 +21,7 @@ bazel test //...
 | `//lean/Test:web_test` | Public import and native linkage smoke test |
 | `//:assurance` | Exact audit of the compiled `Web` modules |
 | `//:assurance_manifest` | Text and JSON assurance reports |
+| `//:lean_lsp` | Language server using the Bazel toolchain and library dependencies |
 
 The assurance policy starts with empty declaration inventories and no principal
 theorems. Extend it as the library acquires contracts and runtime boundaries.
@@ -43,6 +44,16 @@ in each affected workspace, retain the resulting lockfile, and rerun with
 Lean sources live in `lean/`. Add library modules under `lean/Web/`, re-export
 the public API from `lean/Web.lean`, and declare their Bazel source/dependency
 edges. Tests live in `lean/Test/`.
+
+For editors that accept a language-server command, run from the repository root:
+
+```sh
+bazel run //:lean_lsp
+```
+
+The server uses Bazel's pinned Lean compiler and compiled dependencies of
+`//:lean_web`. It communicates over stdin/stdout and disables automatic Lake
+setup so open buffers use the Bazel dependency environment.
 
 For Lake-based editors, install the toolchain in `lean-toolchain` and run:
 

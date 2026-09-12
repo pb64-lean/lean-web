@@ -1,6 +1,6 @@
-"""Public library and assurance targets."""
+"""Public library, editor, and assurance targets."""
 
-load("@rules_lean//lean:defs.bzl", "lean_assurance_test")
+load("@rules_lean//lean:defs.bzl", "lean_assurance_test", "lean_lsp_server")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -15,6 +15,11 @@ exports_files([
 alias(
     name = "lean_web",
     actual = "//lean:lean_web",
+)
+
+lean_lsp_server(
+    name = "lean_lsp",
+    deps = [":lean_web"],
 )
 
 lean_assurance_test(
