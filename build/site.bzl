@@ -1,3 +1,5 @@
+load(":css.bzl", "CssInfo")
+
 def _source_path(file):
     if file.short_path.startswith("../"):
         return file.short_path[3:].split("/", 1)[1]
@@ -6,7 +8,8 @@ def _source_path(file):
 def _static_site_impl(ctx):
     output = ctx.actions.declare_directory(ctx.label.name)
     specification = ctx.actions.declare_file(ctx.label.name + ".inputs.json")
-    sources = depset([ctx.file.entry] + ctx.files.srcs + ctx.files.worker_entries).to_list()
+    styles = [target[CssInfo].sources for target in [ctx.attr.entry] + ctx.attr.srcs if CssInfo in target]
+    sources = depset([ctx.file.entry] + ctx.files.srcs + ctx.files.worker_entries, transitive = styles).to_list()
     workers = []
     for target, name in ctx.attr.worker_entries.items():
         files = target[DefaultInfo].files.to_list()
@@ -39,7 +42,7 @@ def _static_site_impl(ctx):
         executable = ctx.file._node,
         arguments = ["--preserve-symlinks", "--preserve-symlinks-main", ctx.file._builder.path, specification.path],
         inputs = depset([specification, ctx.file._builder, ctx.file._formats, ctx.file._version, ctx.file.entry, ctx.file.template] +
-            public_files + ctx.files.srcs + ctx.files.worker_entries + ctx.files.assurance),
+            public_files + sources + ctx.files.assurance),
         tools = [ctx.file._esbuild, ctx.attr._profile[DefaultInfo].files_to_run],
         outputs = [output],
         mnemonic = "LeanWebStaticSite",

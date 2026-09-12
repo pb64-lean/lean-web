@@ -35,6 +35,8 @@ bazel test //...
 | `//lean/Web/Runtime/Test:runtime_test` | Preparation, ownership, cancellation, and dispatch ordering |
 | `//lean/Web/Runtime/Test:tree_test` | Nested component transitions, keyed ownership, and queued outputs |
 | `//lean/Web/Html:model_test` | Typed HTML and structural validation |
+| `//lean/Web/Css:model_test` | Stylesheet ordering, conditional rules, font faces, and HTML attributes |
+| `//integration/CssFixture:browser_test` | Generated CSS, selectors, layers, and declared assets in three browsers |
 | `//integration/RawHtmlFixture:browser_test` | Opaque HTML regions, sanitizer failures, Trusted Types, and hydration |
 | `//lean/Web/Codec:model_test` | Bounded JSON, typed codecs, schemas, and refined validation |
 | `//lean/Web/Forms:model_test` | Editing, composition, replacement, validation, and deferred order |
@@ -104,6 +106,76 @@ Both workspaces use checked-in lockfiles and reject unlocked dependency
 changes. After editing dependencies, run `bazel test //... --lockfile_mode=update`
 in each affected workspace, retain the resulting lockfile, and rerun with
 `--lockfile_mode=error`.
+
+## Stylesheets
+
+`Web.Css` provides ordered stylesheet objects and typed property helpers. The
+[`Workspace` stylesheet](examples/Workspace/Styles.lean) is a complete example.
+Import `Web` for the public API, or `Css.Css` for stylesheet definitions alone:
+
+```lean
+import Css.Css
+
+open Web.Css
+
+def panel : ClassName := .named "panel"
+
+def styles : Stylesheet := [
+  rule panel.selector [display .flex, width (px 320), color (rgb 24 32 48)],
+  .media (.maxWidth (px 600)) [
+    rule panel.selector [width (percent 100)]]]
+```
+
+```starlark
+load("@lean_web//build:css.bzl", "lean_stylesheet")
+
+lean_stylesheet(
+    name = "styles",
+    imports = ["Example.Styles"],
+    declaration = "styles",
+    deps = [":Styles"],
+)
+```
+
+`lean_stylesheet` executes a native Lean emitter during the build and produces
+`styles.css`. Supply the target in `browser_entry.styles`; `static_site` includes
+its declared assets automatically. `assets = {"mark.svg": "mark"}` resolves
+`AssetId.named "mark"` to a relative URL before bundling. An undeclared asset or
+invalid stylesheet causes the build action to fail. Absolute/network URLs use
+`Image.url`, `FontSource.url`, or `Value.url` explicitly and remain external resources.
+
+The `web-css-1` authoring scope covers structured selectors, physical and logical
+box properties, flex and grid layout, typography, colors and gradients, borders,
+shadows, transforms, transitions, animations, media conditions, supports conditions,
+layers, keyframes, and font faces. Values include exact decimal units, percentages,
+`calc`/`min`/`max`/`clamp`, typed custom-property references, and asset URLs.
+Selectors include attribute matching, combinators, structural states, `:is`,
+`:where`, `:not`, `:has`, and explicit vendor selectors. Nested rule objects use
+media, supports, or layer groups; native CSS nesting, container queries,
+`@property`, and `@scope` are outside this scope.
+
+Ordinary Lean terms are the complete API. `import Syntax.Css` and
+`open scoped Web.Syntax` additionally enable `css!` notation with typed fields:
+
+```lean
+def stylesWithNotation : Stylesheet := css! {
+  rule (panel.selector) { display := .flex; width := px 320 };
+  media (.maxWidth (px 600)) {
+    rule (panel.selector) { width := percent 100 }
+  }
+}
+```
+
+The emitter preserves rule and declaration order, including repeated properties
+and fallback values. `cssWide`, `important`, and `customProperty` work with the
+same declaration objects. `extension` accepts a property name and structured
+`Value` for properties outside the typed helpers. Public low-level constructors
+permit explicit extensions; they do not validate the complete CSS grammar.
+Typed helpers reject incompatible dimensions and validate supported literal
+ranges when emitted. Computed values, variable substitution, layout, and browser
+support remain browser-dependent. The authoring version identifies API scope,
+not a claim that every feature is available in every browser. CSS remains a
+separately emitted asset and does not add a stylesheet interpreter to the client.
 
 ## JavaScript modules
 

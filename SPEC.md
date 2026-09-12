@@ -766,9 +766,19 @@ theorems where supported. A proposition needs a decision procedure or supplied
 validator to become an executable boundary check; elaboration must not invent
 one. Generated validators must remain inspectable.
 
-CSS is ordinary CSS. Class names, scoped styles, and asset references may receive
-typed conveniences, but no compulsory alternative styling system is required.
-The build must track style dependencies and emit the corresponding asset links.
+`Web.Css` must support ordinary Lean stylesheet objects that emit standard CSS
+through `lean_stylesheet`. Rules and declarations retain their source order,
+including duplicates, fallback values, and shorthand/longhand relationships.
+Typed property helpers, exact decimal values, structured selectors, conditional
+rules, and explicit asset identifiers must share one emitter. Optional `css!`
+notation elaborates to those objects; equivalent handwritten definitions remain
+supported. Declared assets must participate in the site build and URL rewriting.
+
+The versioned authoring scope covers common web application styling rather than
+an entire numbered CSS edition. Extension declarations use structured values.
+Unsupported syntax and browser compatibility remain distinct from authoring
+validation. Stylesheet emission alone establishes no visual theorem. Literal CSS
+interoperability remains available through the existing build inputs.
 
 ## 10. JavaScript interoperability and foreign ownership
 

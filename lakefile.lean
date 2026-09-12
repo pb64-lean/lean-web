@@ -29,7 +29,7 @@ post_update pkg do
 @[default_target]
 lean_lib Web where
   srcDir := "lean/Web"
-  roots := #[`Web, `Core, `Html, `IR, `Runtime, `Compiler, `Browser, `Policy, `Codec, `Forms, `Route, `Remote, `Render, `Server, `Worker, `Syntax]
+  roots := #[`Web, `Css, `Core, `Html, `IR, `Runtime, `Compiler, `Browser, `Policy, `Codec, `Forms, `Route, `Remote, `Render, `Server, `Worker, `Syntax]
   globs := #[
     .one `Web,
     .one `Browser.Browser,
@@ -50,6 +50,12 @@ lean_lib Web where
     .one `Codec.Parser,
     .one `Codec.Serialize,
     .one `Codec.Types,
+    .one `Css.Values,
+    .one `Css.Selectors,
+    .one `Css.Properties,
+    .one `Css.Model,
+    .one `Css.Html,
+    .one `Css.Css,
     .one `Core.Core,
     .one `Core.Effect,
     .one `Core.Plan,
@@ -154,6 +160,7 @@ lean_lib Web where
     .one `Runtime.TreeTheorems,
     .one `Runtime.TreeTypes,
     .one `Runtime.TreeView,
+    .one `Syntax.Css,
     .one `Syntax.Html,
     .one `Syntax.Component,
     .one `Syntax.Syntax,
@@ -282,12 +289,12 @@ lean_lib ServerTestFixture where
 
 lean_lib IntegrationFixture where
   srcDir := "integration"
-  roots := #[`CapabilityFixture.Program, `CompilerFixture.Program, `BrowserFixture.Program, `BrowserFixture.Provider, `TreeBrowserFixture.Program, `TreeBrowserFixture.Provider, `PolicyFixture.Program, `PolicyFixture.Provider,
+  roots := #[`CssFixture.Program, `CssFixture.Styles, `CssFixture.Names, `CapabilityFixture.Program, `CompilerFixture.Program, `BrowserFixture.Program, `BrowserFixture.Provider, `TreeBrowserFixture.Program, `TreeBrowserFixture.Provider, `PolicyFixture.Program, `PolicyFixture.Provider,
     `StringFixture.Program, `ServerModelFixture.NetCases, `CodecFixture.Program, `RouteFixture.Program, `SyntaxFixture.Program,
     `VisualFixture.Program, `SourceMapFixture.Program, `ImmediateFixture.Program, `RemoteFixture.Program, `OptimizedFixture.Program,
     `DevFixture.Program, `DevFixture.Provider, `DevFixture.State, `DevFixture.StateProvider, `SystemInputFixture.Program, `BenchmarkFixture.Program, `HydrationFixture.Program, `HydrationFixture.Provider, `RenderFixture.Program, `RenderFixture.Provider,
     `NativeServerFixture.Program, `FullStackFixture.Program, `RawHtmlFixture.Program, `WorkerFixture.Program, `NodeFixture.Program, `NodeFixture.Provider]
-  globs := #[.one `CapabilityFixture.Program, .one `CompilerFixture.Program, .one `BrowserFixture.Program, .one `BrowserFixture.Provider, .one `TreeBrowserFixture.Program, .one `TreeBrowserFixture.Provider,
+  globs := #[.one `CssFixture.Program, .one `CssFixture.Styles, .one `CssFixture.Names, .one `CapabilityFixture.Program, .one `CompilerFixture.Program, .one `BrowserFixture.Program, .one `BrowserFixture.Provider, .one `TreeBrowserFixture.Program, .one `TreeBrowserFixture.Provider,
     .one `PolicyFixture.Program, .one `PolicyFixture.Provider, .one `StringFixture.Program, .one `ServerModelFixture.NetCases, .one `CodecFixture.Program,
     .one `RouteFixture.Program, .one `SyntaxFixture.Program, .one `SourceMapFixture.Program,
     .one `VisualFixture.Program, .one `ImmediateFixture.Program, .one `RemoteFixture.Program, .one `OptimizedFixture.Program,
@@ -376,8 +383,8 @@ lean_exe visual_test where
 
 lean_lib WorkspaceExample where
   srcDir := "examples"
-  roots := #[`Workspace.Model, `Workspace.Types, `Workspace.View, `Workspace.App, `Workspace.Server, `Workspace.Provider, `Workspace.Main, `Workspace.Server.Storage, `Workspace.Server.Native]
-  globs := #[.one `Workspace.Model, .one `Workspace.Types, .one `Workspace.View, .one `Workspace.App, .one `Workspace.Server, .one `Workspace.Provider, .one `Workspace.Main, .one `Workspace.Server.Storage, .one `Workspace.Server.Native]
+  roots := #[`Workspace.Styles, `Workspace.Model, `Workspace.Types, `Workspace.View, `Workspace.App, `Workspace.Server, `Workspace.Provider, `Workspace.Main, `Workspace.Server.Storage, `Workspace.Server.Native]
+  globs := #[.one `Workspace.Styles, .one `Workspace.Model, .one `Workspace.Types, .one `Workspace.View, .one `Workspace.App, .one `Workspace.Server, .one `Workspace.Provider, .one `Workspace.Main, .one `Workspace.Server.Storage, .one `Workspace.Server.Native]
 
 lean_exe workspace_model_test where
   srcDir := "examples"
@@ -398,3 +405,23 @@ lean_exe workspace_provider_test where
 lean_exe workspace_server where
   srcDir := "examples"
   root := `Workspace.Server.Main
+
+lean_exe css_values_test where
+  srcDir := "lean/Web"
+  root := `Css.ValuesTest
+
+lean_exe css_selectors_test where
+  srcDir := "lean/Web"
+  root := `Css.SelectorsTest
+
+lean_exe css_properties_test where
+  srcDir := "lean/Web"
+  root := `Css.PropertiesTest
+
+lean_exe css_model_test where
+  srcDir := "lean/Web"
+  root := `Css.ModelTest
+
+lean_exe css_syntax_test where
+  srcDir := "lean/Web"
+  root := `Syntax.CssTest

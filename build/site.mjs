@@ -76,7 +76,7 @@ try {
     "--format=esm", "--platform=browser", "--target=es2022", "--entry-names=app.[hash]",
     "--chunk-names=chunk.[hash]", "--asset-names=asset.[hash]",
     "--alias:lean-web:workers=" + workerModule,
-    ...["svg", "png", "jpg", "jpeg", "gif", "webp", "avif", "woff", "woff2"].map(extension => `--loader:.${extension}=file`),
+    ...["svg", "png", "jpg", "jpeg", "gif", "webp", "avif", "woff", "woff2", "ttf", "otf"].map(extension => `--loader:.${extension}=file`),
     "--out-extension:.js=.mjs", "--outdir=bundle/assets", "--metafile=" + join(work, "meta.json")],
   { stdio: ["ignore", "ignore", "pipe"], cwd: work });
   const metadata = JSON.parse(await readFile(join(work, "meta.json"), "utf8"));

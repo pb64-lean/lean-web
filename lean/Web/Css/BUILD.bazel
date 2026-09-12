@@ -1,0 +1,86 @@
+load("@rules_lean//lean:defs.bzl", "lean_library", "lean_test")
+
+package(default_visibility = ["//visibility:public"])
+
+lean_library(
+    name = "Values",
+    srcs = ["Values.lean"],
+    strip_module_prefix = "lean/Web",
+)
+
+lean_library(
+    name = "Selectors",
+    srcs = ["Selectors.lean"],
+    strip_module_prefix = "lean/Web",
+    deps = [":Values"],
+)
+
+lean_library(
+    name = "Properties",
+    srcs = ["Properties.lean"],
+    strip_module_prefix = "lean/Web",
+    deps = [":Values"],
+)
+
+lean_library(
+    name = "Model",
+    srcs = ["Model.lean"],
+    strip_module_prefix = "lean/Web",
+    deps = [":Properties", ":Selectors"],
+)
+
+lean_library(
+    name = "Css",
+    srcs = ["Css.lean", "Html.lean"],
+    strip_module_prefix = "lean/Web",
+    deps = [":Model", "//lean/Web/Html"],
+)
+
+lean_test(
+    name = "model_test",
+    size = "small",
+    srcs = ["ModelTest.lean"],
+    strip_module_prefix = "lean/Web",
+    deps = [":Css"],
+)
+
+lean_test(
+    name = "values_test",
+    size = "small",
+    srcs = ["ValuesTest.lean"],
+    strip_module_prefix = "lean/Web",
+    deps = [":Values"],
+)
+
+lean_test(
+    name = "selectors_test",
+    size = "small",
+    srcs = ["SelectorsTest.lean"],
+    strip_module_prefix = "lean/Web",
+    deps = [":Selectors"],
+)
+
+lean_test(
+    name = "properties_test",
+    size = "small",
+    srcs = ["PropertiesTest.lean"],
+    strip_module_prefix = "lean/Web",
+    deps = [":Properties"],
+)
+
+filegroup(
+    name = "sources",
+    srcs = [
+        "BUILD.bazel",
+        "Css.lean",
+        "Html.lean",
+        "Model.lean",
+        "ModelTest.lean",
+        "Properties.lean",
+        "PropertiesTest.lean",
+        "Selectors.lean",
+        "SelectorsTest.lean",
+        "Values.lean",
+        "ValuesTest.lean",
+    ],
+)

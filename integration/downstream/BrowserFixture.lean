@@ -23,4 +23,15 @@ def wireCount (count : Int) : String :=
     | .error _ => "decode failed"
   | .error _ => "encode failed"
 
+open Web.Css
+
+def styles : Stylesheet := css! {
+  rule ((ClassName.named "downstream").selector) {
+    display := .grid;
+    width := px 240;
+    color := rgb 12 34 56;
+    backgroundImage := #[Image.asset (.named "icon")]
+  }
+}
+
 end Downstream

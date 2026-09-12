@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFile } from "node:fs/promises";
 import * as api from "./browser.mjs";
 const { renderCount, wireCount } = api;
 
@@ -33,4 +34,11 @@ test("an SDK provider links its declared external repository sources", async () 
   const outcome = await handle.promise;
   assert.deepEqual(outcome, { ok: true, value: "unit" });
   assert.deepEqual(provider.successValues(operation, outcome.value), [0]);
+});
+
+test("the public stylesheet API emits CSS and resolves declared assets", async () => {
+  assert.equal(await readFile(new URL("./styles.css", import.meta.url), "utf8"),
+    '.downstream{display:grid;width:240px;color:rgba(12, 34, 56, 1);background-image:url("styles.assets/asset-0.svg");}\n');
+  assert.match(await readFile(new URL("./styles.assets/asset-0.svg", import.meta.url), "utf8"),
+    /<path fill="#25816d"/);
 });

@@ -1,3 +1,5 @@
+load(":css.bzl", "CssInfo")
+
 def _source_path(file):
     if file.short_path.startswith("../"):
         return file.short_path[3:].split("/", 1)[1]
@@ -24,7 +26,8 @@ def _browser_entry_impl(ctx):
     source += "".join(["import %s;\n" % json.encode(_relative(output, style)) for style in ctx.files.styles])
     source += "startBrowserApplication(api);\n"
     ctx.actions.write(output, source)
-    return [DefaultInfo(files = depset([output]))]
+    styles = [target[CssInfo].sources for target in ctx.attr.styles if CssInfo in target]
+    return [DefaultInfo(files = depset([output])), CssInfo(sources = depset(ctx.files.styles, transitive = styles))]
 
 browser_entry = rule(
     implementation = _browser_entry_impl,
