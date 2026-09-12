@@ -39,7 +39,7 @@ const acquireForeign = (_host, _props, context) => {
 const islands = createIslands(document, {
   build: "fixture-build", schema: 1, template: "editor-v1",
   renderer: { foreignAdapters: { widget: { mount: acquireForeign, hydrate: acquireForeign, update() {}, dispose() { regions--; } } } },
-  registry: operation => ({ run() { activations.push(api.operationRoot(operation)); return { promise: Promise.resolve({ ok: true, value: 0 }) }; } }),
+  effects: { "Web.Integration.HydrationFixture.provider": { activations } },
   onError: error => errors.push(error.code ?? error.message),
 });
 const roots = ids.map(id => islands.register(document.getElementById(id), {

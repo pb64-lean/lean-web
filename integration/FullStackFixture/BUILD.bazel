@@ -20,7 +20,7 @@ lean_binary(
     name = "server",
     srcs = ["Main.lean"],
     strip_module_prefix = "integration",
-    deps = [":Program", "//lean/Web/Server/Native"],
+    deps = [":Program", "//lean/Web/Server/Native", "//lean/Web/Codec"],
 )
 
 lean_binary(
@@ -39,13 +39,15 @@ node_test(
 
 lean_js_module(
     name = "program",
-    imports = ["FullStackFixture.Program", "Browser.Exports", "Render.Exports", "Remote.Exports"],
+    imports = ["FullStackFixture.Program", "Browser.Exports", "Render.Exports", "Remote.Exports", "Remote.Provider"],
     export_sets = ["Web.Browser.exports", "Web.Render.exports", "Web.Remote.exports"],
     exports = {name: "Web.Integration.FullStackFixture." + name for name in [
         "appInit", "appRestore", "appView", "appActivate", "appUpdate", "appReceive", "decodeEnvelope", "pageHref", "pageCount",
     ]},
     runtime_module = "../../runtime/lean.mjs",
-    deps = [":Program", "//lean/Web/Browser:Exports", "//lean/Web/Render:Exports", "//lean/Web/Remote:Exports"],
+    effect_providers = {"Web.Remote.provider": ["//runtime/http-provider.mjs", "createHttpProvider"]},
+    effect_srcs = ["//runtime:browser"],
+    deps = [":Program", "//lean/Web/Browser:Exports", "//lean/Web/Render:Exports", "//lean/Web/Remote:Exports", "//lean/Web/Remote:Provider"],
 )
 
 static_site(
@@ -88,8 +90,10 @@ node_test(
     size = "medium",
     src = "//build:native-server.test.mjs",
     data = [
-        ":server", ":deployment", "//build:native-server.mjs", "//runtime:version.mjs",
+        ":deployment_link", ":deployment", "//build:native-server.mjs", "//runtime:version.mjs",
         "//lean/Web/Compiler/Tool:profile", "//:assurance_manifest",
+        "//lean/Web/Test:web_test",
         "@lean_web_native_runtime//:runtime.json", "@lean_web_native_runtime//:files",
+        "@lean_web_native_runtime//:notices",
     ],
 )

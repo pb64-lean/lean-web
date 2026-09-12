@@ -2,7 +2,7 @@ import FullStackFixture.Program
 import Server.Native.Server
 import Server.Native.Endpoint
 import Server.Native.Site
-import Lean.Data.Json
+import Codec.Serialize
 
 open Web Std Async Server Server.Native
 open Web.Integration.FullStackFixture
@@ -14,9 +14,14 @@ private structure Counts where
   waiting : Nat := 0
   memo : List (String × Nat × Nat) := []
 
-private def metrics (state : Counts) : String := Lean.Json.compress <| Lean.Json.mkObj [
-  ("opened", Lean.toJson state.opened), ("closed", Lean.toJson state.closed),
-  ("writes", Lean.toJson state.writes), ("waiting", Lean.toJson state.waiting)]
+private def numbers (fields : List (String × Nat)) : IO String :=
+  match Codec.serialize (.object (fields.map fun (name, value) => (name, .number (toString value)))) with
+  | .ok text => pure text
+  | .error _ => throw (IO.userError "Cannot format fixture numbers")
+
+private def metrics (state : Counts) : IO String := numbers [
+  ("opened", state.opened), ("closed", state.closed),
+  ("writes", state.writes), ("waiting", state.waiting)]
 
 private def renderDocument (count : Nat) (entry : String) (css : List String) : Except String String := do
   let body ← renderBody count
@@ -29,7 +34,7 @@ private def handler (counts : Mutex Counts) (site : Site) (entry : String) (css 
     let target := request.target.print
     if let some response := site.assetResponse request then return .ok (.full response)
     if target == "/__fixture/metrics" then return .ok (.full {
-      headers := [("content-type", "application/json")], body := (metrics (← counts.atomically get)).toUTF8 })
+      headers := [("content-type", "application/json")], body := (← metrics (← counts.atomically get)).toUTF8 })
     if target == endpoint.path then
       let key := ((request.headers.single "idempotency-key").toOption.join).getD ""
       return ← Server.Native.endpoint endpoint (fun scope authority value => do
@@ -77,9 +82,9 @@ def main (arguments : List String) : IO Unit := do
       pure () }
   let server ← (serve (.v4 ⟨.ofParts 127 0 0 1, 0⟩) (handler counts site entry site.css) options).block
   let output ← IO.getStdout
-  output.putStrLn (Lean.Json.compress (Lean.Json.mkObj [("port", Lean.toJson server.address.port.toNat)]))
+  output.putStrLn (← numbers [("port", server.address.port.toNat)])
   output.flush
   let _ ← (← IO.getStdin).getLine
   server.stopAndWait.block
-  output.putStrLn (metrics (← counts.atomically get))
+  output.putStrLn (← metrics (← counts.atomically get))
   output.flush

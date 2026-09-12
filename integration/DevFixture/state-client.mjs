@@ -29,6 +29,8 @@ export function reloadOptions(limit, mount, onReset) {
 }
 
 export function mountState(state, options = {}) {
+  const { registry, ...settings } = options;
+  options = { ...settings, effects: { "Web.Integration.DevStateFixture.provider": { registry } } };
   const bridge = createBridge(api), failures = [];
   let owner = options.owner;
   const frame = (state, plan) => ({ state, view: bridge.html(api.view(state), owner), scopes: [{ owner }], plans: [bridge.plan(plan, owner)] });

@@ -12,12 +12,7 @@ const inspector = createInspector({
 const app = mountComponent(document.getElementById("app"), api, 0, {
   decodeProps: value => value === 0 ? { ok: true, value: 0 } : { ok: false, error: "Expected unit props" },
   trace: inspector.trace, onError: error => inspector.error(error),
-  registry: () => ({ run() {
-    let finish;
-    const promise = new Promise(resolve => { finish = resolve; });
-    const timer = setTimeout(() => finish({ ok: true, value: 1n }), 300);
-    return { promise, cancel() { clearTimeout(timer); } };
-  } }),
+  effects: { "Web.Integration.DevFixture.provider": { delayMs: 300 } },
 });
 inspector.connect(app);
 const panel = mountInspector(document.getElementById("inspector"), inspector);

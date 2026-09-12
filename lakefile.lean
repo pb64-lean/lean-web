@@ -67,10 +67,12 @@ lean_lib Web where
     .one `Policy.Debounce,
     .one `Policy.Retry,
     .one `Policy.Timer,
+    .one `Policy.TimerProvider,
     .one `Route.Route,
     .one `Route.Bridge,
     .one `Route.Encoding,
     .one `Route.Exports,
+    .one `Route.Provider,
     .one `Route.Model,
     .one `Route.Navigation,
     .one `Route.Theorems,
@@ -80,6 +82,7 @@ lean_lib Web where
     .one `Remote.Theorems,
     .one `Remote.Remote,
     .one `Remote.Exports,
+    .one `Remote.Provider,
     .one `Render.Types,
     .one `Render.Serialize,
     .one `Render.Envelope,
@@ -100,6 +103,7 @@ lean_lib Web where
     .one `Worker.Bridge,
     .one `Worker.Worker,
     .one `Worker.Exports,
+    .one `Worker.Provider,
     .one `Server.JavaScript.Bridge,
     .one `Server.JavaScript.Exports,
     .one `Server.Native.Scope,
@@ -129,6 +133,8 @@ lean_lib Web where
     .one `Syntax.Html,
     .one `Syntax.Component,
     .one `Syntax.Syntax,
+    .one `Compiler.Capability,
+    .one `Compiler.CapabilityTypes,
     .one `Compiler.Emit,
     .one `Compiler.Foreign,
     .one `Compiler.Pinned,
@@ -159,6 +165,10 @@ lean_exe html_test where
 lean_exe ir_test where
   srcDir := "lean/Web"
   root := `IR.ModelTest
+
+lean_exe capability_test where
+  srcDir := "lean/Web"
+  root := `Compiler.CapabilityTest
 
 lean_exe compiler_test where
   srcDir := "lean/Web"
@@ -234,8 +244,8 @@ lean_exe syntax_test where
 
 lean_lib BrowserTestFixture where
   srcDir := "lean/Web"
-  roots := #[`Browser.Test.Fixture]
-  globs := #[.one `Browser.Test.Fixture]
+  roots := #[`Browser.Test.Fixture, `Browser.Test.Provider]
+  globs := #[.one `Browser.Test.Fixture, .one `Browser.Test.Provider]
 
 lean_lib ServerTestFixture where
   srcDir := "lean/Web"
@@ -244,17 +254,21 @@ lean_lib ServerTestFixture where
 
 lean_lib IntegrationFixture where
   srcDir := "integration"
-  roots := #[`CompilerFixture.Program, `BrowserFixture.Program, `TreeBrowserFixture.Program, `PolicyFixture.Program,
+  roots := #[`CapabilityFixture.Program, `CompilerFixture.Program, `BrowserFixture.Program, `BrowserFixture.Provider, `TreeBrowserFixture.Program, `TreeBrowserFixture.Provider, `PolicyFixture.Program, `PolicyFixture.Provider,
     `StringFixture.Program, `CodecFixture.Program, `RouteFixture.Program, `SyntaxFixture.Program,
     `SourceMapFixture.Program, `ImmediateFixture.Program, `RemoteFixture.Program, `OptimizedFixture.Program,
-    `DevFixture.Program, `DevFixture.State, `SystemInputFixture.Program, `BenchmarkFixture.Program, `HydrationFixture.Program, `RenderFixture.Program,
-    `NativeServerFixture.Program, `FullStackFixture.Program, `RawHtmlFixture.Program, `WorkerFixture.Program, `NodeFixture.Program]
-  globs := #[.one `CompilerFixture.Program, .one `BrowserFixture.Program, .one `TreeBrowserFixture.Program,
-    .one `PolicyFixture.Program, .one `StringFixture.Program, .one `CodecFixture.Program,
+    `DevFixture.Program, `DevFixture.Provider, `DevFixture.State, `DevFixture.StateProvider, `SystemInputFixture.Program, `BenchmarkFixture.Program, `HydrationFixture.Program, `HydrationFixture.Provider, `RenderFixture.Program, `RenderFixture.Provider,
+    `NativeServerFixture.Program, `FullStackFixture.Program, `RawHtmlFixture.Program, `WorkerFixture.Program, `NodeFixture.Program, `NodeFixture.Provider]
+  globs := #[.one `CapabilityFixture.Program, .one `CompilerFixture.Program, .one `BrowserFixture.Program, .one `BrowserFixture.Provider, .one `TreeBrowserFixture.Program, .one `TreeBrowserFixture.Provider,
+    .one `PolicyFixture.Program, .one `PolicyFixture.Provider, .one `StringFixture.Program, .one `CodecFixture.Program,
     .one `RouteFixture.Program, .one `SyntaxFixture.Program, .one `SourceMapFixture.Program,
     .one `ImmediateFixture.Program, .one `RemoteFixture.Program, .one `OptimizedFixture.Program,
-    .one `DevFixture.Program, .one `DevFixture.State, .one `SystemInputFixture.Program, .one `BenchmarkFixture.Program, .one `HydrationFixture.Program, .one `RenderFixture.Program,
-    .one `NativeServerFixture.Program, .one `FullStackFixture.Program, .one `RawHtmlFixture.Program, .one `WorkerFixture.Program, .one `NodeFixture.Program]
+    .one `DevFixture.Program, .one `DevFixture.Provider, .one `DevFixture.State, .one `DevFixture.StateProvider, .one `SystemInputFixture.Program, .one `BenchmarkFixture.Program, .one `HydrationFixture.Program, .one `HydrationFixture.Provider, .one `RenderFixture.Program, .one `RenderFixture.Provider,
+    .one `NativeServerFixture.Program, .one `FullStackFixture.Program, .one `RawHtmlFixture.Program, .one `WorkerFixture.Program, .one `NodeFixture.Program, .one `NodeFixture.Provider]
+
+lean_exe capability_fixture_native where
+  srcDir := "integration"
+  root := `CapabilityFixture.Native
 
 lean_exe compiler_fixture_native where
   srcDir := "integration"

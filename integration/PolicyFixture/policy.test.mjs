@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import * as api from "./program.mjs";
 import { createBridge } from "../../runtime/bridge.mjs";
 import { createScheduler } from "../../runtime/scheduler.mjs";
-import { createVirtualClock, createScriptedInterpreter, createTimerInterpreter } from "../../runtime/effects.mjs";
+import { createVirtualClock, createScriptedInterpreter } from "../../runtime/effects.mjs";
 
 const settle = async () => { for (let index = 0; index < 16; index++) await Promise.resolve(); };
 
@@ -11,14 +11,13 @@ function mount({ limit = 1n, pending = 2n, pause = false, cancelInFlight = false
   const owner = { session: "compiled-policy", generation: 0n };
   const clock = createVirtualClock();
   const scripted = createScriptedInterpreter(clock);
-  const timer = createTimerInterpreter(api.operationMilliseconds, api.operationUnit);
   const bridge = createBridge(api);
   const failures = [];
   const initial = api.appInit(limit, pending, pause ? 1 : 0, cancelInFlight ? 1 : 0);
   const frame = (state, plan) => ({ state, view: api.stateResults(state), scopes: [{ owner, parent: null }],
     plans: [bridge.plan(plan, owner)], outputs: [] });
   const scheduler = createScheduler({ state: initial, clock, taskAdapter: bridge.taskAdapter,
-    registry: operation => api.operationKind(operation) === "timer" ? timer : scripted.registry(operation),
+    effects: { "Web.Integration.PolicyFixture.provider": { scripted } },
     prepare(state, input) {
       const step = api.appUpdate(state, input.message);
       return frame(api.stepState(step), api.stepPlan(step));
@@ -31,13 +30,13 @@ function mount({ limit = 1n, pending = 2n, pause = false, cancelInFlight = false
   return {
     scheduler, clock, scripted, failures,
     send: message => scheduler.enqueue({ target: owner, message }),
-    script(value, extra = {}) { scripted.script({ match: operation => api.operationValue(operation) === value, ...extra }); },
+    script(value, extra = {}) { scripted.script({ match: operation => operation.value === value, ...extra }); },
     results: () => api.stateResults(scheduler.state),
     errors: () => api.stateErrors(scheduler.state),
     active: () => api.queueActive(scheduler.state),
     pending: () => api.queuePending(scheduler.state),
-    calls: () => scripted.calls.map(call => ({ value: api.operationValue(call.operation),
-      attempt: api.operationAttempt(call.operation), key: api.operationKey(call.operation), cancelled: call.cancelled })),
+    calls: () => scripted.calls.map(call => ({ value: call.operation.value,
+      attempt: call.operation.attempt, key: call.operation.key, cancelled: call.cancelled })),
   };
 }
 

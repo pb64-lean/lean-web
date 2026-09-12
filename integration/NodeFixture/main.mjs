@@ -12,10 +12,9 @@ const site = await loadServerSite(api, process.env.LEAN_WEB_SERVER_ARTIFACT ?? c
 if (!site.entry) throw new Error("The full-stack fixture requires a browser entry");
 const counts = { opened: 0, closed: 0, writes: 0, waiting: 0 };
 const saved = new Map();
-const interpreter = {
-  run(operation) {
-    const value = api.operationValue(operation);
-    const key = api.operationSubject(operation) + ":" + api.operationKey(operation);
+const storage = {
+  save(subject, idempotencyKey, value) {
+    const key = subject + ":" + idempotencyKey;
     let finish;
     const promise = new Promise(resolve => { finish = resolve; });
     if (value === 777n) counts.waiting++;
@@ -31,7 +30,10 @@ const interpreter = {
     return { promise, cancel: () => finish({ ok: false, error: "cancelled" }) };
   },
 };
-const endpoint = createServerEndpointHandler(api, api.saveEndpoint(), api.saveTask, interpreter);
+const endpoint = createServerEndpointHandler(api, api.saveEndpoint(), api.saveTask, {
+  effects: { "Web.Integration.NodeFixture.provider": { storage } },
+  effectEntries: ["saveTask"],
+});
 const header = (request, name) => {
   const names = api.serverRequestHeaderNames(request), values = api.serverRequestHeaderValues(request);
   return values[names.findIndex(value => value.toLowerCase() === name)];

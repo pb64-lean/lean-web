@@ -5,7 +5,7 @@ load("//build:server.bzl", "node_server")
 load("//build:release.bzl", "release")
 load("@rules_lean//lean:defs.bzl", "lean_library")
 
-release(name = "release", artifact = ":bundle", checks = [":browser_test"])
+release(name = "release", artifact = ":bundle", checks = [":browser_test", ":deployment_test"])
 
 lean_library(
     name = "Program",
@@ -14,16 +14,25 @@ lean_library(
     deps = ["//integration/FullStackFixture:Program", "//lean/Web/Server"],
 )
 
+lean_library(
+    name = "Provider",
+    srcs = ["Provider.lean"],
+    strip_module_prefix = "integration",
+    deps = [":Program", "//lean/Web/Compiler:CapabilityTypes", "//lean/Web/Codec"],
+)
+
 lean_js_module(
     name = "program",
-    imports = ["NodeFixture.Program", "Server.JavaScript.Exports"],
+    imports = ["NodeFixture.Provider", "Server.JavaScript.Exports"],
     exports = {name: "Web.Integration.NodeFixture." + name for name in [
         "operationSubject", "operationKey", "operationValue", "saveTask", "saveEndpoint", "renderPage", "repeatedTask",
     ]},
     export_sets = ["Web.Server.JavaScript.exports"],
     runtime_module = "../../runtime/lean.mjs",
     target = "server",
-    deps = [":Program", "//lean/Web/Server/JavaScript:Exports"],
+    effect_providers = {"Web.Integration.NodeFixture.provider": ["provider.mjs", "createStorageProvider"]},
+    effect_srcs = ["provider.mjs"],
+    deps = [":Provider", "//lean/Web/Server/JavaScript:Exports"],
 )
 
 lean_js_module(
@@ -69,5 +78,12 @@ browser_test(
     name = "browser_test",
     size = "medium",
     src = "browser.test.mjs",
+    data = [":bundle", "//integration/FullStackFixture:client", "//integration/FullStackFixture:suite.mjs", "//runtime/Test:browser.mjs"],
+)
+
+browser_test(
+    name = "deployment_test",
+    size = "medium",
+    src = "deployment.test.mjs",
     data = [":bundle", "//integration/FullStackFixture:client", "//integration/FullStackFixture:suite.mjs", "//runtime/Test:browser.mjs"],
 )

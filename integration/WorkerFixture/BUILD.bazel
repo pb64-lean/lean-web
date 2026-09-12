@@ -22,11 +22,13 @@ genrule(name = "native_values", outs = ["native.json"], tools = [":native"], cmd
 
 lean_js_module(
     name = "program",
-    imports = ["WorkerFixture.Program", "Worker.Exports", "Browser.Exports"],
+    imports = ["WorkerFixture.Program", "Worker.Exports", "Browser.Exports", "Worker.Provider"],
     export_sets = ["Web.Worker.exports", "Web.Browser.exports"],
     exports = {"task": "Web.Integration.WorkerFixture.task", "referenceValues": "Web.Integration.WorkerFixture.referenceValues"},
-    deps = [":Program", "//lean/Web/Worker:Exports", "//lean/Web/Browser:Exports"],
+    deps = [":Program", "//lean/Web/Worker:Exports", "//lean/Web/Worker:Provider", "//lean/Web/Browser:Exports"],
     runtime_module = "../../runtime/lean.mjs",
+    effect_providers = {"Web.Worker.provider": ["//runtime/worker-provider.mjs", "createWorkerProvider"]},
+    effect_srcs = ["//runtime:browser", "//runtime:worker"],
 )
 
 lean_js_module(

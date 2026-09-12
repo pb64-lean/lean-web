@@ -5,6 +5,31 @@ import { readFile } from "node:fs/promises";
 import { createClient } from "./client.mjs";
 import { listToArray } from "../../runtime/values.mjs";
 import { api } from "./client.mjs";
+import { createBridge } from "../../runtime/bridge.mjs";
+
+test("the selected worker provider preserves transfer data and rejects malformed outcomes", () => {
+  const [provider] = api.__leanWebEffects;
+  assert.equal(provider.name, "Web.Worker.provider");
+  assert.throws(() => provider.create(api, { url: "https://example.test/worker.mjs" }), /ownership/);
+  const adapter = createBridge(api).taskAdapter;
+  const pending = adapter.inspect(api.task("calculate", 9007199254740993123456789n, "A🦀é", 1, 30000n));
+  const before = api.workerBody(pending.operation).slice();
+  const encoded = provider.encodeValues(pending.operation);
+  assert.equal(encoded.length, 1);
+  assert.deepEqual(provider.encodeErrors(pending.operation), []);
+  const operation = JSON.parse(encoded[0]);
+  assert.equal(operation[4], "move");
+  assert.deepEqual(new Uint8Array(Buffer.from(operation[1], "hex")), before);
+  assert.deepEqual(api.workerBody(pending.operation), before);
+  for (const value of ['["true","00"]', '[true,"0"]', '[true,"zz"]', '[true,"00",null]']) {
+    assert.deepEqual(provider.successValues(pending.operation, value), []);
+    assert.equal(provider.successErrors(pending.operation, value).length, 1);
+  }
+  assert.equal(provider.failureErrors(pending.operation, '["unknown",""]').length, 1);
+  const cancelled = provider.failureValues(pending.operation, '["cancelled",""]');
+  assert.equal(cancelled.length, 1);
+  assert.equal(adapter.inspect(pending.resume({ ok: false, error: cancelled[0] })).value, "transport:cancelled");
+});
 
 function createWorker() {
   const worker = new Worker(new URL("./worker-node.mjs", import.meta.url));

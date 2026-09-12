@@ -16,3 +16,10 @@ lean_library(
     strip_module_prefix = "lean/Web",
     deps = ["//lean/Web/Core"],
 )
+
+lean_library(
+    name = "TimerProvider",
+    srcs = ["TimerProvider.lean"],
+    strip_module_prefix = "lean/Web",
+    deps = [":Policy", "//lean/Web/Compiler:CapabilityTypes"],
+)

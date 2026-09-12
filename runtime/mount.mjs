@@ -1,6 +1,7 @@
 import { createBridge } from "./bridge.mjs";
 import { createRenderer } from "./dom.mjs";
 import { createScheduler } from "./scheduler.mjs";
+import { createEffectRegistry } from "./capability.mjs";
 
 let session = 0n;
 
@@ -36,6 +37,11 @@ export function mountComponent(host, api, props, options = {}) {
 }
 
 export function mountApplication(host, props, options = {}, application) {
+  if (application.taskAdapter?.effectApi) {
+    const registry = createEffectRegistry(application.taskAdapter.effectApi, options);
+    options = { ...options, registry };
+    application = { ...application, taskAdapter: { ...application.taskAdapter, effectApi: undefined } };
+  }
   const decoder = options.decodeProps ?? application.decodeProps;
   if (typeof decoder !== "function") throw new MountError("missing-props-decoder", "Mounting requires an explicit props decoder");
   const decode = (value) => {

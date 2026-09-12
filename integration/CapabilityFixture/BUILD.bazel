@@ -1,0 +1,86 @@
+load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library")
+load("//build:javascript.bzl", "lean_js_module")
+load("//build:node.bzl", "node_test")
+
+lean_library(
+    name = "Program",
+    srcs = ["Program.lean"],
+    strip_module_prefix = "integration",
+    deps = ["//lean/Web/Browser", "//lean/Web/Compiler:CapabilityTypes"],
+)
+
+lean_binary(
+    name = "native",
+    srcs = ["Native.lean"],
+    strip_module_prefix = "integration",
+    deps = [":Program"],
+)
+
+genrule(name = "native_values", outs = ["native.json"], tools = [":native"], cmd = "$(location :native) $@")
+
+lean_js_module(
+    name = "program",
+    imports = ["CapabilityFixture.Program", "Browser.Exports"],
+    export_sets = ["Web.Browser.exports"],
+    exports = {name: "Web.Integration.CapabilityFixture." + name for name in [
+        "task", "rejected", "invalid", "appInit", "appView", "appActivate", "appUpdate", "appReceive", "nativeValues",
+    ]},
+    deps = [":Program", "//lean/Web/Browser:Exports"],
+    effect_providers = {"Web.Integration.CapabilityFixture.provider": ["interpreter.mjs", "createInterpreter"]},
+    effect_srcs = ["interpreter.mjs"],
+    runtime_module = "../../runtime/lean.mjs",
+    source_map = True,
+)
+
+node_test(
+    name = "capability_test",
+    size = "small",
+    src = "capability.test.mjs",
+    data = [":program", ":native_values", "//runtime:browser"],
+)
+
+lean_js_module(
+    name = "missing",
+    imports = ["CapabilityFixture.Program"],
+    exports = {"task": "Web.Integration.CapabilityFixture.task"},
+    deps = [":Program"],
+    tags = ["manual"],
+)
+
+lean_js_module(
+    name = "wrong_target",
+    target = "worker",
+    imports = ["CapabilityFixture.Program"],
+    exports = {"task": "Web.Integration.CapabilityFixture.task"},
+    deps = [":Program"],
+    effect_providers = {"Web.Integration.CapabilityFixture.provider": ["interpreter.mjs", "createInterpreter"]},
+    effect_srcs = ["interpreter.mjs"],
+    tags = ["manual"],
+)
+
+lean_js_module(
+    name = "missing_export",
+    imports = ["CapabilityFixture.Program"],
+    exports = {"task": "Web.Integration.CapabilityFixture.task"},
+    deps = [":Program"],
+    effect_providers = {"Web.Integration.CapabilityFixture.provider": ["interpreter.mjs", "absent"]},
+    effect_srcs = ["interpreter.mjs"],
+    tags = ["manual"],
+)
+
+lean_js_module(
+    name = "wrong_source",
+    imports = ["CapabilityFixture.Program"],
+    exports = {"task": "Web.Integration.CapabilityFixture.task"},
+    deps = [":Program"],
+    effect_providers = {"Web.Integration.CapabilityFixture.provider": ["server-interpreter.mjs", "createInterpreter"]},
+    effect_srcs = ["server-interpreter.mjs"],
+    tags = ["manual"],
+)
+
+node_test(
+    name = "build_test",
+    size = "small",
+    src = "build.test.mjs",
+    data = ["//build:javascript-check.mjs", "@lean_web_node//:bin/esbuild"],
+)

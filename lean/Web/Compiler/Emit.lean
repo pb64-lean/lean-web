@@ -1,3 +1,4 @@
+import Compiler.Capability
 import Compiler.Pinned
 import Compiler.Foreign
 import Compiler.SourceMap
@@ -17,6 +18,7 @@ structure Options where
   runtimeModule : String := "./runtime/lean.mjs"
   target : TargetDomain := .browser
   foreignBindings : Array ForeignBinding := #[]
+  effectProviders : Array Capability.Declaration := #[]
   initializers : Array Name := #[]
   foreignCallbacks : Array Name := #[]
   instructionLimit : Nat := 100000
@@ -295,7 +297,7 @@ private def exportParameters (declaration : IR.Decl) (entry : Export) (limit : N
   return (visible, values)
 
 private def renderModule (program : ReachableProgram) (exports : Array Export) (options : Options)
-    (findSource : Name → Option SourceSpan) :
+    (findSource : Name → Option SourceSpan) (requirements : Array Capability.Requirement := #[]) :
     Except IntakeDiagnostic (String × Array SourceMap.Mapping) := do
   if exports.isEmpty then throw (emissionDiagnostic .anonymous .emptyRoots)
   if let .error mismatch := validateJavascriptProfile options.target program.profile then
@@ -305,7 +307,7 @@ private def renderModule (program : ReachableProgram) (exports : Array Export) (
       (.unsupportedInstruction "IO global initialization"))
   let mut exportNames : Array String := #[]
   for entry in exports do
-    unless validExportName entry.exportName && entry.exportName != "__leanWebProfile" do
+    unless validExportName entry.exportName && entry.exportName != "__leanWebProfile" && entry.exportName != "__leanWebEffects" do
       throw (emissionDiagnostic entry.name (.unsupportedInstruction "invalid JavaScript export name"))
     if exportNames.contains entry.exportName then
       throw (emissionDiagnostic entry.name (.unsupportedInstruction "duplicate JavaScript export name"))
@@ -317,6 +319,13 @@ private def renderModule (program : ReachableProgram) (exports : Array Export) (
     ("runtimeAbi", toJson program.profile.runtimeAbi)])
   let mut output := s!"import * as rt from {quoted options.runtimeModule};\nrt.assertAbi({program.profile.runtimeAbi});\n" ++
     "export const __leanWebProfile=Object.freeze(" ++ profile ++ ");\n"
+  let providers := requirements.foldl (fun result required =>
+    if result.any (fun provider => provider.name == required.provider.name) then result
+    else result.push required.provider) (#[] : Array Capability.Declaration)
+  for index in [:providers.size] do
+    let some provider := providers[index]? | continue
+    output := output ++ "import {" ++ quoted provider.exportName ++ s!" as capabilityFactory{index}" ++
+      "} from " ++ quoted provider.module ++ ";\n"
   let mut line := output.toList.count '\n'
   let mut mappings := #[]
   for index in [:program.declarations.size] do
@@ -338,6 +347,7 @@ private def renderModule (program : ReachableProgram) (exports : Array Export) (
         line := line + count
         output := output ++ source
       | .error failure => throw (emissionDiagnostic declaration.name failure)
+  let mut references : Array String := #[]
   for index in [:exports.size] do
     let some entry := exports[index]? | continue
     match resolve program entry.name with
@@ -347,12 +357,35 @@ private def renderModule (program : ReachableProgram) (exports : Array Export) (
         | .error failure => throw (emissionDiagnostic entry.name failure)
       if visible.size != symbol.declaration.params.size then
         let wrapper := s!"e{index}"
+        references := references.push wrapper
         output := output ++ s!"function {wrapper}({parameters visible})" ++ "{return " ++
           symbol.id ++ "(" ++ String.intercalate "," values.toList ++ ");}\n" ++
           "export {" ++ wrapper ++ " as " ++ quoted entry.exportName ++ "};\n"
       else
+        references := references.push symbol.id
         output := output ++ "export {" ++ symbol.id ++ " as " ++ quoted entry.exportName ++ "};\n"
     | .error failure => throw (emissionDiagnostic entry.name failure)
+  let mut descriptors := #[]
+  for index in [:providers.size] do
+    let some provider := providers[index]? | continue
+    let reference := fun suffix => Id.run do
+      let some position := exports.findIdx? (·.exportName == s!"__leanWebEffect{index}{suffix}") | return ""
+      return references[position]!
+    let helper := fun suffix => Id.run do
+      let some position := exports.findIdx? (·.exportName == s!"__leanWebEffect{suffix}") | return ""
+      return references[position]!
+    let entries := requirements.filterMap fun required =>
+      if required.provider.name != provider.name then none else
+      some (.str ((exports.find? (·.name == required.entry)).map (·.exportName) |>.getD required.entry.toString))
+    output := output ++ s!"const capabilityValue{index}=" ++ reference "Provider" ++ "();\n"
+    let field := fun name suffix => name ++ ":(operation,value)=>" ++ helper suffix ++
+      s!"(capabilityValue{index},operation,value)"
+    descriptors := descriptors.push ("Object.freeze({name:" ++ quoted provider.name.toString ++
+      ",entries:Object.freeze(" ++ Json.compress (.arr entries) ++ s!"),create:capabilityFactory{index}," ++
+      String.intercalate "," [field "encodeValues" "EncodeValues", field "encodeErrors" "EncodeErrors",
+        field "successValues" "SuccessValues", field "successErrors" "SuccessErrors",
+        field "failureValues" "FailureValues", field "failureErrors" "FailureErrors"] ++ "})")
+  output := output ++ "export const __leanWebEffects=Object.freeze([" ++ String.intercalate "," descriptors.toList ++ "]);\n"
   return (output, mappings)
 
 def emitModule (program : ReachableProgram) (exports : Array Export) (options : Options := {}) :
@@ -434,10 +467,40 @@ private def environmentProgram (env : Environment) (exports : Array Export) (opt
     declarationLimit := options.declarationLimit } {
       exports := exports.map (·.name), initializers := options.initializers, foreignCallbacks := options.foreignCallbacks }
 
+private def capabilityExports (exports : Array Export) (requirements : Array Capability.Requirement) : Array Export := Id.run do
+  if requirements.isEmpty then return exports
+  let mut result := exports ++ #[
+    ⟨``Capability.encodeValues, "__leanWebEffectEncodeValues", #[0, 1]⟩,
+    ⟨``Capability.encodeErrors, "__leanWebEffectEncodeErrors", #[0, 1]⟩,
+    ⟨``Capability.successValues, "__leanWebEffectSuccessValues", #[0, 1]⟩,
+    ⟨``Capability.successErrors, "__leanWebEffectSuccessErrors", #[0, 1]⟩,
+    ⟨``Capability.failureValues, "__leanWebEffectFailureValues", #[0, 1]⟩,
+    ⟨``Capability.failureErrors, "__leanWebEffectFailureErrors", #[0, 1]⟩]
+  let mut providers : Array Name := #[]
+  for required in requirements do
+    unless providers.contains required.provider.name do
+      result := result.push ⟨required.provider.name, s!"__leanWebEffect{providers.size}Provider", #[]⟩
+      providers := providers.push required.provider.name
+  return result
+
+private def capabilityDiagnostic (env : Environment) (exports : Array Export) (options : Options)
+    (message : String) : IntakeDiagnostic := Id.run do
+  let roots := exports.map (·.name) ++ options.initializers ++ options.foreignCallbacks
+  let entry := (roots.find? fun name => message.startsWith (name.toString ++ ":")).getD
+    (roots[0]?.getD .anonymous)
+  let diagnostic := emissionDiagnostic entry (.unsupportedType message)
+  return { diagnostic with source? := (environmentResolver env).findSource entry }
+
 def compileEnvironment (env : Environment) (exports : Array Export) (options : Options := {}) :
     Except IntakeDiagnostic String := do
+  let requirements ← match Capability.analyze env
+      (exports.map (·.name) ++ options.initializers ++ options.foreignCallbacks)
+      options.effectProviders options.target options.declarationLimit with
+    | .ok requirements => pure requirements
+    | .error message => throw (capabilityDiagnostic env exports options message)
+  let exports := capabilityExports exports requirements
   let program ← environmentProgram env exports options
-  match emitModule program exports options with
+  match (renderModule program exports options (fun _ => none) requirements).map Prod.fst with
   | .ok source => return source
   | .error diagnostic => throw (attachSource env program
       (exports.map (·.name) ++ options.initializers ++ options.foreignCallbacks) options diagnostic)
@@ -458,8 +521,14 @@ def compileEnvironmentMapped (env : Environment) (exports : Array Export) (outpu
   unless !outputFile.isEmpty && outputFile.toList.all (fun char =>
       (char.isAlphanum && char.toNat < 128) || ['.', '_', '-', '/'].contains char) do
     throw (emissionDiagnostic .anonymous (.unsupportedInstruction "invalid source map output filename"))
+  let requirements ← match Capability.analyze env
+      (exports.map (·.name) ++ options.initializers ++ options.foreignCallbacks)
+      options.effectProviders options.target options.declarationLimit with
+    | .ok requirements => pure requirements
+    | .error message => throw (capabilityDiagnostic env exports options message)
+  let exports := capabilityExports exports requirements
   let program ← environmentProgram env exports options
-  let (source, mappings) ← match renderModule program exports options (enclosingSource env) with
+  let (source, mappings) ← match renderModule program exports options (enclosingSource env) requirements with
     | .ok result => pure result
     | .error diagnostic => throw (attachSource env program
         (exports.map (·.name) ++ options.initializers ++ options.foreignCallbacks) options diagnostic)

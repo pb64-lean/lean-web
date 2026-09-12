@@ -12,9 +12,16 @@ lean_library(
     deps = ["//lean/Web/Core", "//lean/Web/Html"],
 )
 
+lean_library(
+    name = "Provider",
+    srcs = ["Provider.lean"],
+    strip_module_prefix = "integration",
+    deps = [":Program", "//lean/Web/Compiler:CapabilityTypes"],
+)
+
 lean_js_module(
     name = "program",
-    imports = ["DevFixture.Program", "Browser.Exports"],
+    imports = ["DevFixture.Provider", "Browser.Exports"],
     export_sets = ["Web.Browser.exports"],
     source_map = True,
     exports = {
@@ -28,7 +35,9 @@ lean_js_module(
         "label": "Web.Integration.DevFixture.label",
     },
     runtime_module = "../../runtime/lean.mjs",
-    deps = [":Program", "//lean/Web/Browser:Exports"],
+    deps = [":Provider", "//lean/Web/Browser:Exports"],
+    effect_providers = {"Web.Integration.DevFixture.provider": ["provider.mjs", "createInterpreter"]},
+    effect_srcs = ["provider.mjs"],
 )
 
 static_site(
@@ -65,7 +74,7 @@ browser_test(
     tags = ["local"],
     src = "development.test.mjs",
     data = [
-        "Program.lean", "main.mjs", "page.html", "style.css", "BUILD.bazel",
+        "Program.lean", "Provider.lean", "provider.mjs", "main.mjs", "page.html", "style.css", "BUILD.bazel",
         "//:MODULE.bazel", "//:MODULE.bazel.lock", "//build:dev.mjs", "//build:serve.mjs", "//build:dev-client.mjs", "//build:dev.css", "//runtime/Test:browser.mjs",
     ],
 )
@@ -85,16 +94,25 @@ lean_test(
     deps = [":State"],
 )
 
+lean_library(
+    name = "StateProvider",
+    srcs = ["StateProvider.lean"],
+    strip_module_prefix = "integration",
+    deps = [":State", "//lean/Web/Compiler:CapabilityTypes"],
+)
+
 lean_js_module(
     name = "state",
-    imports = ["DevFixture.State", "Browser.Exports"],
+    imports = ["DevFixture.StateProvider", "Browser.Exports"],
     export_sets = ["Web.Browser.exports"],
     exports = {name: "Web.Integration.DevStateFixture." + name for name in [
         "initial", "stateCount", "stateLimit", "invariant", "encodeState", "encodeOld", "encodeDraft", "decodeState", "migrateState",
         "add", "write", "encodeInput", "decodeInput", "encodeOperation", "encodeOutcome", "decodeOutcome", "outcomeValues", "outcomeErrors", "activate", "update", "view",
     ]},
     runtime_module = "../../runtime/lean.mjs",
-    deps = [":State", "//lean/Web/Browser:Exports"],
+    deps = [":StateProvider", "//lean/Web/Browser:Exports"],
+    effect_providers = {"Web.Integration.DevStateFixture.provider": ["state-provider.mjs", "createInterpreter"]},
+    effect_srcs = ["state-provider.mjs"],
 )
 
 node_test(

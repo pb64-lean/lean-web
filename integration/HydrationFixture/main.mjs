@@ -20,7 +20,7 @@ const adapter = {
 const options = { build: "fixture-build", schema: 1, template: "editor-v1", onError: error => errors.push(error.code ?? error.message),
   decodeProps: value => typeof value === "string" ? { ok: true, value } : { ok: false },
   renderer: { foreignAdapters: { widget: adapter } },
-  registry: operation => ({ run() { activations.push(api.operationRoot(operation)); return { promise: Promise.resolve({ ok: true, value: 0 }) }; } }),
+  effects: { "Web.Integration.HydrationFixture.provider": { activations } },
 };
 const text = id => document.querySelector(`[data-envelope="${id}"]`).textContent;
 globalThis.hydrationExample = { api, options, errors, activations, foreign, roots: {}, text,

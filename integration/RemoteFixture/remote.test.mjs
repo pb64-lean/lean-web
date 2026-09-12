@@ -4,8 +4,36 @@ import { readFile } from "node:fs/promises";
 import { api, client } from "./client.mjs";
 import { remoteServer } from "./server.mjs";
 import { runHttpTests } from "../../runtime/http.test.mjs";
+import { createBridge } from "../../runtime/bridge.mjs";
 
 const pause = () => new Promise(resolve => setTimeout(resolve, 5));
+
+test("the selected HTTP provider preserves bytes and rejects invalid typed outcomes", () => {
+  const [provider] = api.__leanWebEffects;
+  assert.equal(provider.name, "Web.Remote.provider");
+  const adapter = createBridge(api).taskAdapter;
+  const pending = adapter.inspect(api.task("echo", 7n, ""));
+  const encoded = provider.encodeValues(pending.operation);
+  assert.equal(encoded.length, 1);
+  assert.deepEqual(provider.encodeErrors(pending.operation), []);
+  const operation = JSON.parse(encoded[0]);
+  assert.deepEqual(new Uint8Array(Buffer.from(operation.body, "hex")), api.remoteBody(pending.operation));
+  for (const [status, body] of [["0200", ""], ["199", ""], ["200", "0"], ["200", "gg"], ["200", "00".repeat(513)]]) {
+    const text = JSON.stringify(["response", status, "application/json", body]);
+    assert.deepEqual(provider.successValues(pending.operation, text), []);
+    assert.equal(provider.successErrors(pending.operation, text).length, 1);
+  }
+  const binary = provider.successValues(pending.operation, '["response","200","application/json","c0af"]');
+  assert.equal(binary.length, 1);
+  const decoded = adapter.inspect(pending.resume({ ok: true, value: binary[0] }));
+  assert.equal(decoded.kind, "pure");
+  assert.match(decoded.value[1], /^decode:response:/);
+  assert.equal(provider.failureErrors(pending.operation, '["responseLimit","513"]').length, 1);
+  assert.equal(provider.failureErrors(pending.operation, '["unknown"]').length, 1);
+  const cancelled = provider.failureValues(pending.operation, '["cancelled"]');
+  assert.equal(cancelled.length, 1);
+  assert.deepEqual(adapter.inspect(pending.resume({ ok: false, error: cancelled[0] })).value, ["error", "cancelled"]);
+});
 
 test("native endpoint and codec classifications match generated JavaScript", async () => {
   const native = JSON.parse(await readFile(new URL("./native.json", import.meta.url), "utf8"));

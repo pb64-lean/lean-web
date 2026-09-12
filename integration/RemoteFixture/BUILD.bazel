@@ -26,7 +26,7 @@ genrule(
 
 lean_js_module(
     name = "program",
-    imports = ["RemoteFixture.Program", "Remote.Exports", "Browser.Exports"],
+    imports = ["RemoteFixture.Program", "Remote.Exports", "Browser.Exports", "Remote.Provider"],
     export_sets = ["Web.Remote.exports", "Web.Browser.exports"],
     exports = {
         "task": "Web.Integration.RemoteFixture.task",
@@ -38,7 +38,9 @@ lean_js_module(
         "versionFailureText": "Web.Integration.RemoteFixture.versionFailureText",
     },
     runtime_module = "../../runtime/lean.mjs",
-    deps = [":Program", "//lean/Web/Remote:Exports", "//lean/Web/Browser:Exports"],
+    effect_providers = {"Web.Remote.provider": ["//runtime/http-provider.mjs", "createHttpProvider"]},
+    effect_srcs = ["//runtime:browser"],
+    deps = [":Program", "//lean/Web/Remote:Exports", "//lean/Web/Remote:Provider", "//lean/Web/Browser:Exports"],
 )
 
 node_test(

@@ -2,6 +2,8 @@ load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library")
 load("//build:javascript.bzl", "lean_js_module")
 load("//build:browser.bzl", "browser_test")
 
+exports_files(["provider.mjs"], visibility = ["//integration/BenchmarkFixture:__pkg__"])
+
 filegroup(
     name = "system_input_data",
     srcs = [":program", "main.mjs", ":page"],
@@ -32,14 +34,24 @@ genrule(
 
 lean_js_module(
     name = "program",
-    imports = ["HydrationFixture.Program", "Browser.Exports", "Render.Exports"],
+    imports = ["HydrationFixture.Program", "HydrationFixture.Provider", "Browser.Exports", "Render.Exports"],
     export_sets = ["Web.Browser.exports", "Web.Render.exports"],
     exports = {name: "Web.Integration.HydrationFixture." + name for name in [
         "appInit", "appRestore", "appView", "appActivate", "appUpdate", "appReceive", "decodeEnvelope",
         "operationRoot", "draftText", "composition", "renderValues",
     ]},
     runtime_module = "../../runtime/lean.mjs",
-    deps = [":Program", "//lean/Web/Browser:Exports", "//lean/Web/Render:Exports"],
+    effect_providers = {"Web.Integration.HydrationFixture.provider": ["provider.mjs", "createProvider"]},
+    effect_srcs = ["provider.mjs"],
+    deps = [":Program", ":Provider", "//lean/Web/Browser:Exports", "//lean/Web/Render:Exports"],
+)
+
+lean_library(
+    name = "Provider",
+    visibility = ["//integration/BenchmarkFixture:__pkg__"],
+    srcs = ["Provider.lean"],
+    strip_module_prefix = "integration",
+    deps = [":Program", "//lean/Web/Compiler:CapabilityTypes"],
 )
 
 browser_test(

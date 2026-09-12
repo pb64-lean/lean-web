@@ -1,6 +1,5 @@
 import * as api from "./program.mjs";
 import { mountCompiledComponent } from "../../runtime/patch.mjs";
-import { createTimerInterpreter } from "../../runtime/effects.mjs";
 import { runLifetime } from "./lifetime.mjs";
 
 const host = document.getElementById("app");
@@ -8,7 +7,6 @@ const errors = [];
 let current;
 let widgets = 0;
 let listeners = 0;
-const timer = createTimerInterpreter(api.operationMilliseconds, api.operationUnit);
 const adapters = {
   editor: {
     mount(host, _props, context) {
@@ -33,7 +31,7 @@ const adapters = {
 function mount(mode) {
   current?.dispose();
   current = mountCompiledComponent(host, api, mode, {
-    registry: () => timer, renderer: { foreignAdapters: adapters }, onError: error => errors.push(error.message),
+    effects: { "Web.Policy.Timer.provider": {} }, renderer: { foreignAdapters: adapters }, onError: error => errors.push(error.message),
     decodeProps: value => ["counter", "list", "search", "widget"].includes(value)
       ? { ok: true, value } : { ok: false, error: "Unknown benchmark mode" },
   });

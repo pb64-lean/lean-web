@@ -17,7 +17,7 @@ lean_library(
 
 lean_js_module(
     name = "program",
-    imports = ["TreeBrowserFixture.Program", "Browser.Exports"],
+    imports = ["TreeBrowserFixture.Program", "TreeBrowserFixture.Provider", "Browser.Exports"],
     export_sets = ["Web.Browser.exports"],
     exports = {
         "makeProps": "Web.Integration.TreeBrowserFixture.makeProps",
@@ -30,7 +30,16 @@ lean_js_module(
         "operationQuery": "Web.Integration.TreeBrowserFixture.operationQuery",
     },
     runtime_module = "../../runtime/lean.mjs",
-    deps = [":Program", "//lean/Web/Browser:Exports"],
+    effect_providers = {"Web.Integration.TreeBrowserFixture.provider": ["provider.mjs", "createProvider"]},
+    effect_srcs = ["provider.mjs"],
+    deps = [":Program", ":Provider", "//lean/Web/Browser:Exports"],
+)
+
+lean_library(
+    name = "Provider",
+    srcs = ["Provider.lean"],
+    strip_module_prefix = "integration",
+    deps = [":Program", "//lean/Web/Compiler:CapabilityTypes", "//lean/Web/Codec"],
 )
 
 filegroup(

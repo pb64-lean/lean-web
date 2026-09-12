@@ -23,8 +23,12 @@ lean_js_module(
     exports = {
         "renderCount": "Downstream.renderCount",
         "wireCount": "Downstream.wireCount",
+        "timerTask": "Downstream.timerTask",
+        "timerOperation": "Downstream.timerOperation",
     },
     deps = [":BrowserFixture"],
+    effect_providers = {"Web.Policy.Timer.provider": ["//runtime/timer-provider.mjs", "createTimerProvider"]},
+    effect_srcs = ["@lean_web//runtime:browser"],
 )
 
 node_test(

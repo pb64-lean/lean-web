@@ -1,4 +1,5 @@
 import { defaultTaskAdapter, monotonicClock } from "./effects.mjs";
+import { createEffectRegistry } from "./capability.mjs";
 
 function identityPart(value) {
   if (typeof value === "string") return `s${value.length}:${value}`;
@@ -36,11 +37,12 @@ function outcomeValue(value) {
 }
 
 export function createScheduler(options) {
-  const { prepare, dom, registry, taskAdapter = defaultTaskAdapter,
+  const { prepare, dom, taskAdapter = defaultTaskAdapter,
     invoke = (callback, ...args) => callback(...args),
     schedule = callback => setTimeout(callback, 0),
     onError = error => console.error(error), onCleanupError = errors => console.error(errors),
     clock = monotonicClock } = options;
+  const registry = taskAdapter.effectApi ? createEffectRegistry(taskAdapter.effectApi, options) : options.registry;
   if (typeof prepare !== "function" || typeof dom?.prepare !== "function" || typeof dom?.commit !== "function") {
     throw new TypeError("scheduler requires preparation and DOM adapters");
   }
@@ -229,11 +231,21 @@ export function createScheduler(options) {
         const old = scope.operations.get(directive.key);
         let same = false;
         if (directive.kind === "subscribe") {
-          const equals = directive.equals ?? resolve(directive.operation).equals;
+          const handler = resolve(directive.operation);
+          if (typeof handler.subscribe !== "function") throw new TypeError("effect does not support subscriptions");
+          handler.prepare?.(directive.operation);
+          const equals = directive.equals ?? handler.equals;
           if (typeof equals !== "function") throw new TypeError("subscription requires explicit configuration comparison");
           if (old?.kind === "subscribe") same = Boolean(invoke(equals, old.directive.operation, directive.operation));
           if (typeof directive.success !== "function" && directive.success == null) throw new TypeError("subscription requires a success mapping");
           if (typeof directive.error !== "function" && directive.error == null) throw new TypeError("subscription requires an error mapping");
+        } else if (directive.kind === "start") {
+          const step = taskAdapter.inspect(directive.task);
+          if (step.kind === "request") {
+            const handler = resolve(step.operation);
+            if (typeof handler.run !== "function") throw new TypeError("effect does not support tasks");
+            handler.prepare?.(step.operation);
+          } else if (step.kind !== "pure") throw new TypeError("invalid task adapter result");
         }
         if (!same && old?.active && old.kind === "start" && directive.kind !== "unsubscribe" &&
             Object.hasOwn(old.directive, "cancelled")) {
@@ -286,6 +298,7 @@ export function createScheduler(options) {
     });
     const operationContext = () => ({ owner: scope.owner, token: operation.token, clock,
       signal: operation.controller?.signal, isActive: () => currentOperation(operation.token) === operation,
+      fail,
       dispatch: (event, description) => currentOperation(operation.token) === operation &&
         dispatch(scope.owner, event, description) });
     if (operation.kind === "subscribe") {

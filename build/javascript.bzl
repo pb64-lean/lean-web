@@ -8,6 +8,9 @@ def _import_name(value):
 def _names(values):
     return "#[" + ", ".join(["String.toName " + json.encode(value) for value in values]) + "]"
 
+def _source_path(file):
+    return "external/" + file.short_path[3:] if file.short_path.startswith("../") else file.short_path
+
 def _emitter_source_impl(ctx):
     imports = "\n".join(["import " + _import_name(module) for module in ctx.attr.imports])
     exports = ",\n    ".join([
@@ -18,6 +21,19 @@ def _emitter_source_impl(ctx):
         "{ name := String.toName %s, runtimeSymbol := %s, domain := .%s }" % (json.encode(symbol), json.encode(binding[0]), binding[1])
         for symbol, binding in ctx.attr.foreign_bindings.items()
     ])
+    available = {_source_path(file): file for file in ctx.files.effect_srcs}
+    providers = []
+    required = []
+    for symbol, binding in ctx.attr.effect_providers.items():
+        source = binding[0][2:] if binding[0].startswith("//") else (ctx.label.package + "/" if ctx.label.package else "") + binding[0]
+        if source not in available:
+            external = [path for path in available if path.startswith("external/") and path.endswith("/" + source)]
+            if len(external) != 1:
+                fail("Effect provider source must select one declared effect_srcs input: " + source)
+            source = external[0]
+        module = "./" + ctx.attr.effect_directory + "/" + source
+        providers.append("{ name := String.toName %s, module := %s, exportName := %s }" % (json.encode(symbol), json.encode(module), json.encode(binding[1])))
+        required.append({"source": source, "export": binding[1]})
     compiler = "compileEnvironmentMapped" if ctx.attr.source_map else "compileEnvironment"
     output_argument = " " + json.encode(ctx.attr.module_file) if ctx.attr.source_map else ""
     value = "artifact.source" if ctx.attr.source_map else "artifact"
@@ -35,7 +51,7 @@ run_cmd do
   let exports : Array Web.Compiler.JavaScript.Export := %s#[
     %s]
   let artifact ← match Web.Compiler.JavaScript.%s (← Lean.getEnv) exports%s
-      { runtimeModule := %s, target := .%s, foreignBindings := #[%s], initializers := %s, foreignCallbacks := %s } with
+      { runtimeModule := %s, target := .%s, foreignBindings := #[%s], effectProviders := #[%s], initializers := %s, foreignCallbacks := %s } with
     | .ok artifact => pure artifact
     | .error diagnostic => throwError diagnostic.message
   let name := Lean.mkIdent (Lean.Name.mkSimple "generatedModule")
@@ -47,9 +63,27 @@ def main (arguments : List String) : IO Unit := do
 %s
   | _ => throw (IO.userError "expected the declared JavaScript output paths")
 """ % (imports, "".join([_import_name(name) + " ++ " for name in ctx.attr.export_sets]), exports,
-       compiler, output_argument, json.encode(ctx.attr.runtime_module), ctx.attr.target, bindings,
+       compiler, output_argument, json.encode(ctx.attr.runtime_module), ctx.attr.target, bindings, ", ".join(providers),
        _names(ctx.attr.initializers), _names(ctx.attr.foreign_callbacks), value, extra, write)
-    ctx.actions.write(ctx.outputs.out, source)
+    if required:
+        template = ctx.actions.declare_file(ctx.label.name + ".template")
+        manifest = ctx.actions.declare_file(ctx.label.name + ".effects.json")
+        ctx.actions.write(template, source)
+        ctx.actions.write(manifest, json.encode({
+            "target": ctx.attr.target,
+            "required": required,
+            "files": [{"source": file.path, "path": _source_path(file)} for file in ctx.files.effect_srcs],
+        }))
+        ctx.actions.run(
+            executable = ctx.executable._node,
+            arguments = [ctx.file._checker.path, manifest.path, ctx.executable._esbuild.path, template.path, ctx.outputs.out.path],
+            inputs = [ctx.file._checker, manifest, template] + ctx.files.effect_srcs,
+            tools = [ctx.executable._esbuild],
+            outputs = [ctx.outputs.out],
+            mnemonic = "LeanEffectSources",
+        )
+    else:
+        ctx.actions.write(ctx.outputs.out, source)
     return [DefaultInfo(files = depset([ctx.outputs.out]))]
 
 _emitter_source = rule(
@@ -61,6 +95,12 @@ _emitter_source = rule(
         "runtime_module": attr.string(mandatory = True),
         "target": attr.string(mandatory = True, values = ["browser", "worker", "server"]),
         "foreign_bindings": attr.string_list_dict(),
+        "effect_providers": attr.string_list_dict(),
+        "effect_srcs": attr.label_list(allow_files = True),
+        "effect_directory": attr.string(),
+        "_node": attr.label(default = Label("@lean_web_node//:bin/node"), executable = True, allow_files = True, cfg = "exec"),
+        "_esbuild": attr.label(default = Label("@lean_web_node//:bin/esbuild"), executable = True, allow_files = True, cfg = "exec"),
+        "_checker": attr.label(default = Label("//build:javascript-check.mjs"), allow_single_file = True),
         "initializers": attr.string_list(),
         "foreign_callbacks": attr.string_list(),
         "module_file": attr.string(mandatory = True),
@@ -72,7 +112,7 @@ _emitter_source = rule(
 def _runtime_files_impl(ctx):
     outputs = []
     for source in ctx.files.srcs:
-        output = ctx.actions.declare_file(ctx.attr.directory + "/" + source.basename)
+        output = ctx.actions.declare_file(ctx.attr.directory + "/" + (_source_path(source) if ctx.attr.preserve_paths else source.basename))
         ctx.actions.run_shell(
             inputs = [source],
             outputs = [output],
@@ -87,11 +127,13 @@ _runtime_files = rule(
     attrs = {
         "srcs": attr.label_list(allow_files = True),
         "directory": attr.string(mandatory = True),
+        "preserve_paths": attr.bool(),
     },
 )
 
 def lean_js_module(name, imports, exports, deps, export_sets = [], runtime_module = None, source_map = False, visibility = None,
-                   target = "browser", foreign_bindings = {}, initializers = [], foreign_callbacks = []):
+                   target = "browser", foreign_bindings = {}, initializers = [], foreign_callbacks = [],
+                   effect_providers = {}, effect_srcs = [], tags = []):
     if not exports and not export_sets:
         fail("lean_js_module requires at least one export")
     if target not in ["browser", "worker", "server"]:
@@ -99,7 +141,21 @@ def lean_js_module(name, imports, exports, deps, export_sets = [], runtime_modul
     for symbol, binding in foreign_bindings.items():
         if not symbol or len(binding) != 2 or not binding[0] or binding[1] not in ["shared", "browser", "worker", "server"]:
             fail("foreign_bindings values must contain a runtime symbol and its execution domain")
+    for symbol, binding in effect_providers.items():
+        if not symbol or len(binding) != 2 or not binding[0] or not binding[1]:
+            fail("effect_providers values must contain a declared JavaScript source and factory export")
     output_deps = []
+    effect_directory = name + "_effects"
+    if effect_srcs:
+        _runtime_files(
+            name = effect_directory,
+            srcs = effect_srcs,
+            directory = effect_directory,
+            preserve_paths = True,
+            visibility = ["//visibility:private"],
+            tags = tags,
+        )
+        output_deps.append(":" + effect_directory)
     if runtime_module == None:
         runtime_name = name + "_runtime"
         _runtime_files(
@@ -107,6 +163,7 @@ def lean_js_module(name, imports, exports, deps, export_sets = [], runtime_modul
             srcs = [Label("//runtime:lean")],
             directory = runtime_name,
             visibility = ["//visibility:private"],
+            tags = tags,
         )
         output_deps.append(":" + runtime_name)
         runtime_module = "./" + runtime_name + "/lean.mjs"
@@ -120,18 +177,23 @@ def lean_js_module(name, imports, exports, deps, export_sets = [], runtime_modul
         runtime_module = runtime_module,
         target = target,
         foreign_bindings = foreign_bindings,
+        effect_providers = effect_providers,
+        effect_srcs = effect_srcs,
+        effect_directory = effect_directory,
         initializers = initializers,
         foreign_callbacks = foreign_callbacks,
         module_file = name + ".mjs",
         source_map = source_map,
         out = name + "_Emit.lean",
         visibility = ["//visibility:private"],
+        tags = tags,
     )
     lean_binary(
         name = emitter_name,
         srcs = [":" + source_name],
         deps = deps + [Label("//lean/Web/Compiler")],
         visibility = ["//visibility:private"],
+        tags = tags,
     )
     native.genrule(
         name = name + "_module",
@@ -140,9 +202,11 @@ def lean_js_module(name, imports, exports, deps, export_sets = [], runtime_modul
             emitter_name, name, " $(location %s.mjs.map)" % name if source_map else ""),
         tools = [":" + emitter_name],
         visibility = ["//visibility:private"],
+        tags = tags,
     )
     native.filegroup(
         name = name,
         srcs = [":" + name + "_module"] + output_deps,
         visibility = visibility,
+        tags = tags,
     )

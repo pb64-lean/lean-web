@@ -12,7 +12,7 @@ lean_library(
 
 lean_js_module(
     name = "program",
-    imports = ["BenchmarkFixture.Program", "Browser.Exports", "Browser.IRExports"],
+    imports = ["BenchmarkFixture.Program", "Policy.TimerProvider", "Browser.Exports", "Browser.IRExports"],
     export_sets = ["Web.Browser.exports", "Web.Browser.irExports"],
     exports = {
         "appInit": "Web.Integration.BenchmarkFixture.appInit",
@@ -31,7 +31,9 @@ lean_js_module(
         "rowValue": "Web.Integration.BenchmarkFixture.rowValue",
     },
     runtime_module = "../../runtime/lean.mjs",
-    deps = [":Program", "//lean/Web/Browser:Exports", "//lean/Web/Browser:IRExports"],
+    deps = [":Program", "//lean/Web/Policy:TimerProvider", "//lean/Web/Browser:Exports", "//lean/Web/Browser:IRExports"],
+    effect_providers = {"Web.Policy.Timer.provider": ["//runtime/timer-provider.mjs", "createTimerProvider"]},
+    effect_srcs = ["//runtime:browser"],
 )
 
 static_site(
@@ -67,14 +69,16 @@ genrule(
 
 lean_js_module(
     name = "ssr_program",
-    imports = ["HydrationFixture.Program", "Browser.Exports", "Render.Exports"],
+    imports = ["HydrationFixture.Program", "HydrationFixture.Provider", "Browser.Exports", "Render.Exports"],
     export_sets = ["Web.Browser.exports", "Web.Render.exports"],
     exports = {name: "Web.Integration.HydrationFixture." + name for name in [
         "appInit", "appRestore", "appView", "appActivate", "appUpdate", "appReceive",
         "decodeEnvelope", "operationRoot", "draftText",
     ]},
     runtime_module = "../../runtime/lean.mjs",
-    deps = ["//integration/HydrationFixture:Program", "//lean/Web/Browser:Exports", "//lean/Web/Render:Exports"],
+    effect_providers = {"Web.Integration.HydrationFixture.provider": ["//integration/HydrationFixture/provider.mjs", "createProvider"]},
+    effect_srcs = ["//integration/HydrationFixture:provider.mjs"],
+    deps = ["//integration/HydrationFixture:Program", "//integration/HydrationFixture:Provider", "//lean/Web/Browser:Exports", "//lean/Web/Render:Exports"],
 )
 
 static_site(

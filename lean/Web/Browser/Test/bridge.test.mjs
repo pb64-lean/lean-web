@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import * as api from "./fixture.mjs";
 import { createBridge } from "../../../../runtime/bridge.mjs";
+import { createEffectRegistry } from "../../../../runtime/capability.mjs";
 import { ABI_VERSION, VIEW_FORMAT } from "../../../../runtime/version.mjs";
 
 test("generated browser module and host require matching view formats", () => {
@@ -22,6 +23,7 @@ test("actual emitted module rejects a mismatched runtime during import", async (
   const directory = await mkdtemp(join(tmpdir(), "lean-web-abi-mismatch-"));
   try {
     await cp(new URL("../../../../runtime/", import.meta.url), join(directory, "runtime"), { recursive: true, dereference: true });
+    await cp(new URL("./fixture_effects/", import.meta.url), join(directory, "fixture_effects"), { recursive: true, dereference: true });
     const versionPath = join(directory, "runtime/version.mjs");
     const version = await readFile(versionPath, "utf8");
     const declaration = `export const ABI_VERSION = ${ABI_VERSION};`;
@@ -107,6 +109,19 @@ test("generic effect exports resume typed success and failure continuations", ()
   assert.equal(api.subscriptionOperation(subscription), 11n);
   assert.equal(api.subscriptionSuccess(subscription, 42n), "change:42");
   assert.equal(api.subscriptionError(subscription, "closed"), "closed");
+});
+
+test("the declared echo provider handles task and subscription values", () => {
+  const bridge = createBridge(api), registry = createEffectRegistry(api);
+  const task = bridge.taskAdapter.inspect(api.fixtureTask());
+  const outcome = registry(task.operation).run(task.operation, {});
+  assert.deepEqual(bridge.taskAdapter.inspect(task.resume(outcome)), { kind: "pure", value: "result:7" });
+  const subscription = bridge.plan(api.fixturePlan(), { session: "echo", generation: 0n }).directives[1];
+  const messages = [];
+  const release = registry(subscription.operation).subscribe(subscription.operation,
+    value => messages.push(subscription.success(value.value)), {});
+  assert.deepEqual(messages, ["change:11"]);
+  release();
 });
 
 test("tree bridge retains owner generations and detailed failures", () => {

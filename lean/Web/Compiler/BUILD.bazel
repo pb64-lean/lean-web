@@ -3,6 +3,13 @@ load("@rules_lean//lean:defs.bzl", "lean_library", "lean_test")
 package(default_visibility = ["//visibility:public"])
 
 lean_library(
+    name = "CapabilityTypes",
+    srcs = ["CapabilityTypes.lean"],
+    strip_module_prefix = "lean/Web",
+    deps = [":Profile", "//lean/Web/Core"],
+)
+
+lean_library(
     name = "Profile",
     srcs = ["Profile.lean"],
     strip_module_prefix = "lean/Web",
@@ -11,13 +18,22 @@ lean_library(
 lean_library(
     name = "Compiler",
     srcs = [
+        "Capability.lean",
         "Emit.lean",
         "Foreign.lean",
         "Pinned.lean",
         "SourceMap.lean",
     ],
     strip_module_prefix = "lean/Web",
-    deps = [":Profile"],
+    deps = [":CapabilityTypes", ":Profile", "//lean/Web/Core"],
+)
+
+lean_test(
+    name = "capability_test",
+    size = "small",
+    srcs = ["CapabilityTest.lean"],
+    strip_module_prefix = "lean/Web",
+    deps = [":Compiler", "//lean/Web/Core"],
 )
 
 lean_test(

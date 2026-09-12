@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { renderCount, wireCount } from "./browser.mjs";
+import * as api from "./browser.mjs";
+const { renderCount, wireCount } = api;
 
 test("a downstream module compiles the public HTML API", () => {
   assert.equal(renderCount(0n), "count:zero");
@@ -11,4 +12,25 @@ test("a downstream schema preserves exact integers", () => {
   for (const value of [0n, 2n ** 53n + 1n, -(10n ** 100n)]) {
     assert.equal(wireCount(value), String(value));
   }
+});
+
+test("an SDK provider links its declared external repository sources", async () => {
+  const [provider] = api.__leanWebEffects;
+  assert.equal(provider.name, "Web.Policy.Timer.provider");
+  assert.ok(provider.entries.includes("timerTask"));
+  const operation = api.timerOperation(9n);
+  assert.deepEqual(provider.encodeValues(operation), ["9"]);
+  let elapsed = 0;
+  let callback;
+  const handler = provider.create(api, {});
+  const handle = handler.run("9", { clock: {
+    now: () => elapsed,
+    setTimeout(run, milliseconds) { callback = run; assert.equal(milliseconds, 9); return 1; },
+    clearTimeout() {},
+  } });
+  elapsed = 9;
+  callback();
+  const outcome = await handle.promise;
+  assert.deepEqual(outcome, { ok: true, value: "unit" });
+  assert.deepEqual(provider.successValues(operation, outcome.value), [0]);
 });

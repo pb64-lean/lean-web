@@ -40,7 +40,7 @@ test("real incremental Bazel development, errors, fresh reload and server lifeti
   await mkdir(join(workspace, "integration/DevFixture"), { recursive: true });
   for (const file of ["MODULE.bazel", "MODULE.bazel.lock", "BUILD.bazel", ".bazelversion", "lean-toolchain", "LICENSE", "README.md"]) await cp(join(sdk, file), join(workspace, file));
   for (const folder of ["lean", "runtime", "build"]) await cp(join(sdk, folder), join(workspace, folder), { recursive: true, dereference: true });
-  for (const file of ["Program.lean", "main.mjs", "page.html", "style.css", "BUILD.bazel"]) await cp(new URL(file, import.meta.url), join(workspace, "integration/DevFixture", file), { dereference: true });
+  for (const file of ["Program.lean", "Provider.lean", "provider.mjs", "main.mjs", "page.html", "style.css", "BUILD.bazel"]) await cp(new URL(file, import.meta.url), join(workspace, "integration/DevFixture", file), { dereference: true });
   assert.equal((await lstat(join(workspace, "integration/DevFixture/Program.lean"))).isSymbolicLink(), false);
   await writeFile(join(workspace, ".bazelrc"), "common --enable_bzlmod\ncommon --lockfile_mode=error\nbuild --jobs=4\n");
   const eventsFile = join(workspace, "server-events.jsonl");

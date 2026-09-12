@@ -15,7 +15,7 @@ lean_library(
 
 lean_js_module(
     name = "program",
-    imports = ["BrowserFixture.Program", "Browser.Exports"],
+    imports = ["BrowserFixture.Program", "BrowserFixture.Provider", "Browser.Exports"],
     export_sets = ["Web.Browser.exports"],
     exports = {
         "appInit": "Web.Integration.BrowserFixture.appInit",
@@ -28,7 +28,16 @@ lean_js_module(
         "operationOutcome": "Web.Integration.BrowserFixture.operationOutcome",
     },
     runtime_module = "../../runtime/lean.mjs",
-    deps = [":Program", "//lean/Web/Browser:Exports"],
+    effect_providers = {"Web.Integration.BrowserFixture.provider": ["provider.mjs", "createProvider"]},
+    effect_srcs = ["provider.mjs"],
+    deps = [":Program", ":Provider", "//lean/Web/Browser:Exports"],
+)
+
+lean_library(
+    name = "Provider",
+    srcs = ["Provider.lean"],
+    strip_module_prefix = "integration",
+    deps = [":Program", "//lean/Web/Compiler:CapabilityTypes"],
 )
 
 filegroup(

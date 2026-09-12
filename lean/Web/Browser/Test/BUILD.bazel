@@ -11,7 +11,7 @@ lean_library(
 
 lean_js_module(
     name = "fixture",
-    imports = ["Browser.Test.Fixture", "Browser.Exports"],
+    imports = ["Browser.Test.Provider", "Browser.Exports"],
     export_sets = ["Web.Browser.exports"],
     exports = {
         "fixtureView": "Web.Browser.TestFixture.view",
@@ -28,7 +28,16 @@ lean_js_module(
         "fixtureOwners": "Web.Browser.TestFixture.owners",
     },
     runtime_module = "../../../../runtime/lean.mjs",
-    deps = [":Fixture", "//lean/Web/Browser:Exports"],
+    effect_providers = {"Web.Browser.TestFixture.provider": ["provider.mjs", "createEchoProvider"]},
+    effect_srcs = ["provider.mjs"],
+    deps = [":Provider", "//lean/Web/Browser:Exports"],
+)
+
+lean_library(
+    name = "Provider",
+    srcs = ["Provider.lean"],
+    strip_module_prefix = "lean/Web",
+    deps = [":Fixture", "//lean/Web/Compiler:CapabilityTypes"],
 )
 
 node_test(

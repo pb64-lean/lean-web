@@ -22,7 +22,8 @@ fullStackTests({ name: "copied native deployment", command: join(artifact, "run"
     const paths = (await readFile(`/proc/${pid}/maps`, "utf8")).split("\n")
       .flatMap(line => { const path = line.match(/\s(\/.*)$/)?.[1]; return path ? [path.replaceAll("\\040", " ")] : []; });
     assert.ok(paths.some(path => path === join(artifact, "server/main")));
-    assert.ok(paths.some(path => path === join(artifact, "runtime/libleanshared.so")));
+    assert.ok(paths.some(path => path === join(artifact, "runtime/libc.so.6")));
+    assert.ok(!paths.some(path => path.includes("liblean")));
     assert.ok(paths.every(path => path.startsWith(artifact + "/")), paths.join("\n"));
   },
 });

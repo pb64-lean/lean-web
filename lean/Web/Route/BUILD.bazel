@@ -9,6 +9,14 @@ lean_library(
 )
 
 lean_library(
+    name = "Provider",
+    srcs = ["Provider.lean"],
+    strip_module_prefix = "lean/Web",
+    deps = [":Route", "//lean/Web/Codec", "//lean/Web/Compiler:CapabilityTypes"],
+    visibility = ["//visibility:public"],
+)
+
+lean_library(
     name = "Exports",
     srcs = ["Exports.lean"],
     strip_module_prefix = "lean/Web",

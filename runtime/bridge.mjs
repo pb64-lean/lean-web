@@ -167,6 +167,7 @@ export function createBridge(api, routing = {}) {
   }
 
   const taskAdapter = {
+    effectApi: api,
     inspect(task) {
       const kind = api.taskKind(task);
       if (kind === "pure") return { kind, value: api.taskValues(task)[0] };

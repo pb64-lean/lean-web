@@ -26,14 +26,7 @@ function mount(rootId) {
         ? { ok: true, value: api.widgetMessage(reference, stringFromJs(value)) }
         : { ok: false, error: "invalid widget message" };
     },
-    registry: () => ({ run(operation, context) {
-      let finish;
-      const promise = new Promise(resolve => { finish = value => resolve({ ok: true, value }); });
-      const search = { owner: context.owner, key: api.operationKey(operation),
-        query: api.operationQuery(operation), cancelled: false, finish };
-      searches.push(search);
-      return { promise, cancel() { search.cancelled = true; } };
-    } }),
+    effects: { "Web.Integration.TreeBrowserFixture.provider": { searches } },
     renderer: { foreignAdapters: { widget: {
       mount(node, _props, context) {
         const button = document.createElement("button");

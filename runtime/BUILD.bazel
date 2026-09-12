@@ -29,9 +29,11 @@ filegroup(
     name = "browser",
     srcs = [
         "bridge.mjs",
+        "capability.mjs",
         "dom.mjs",
         "effects.mjs",
         "http.mjs",
+        "http-provider.mjs",
         "hydration-dom.mjs",
         "hydrate.mjs",
         "immediate.mjs",
@@ -41,15 +43,17 @@ filegroup(
         "patch.mjs",
         "raw-html.mjs",
         "router.mjs",
+        "router-provider.mjs",
         "scheduler.mjs",
         "tree.mjs",
+        "timer-provider.mjs",
         ":lean",
     ],
 )
 
 filegroup(
     name = "server",
-    srcs = ["server.mjs", "server-scope.mjs", "server-task.mjs", "server-site.mjs", ":lean"],
+    srcs = ["capability.mjs", "server.mjs", "server-scope.mjs", "server-task.mjs", "server-site.mjs", ":lean"],
 )
 
 filegroup(
@@ -61,7 +65,7 @@ node_test(
     name = "replay_test",
     size = "small",
     src = "replay.test.mjs",
-    data = [":development", "scheduler.mjs"],
+    data = [":development", "scheduler.mjs", "capability.mjs", ":lean"],
 )
 
 node_test(
@@ -73,7 +77,7 @@ node_test(
 
 filegroup(
     name = "worker",
-    srcs = ["worker.mjs", "worker-host.mjs", "worker-protocol.mjs", "worker-transfer.mjs", "effects.mjs", "version.mjs"],
+    srcs = ["worker-provider.mjs", "worker.mjs", "worker-host.mjs", "worker-protocol.mjs", "worker-transfer.mjs", "effects.mjs", "version.mjs"],
 )
 
 node_test(
@@ -100,7 +104,7 @@ node_test(
     name = "scheduler_test",
     size = "small",
     src = "scheduler.test.mjs",
-    data = ["effects.mjs", "scheduler.mjs"],
+    data = ["effects.mjs", "scheduler.mjs", "capability.mjs", ":lean"],
 )
 
 node_test(

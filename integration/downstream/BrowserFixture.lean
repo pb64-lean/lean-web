@@ -1,5 +1,10 @@
 import Web
 
+def Downstream.timerTask (milliseconds : Nat) : Web.Task Web.Policy.Timer.effects Unit :=
+  Web.Policy.Timer.sleep milliseconds
+
+def Downstream.timerOperation (milliseconds : Nat) : Web.Policy.Timer.Operation := .sleep milliseconds
+
 open scoped Web.Syntax
 
 namespace Downstream

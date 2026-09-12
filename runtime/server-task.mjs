@@ -1,5 +1,6 @@
 import { setImmediate } from "node:timers/promises";
 import { ServerFailure } from "./server.mjs";
+import { createEffectRegistry } from "./capability.mjs";
 
 const positive = (value, name) => {
   if (!Number.isSafeInteger(value) || value < 1) throw new TypeError(`Invalid ${name}`);
@@ -15,10 +16,10 @@ function result(api, value) {
   return values[0];
 }
 
-export function createServerTaskRunner(api, interpreter, options = {}) {
+export function createServerTaskRunner(api, options = {}) {
   const operations = positive(options.maxOperations ?? 10000, "server task operation limit");
   const yieldEvery = positive(options.yieldEvery ?? 64, "server task yield interval");
-  if (!interpreter || typeof interpreter.run !== "function") throw new TypeError("A server effect interpreter is required");
+  const registry = createEffectRegistry(api, options);
   for (const name of ["serverTaskKind", "serverTaskValues", "serverTaskRequests", "serverTaskOperation",
     "serverTaskSuccess", "serverTaskError"]) {
     if (typeof api?.[name] !== "function") throw new TypeError("Compiled server task bridge mismatch");
@@ -36,23 +37,30 @@ export function createServerTaskRunner(api, interpreter, options = {}) {
         }
         if (kind !== "request") throw new TypeError("Invalid compiled task kind");
         if (count === operations) throw new Error("WEB_SERVER_TASK_LIMIT");
-        if (count > 0 && count % yieldEvery === 0) await scope.race(setImmediate(undefined, { signal: scope.signal }));
+        if (count > 0 && count % yieldEvery === 0) {
+          await scope.race(setImmediate(undefined, { signal: scope.signal }));
+          scope.check();
+        }
         count++;
         const requests = api.serverTaskRequests(task);
         if (!Array.isArray(requests) || requests.length !== 1) throw new TypeError("Invalid compiled task request");
         const request = requests[0];
-        const pending = interpreter.run(api.serverTaskOperation(request), Object.freeze({ scope, signal: scope.signal }));
-        if (!pending || typeof pending.cancel !== "function") {
-          throw new TypeError("A server effect must return a cancellable promise");
-        }
-        const release = scope.acquire(() => pending.cancel());
+        const operation = api.serverTaskOperation(request);
+        const interpreter = typeof registry === "function" ? registry(operation) : registry?.resolve?.(operation);
+        if (!interpreter || typeof interpreter.run !== "function") throw new TypeError("A server effect interpreter is required");
+        const pending = interpreter.run(operation, Object.freeze({ scope, signal: scope.signal }));
         let outcome;
-        try {
-          const promise = pending.promise;
-          if (!promise || typeof promise.then !== "function") throw new TypeError("A server effect must return a cancellable promise");
-          outcome = await scope.race(promise);
+        if (pending && Object.hasOwn(pending, "promise")) {
+          if (typeof pending.cancel !== "function") throw new TypeError("A server effect must return a cancellable promise");
+          const release = scope.acquire(() => pending.cancel());
+          try {
+            const promise = pending.promise;
+            if (!promise || typeof promise.then !== "function") throw new TypeError("A server effect must return a cancellable promise");
+            outcome = await scope.race(promise);
+          }
+          finally { await release(); }
         }
-        finally { await release(); }
+        else outcome = pending;
         scope.check();
         if (!outcome || typeof outcome.ok !== "boolean") throw new TypeError("Invalid server effect outcome");
         task = outcome.ok ? api.serverTaskSuccess(request, outcome.value) : api.serverTaskError(request, outcome.error);
@@ -61,15 +69,15 @@ export function createServerTaskRunner(api, interpreter, options = {}) {
   });
 }
 
-export function createServerTaskHandler(api, handler, interpreter, options = {}) {
+export function createServerTaskHandler(api, handler, options = {}) {
   if (typeof handler !== "function") throw new TypeError("A compiled task handler is required");
-  const runner = createServerTaskRunner(api, interpreter, options);
+  const runner = createServerTaskRunner(api, options);
   return async (scope, authority, request) => result(api, await runner.run(handler(authority, request), scope));
 }
 
-export function createServerEndpointHandler(api, description, handler, interpreter, options = {}) {
+export function createServerEndpointHandler(api, description, handler, options = {}) {
   if (typeof handler !== "function") throw new TypeError("A compiled endpoint handler is required");
-  const runner = createServerTaskRunner(api, interpreter, options);
+  const runner = createServerTaskRunner(api, options);
   const duration = api.serverEndpointTimeout(description);
   if (typeof duration !== "bigint" || duration < 1n || duration > 2147483647n) throw new TypeError("Invalid endpoint deadline");
   return async (scope, authority, request) => {

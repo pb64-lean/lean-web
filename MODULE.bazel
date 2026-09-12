@@ -8,6 +8,7 @@ module(
 )
 
 bazel_dep(name = "rules_lean", version = "0.1.0")
+bazel_dep(name = "rules_cc", version = "0.1.1")
 archive_override(
     module_name = "rules_lean",
     integrity = "sha256-uOKwWzQTFRRrLlL70Vl/LYGln6g+Kx7in5bGr01GkV8=",
@@ -38,6 +39,12 @@ native.runtime(
     roots = [
         "/nix/store/q90jvi1qrjxp0frar5wrxravml64aq8m-lean4-4.31.0-pre-24bef91",
         "/nix/store/vr7ds8vwbl2fz7pr221d5y0f8n9a5wda-glibc-2.40-218",
+    ],
+    link_libraries = [
+        "/nix/store/zpwp6k2kldm84ql88sj1q0i8iyivi7ms-gmp-with-cxx-6.3.0/lib/libgmp.so",
+        "/nix/store/bspid4d0m3ck87zg12idz44bd4klh21c-libuv-1.48.0/lib/libuv.so",
+        "/nix/store/hh698a2nnpqr47lh52n26wi8fiah3hid-gcc-13.3.0-lib/lib/libstdc++.so.6",
+        "/nix/store/hh698a2nnpqr47lh52n26wi8fiah3hid-gcc-13.3.0-lib/lib/libgcc_s.so.1",
     ],
 )
 use_repo(native, "lean_web_native_runtime")

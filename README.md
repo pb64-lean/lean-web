@@ -48,6 +48,7 @@ bazel test //...
 | `//integration/FullStackFixture:browser_test` | Native SSR, same-origin typed API calls, hydration, and shutdown |
 | `//integration/FullStackFixture:site_test` | Native hosting of asset and page manifests |
 | `//integration/NodeFixture:browser_test` | Bundled Node hosting of the shared full-stack application |
+| `//integration/NodeFixture:deployment_test` | Copied Node deployment running outside Bazel runfiles |
 | `//integration/NodeFixture:task_test` | Typed server tasks, cancellation, bounded execution, and cleanup |
 | `//integration/WorkerFixture:browser_test` | Typed worker calls, transfer ownership, restart, and cancellation |
 | `//integration/ReleaseFixture:release_test` | Artifact-bound checks and rejection of a failing release |
@@ -58,6 +59,8 @@ bazel test //...
 | `//integration/BenchmarkFixture:ssr_smoke_test` | Native-rendered islands and scoped disposal |
 | `//integration/DevFixture:development_test` | Rebuild errors, reloads, and application process lifecycle |
 | `//integration/DevFixture:state_browser_test` | Dependent-state migration/reset and captured-outcome replay |
+| `//lean/Web/Compiler:capability_test` | Escaping effect signatures, composed providers, and target checking |
+| `//integration/CapabilityFixture:capability_test` | Selected provider execution and checked typed outcomes |
 | `//lean/Web/Compiler:compiler_test` | Pinned Lean IR intake and dependency checks |
 | `//lean/Web/Compiler:emit_test` | JavaScript emission and unsupported-input diagnostics |
 | `//lean/Web/Compiler:source_map_test` | Source-map encoding and position checks |
@@ -111,6 +114,18 @@ profiles use the pinned 64-bit ABI. Each module exports frozen
 `foreign_callbacks` declare additional reachable roots and binding domains.
 Reachable foreign operations must match the target and the supported runtime
 symbol list. IO initialization remains unsupported.
+
+An escaping `Task`, plan, subscription, or component transition requires an
+`effect_providers` entry mapping a Lean `Web.Compiler.Capability.Provider` to a
+declared JavaScript source and factory export. Include that source and its imports
+in `effect_srcs`. The provider covers the complete effect signature and execution
+target; its Lean functions encode operations and validate returned values and
+errors. Mount and server options supply factory configuration in `effects`, keyed
+by the Lean provider name. `effectEntries` selects exported entry points when a
+module contains independent effect signatures. The compiler rejects missing or
+incompatible providers before emission. See the
+[provider fixture](integration/CapabilityFixture/BUILD.bazel) and
+[server storage example](integration/NodeFixture/Provider.lean).
 
 Set `source_map = True` on `lean_js_module` to emit a sibling `.mjs.map` and include
 Lean declaration spans in runtime diagnostics. Set `source_maps = True` on
@@ -201,9 +216,11 @@ schemas, byte limits, timeout, and transfer policy. `Worker.call` constructs a
 typed task; `Procedure.serve` supplies the worker-side computation. Compile its
 entry with `target = "worker"` and `Web.Worker.exports`, and start it with
 `startWorkerServer`. Declare `static_site(worker_entries = {"worker.mjs": "compute"})`
-and import its hashed URL from `lean-web:workers`. The caller uses
-`createWorkerInterpreter` with explicit active/pending limits and restart policy,
-and registers pool disposal with its root scope. Active cancellation terminates
+and import its hashed URL from `lean-web:workers`. The caller selects
+`Web.Worker.provider` with `runtime/worker-provider.mjs:createWorkerProvider` in
+`effect_providers`. Pass its URL, active/pending limits, restart policy, and
+root-scope `acquire` callback through `effects["Web.Worker.provider"]`.
+Active cancellation terminates
 the worker, including synchronous computation; it does not run worker cleanup.
 Copy is the default. Move transfers a separately owned copy and rejects reuse of
 the detached buffer. The [worker fixture](integration/WorkerFixture/BUILD.bazel)
@@ -240,6 +257,9 @@ compares the included assurance report, and copies the tested bytes only after
 all checks pass. The private `manifests/release.json` identifies the checks and
 file hashes. Existing output directories are rejected. Deployment must retain
 old referenced hashed assets for its configured cache lifetime.
+Release commands ignore Bazel rc files so build and test settings agree. Select
+shared settings explicitly with `build_options`, such as
+`["--compilation_mode=opt", "--jobs=4"]`; the release manifest includes them.
 
 Browser tests use Playwright 1.50.1 with pinned Chromium 133.0.6943.16, Firefox
 134.0, and WebKit 18.2. The validated host is Linux x86-64 using the pinned Nix
@@ -285,7 +305,7 @@ the complete native and browser wiring.
 import { hydrateComponent } from "./runtime/hydrate.mjs";
 
 const app = hydrateComponent(host, api, envelopeText, {
-  build: "site-build", schema: 1, template: "page-v1", registry,
+  build: "site-build", schema: 1, template: "page-v1", effects,
   onError: error => report(error),
 });
 ```
@@ -365,12 +385,25 @@ supports applications that supply their own page and API routing. The
 [`native server fixture`](integration/NativeServerFixture/Program.lean) demonstrates
 typed endpoints, authentication, public files, streaming, and shutdown.
 
+`native_server` in [`build/native-server.bzl`](build/native-server.bzl) takes a
+`lean_binary` and an optional site. It selects standard-library runtime
+initialization and statically links reachable Lean definitions. Copy the complete
+output and execute `./run ARGUMENTS` on Linux x86_64 with POSIX `/bin/sh`; the copied
+loader and libraries require no Lean or Nix installation. `server/`, `runtime/`,
+`licenses/`, and `manifests/` remain private. Build metadata lists hashes, runtime
+dependencies, compatibility fields, and initialization mode; `licenses.json`
+describes the accompanying notices. Assembly rejects executable Lean development
+tooling in the application output. Native release entries must use runtime imports;
+entries whose imported initializers require Lean tooling are rejected with the
+reachable symbol, including legacy umbrella `Web` or `Lean.*` tooling imports.
+
 The Node adapter compiles `Web.Server.JavaScript.exports` with `target = "server"`.
 `createNodeServer(api, handler, options)` uses the shared Lean request, response,
 authentication, and origin checks. Its handler receives a request scope,
 authority, and validated request. `createServerEndpointHandler` decodes typed
-endpoint inputs and runs the compiled task through a supplied interpreter with operation limits and
-budgeted yields. Scope cancellation is cooperative for application JavaScript.
+endpoint inputs and runs the compiled task through its build-selected provider,
+configured by `options.effects`, with operation limits and budgeted yields.
+Scope cancellation is cooperative for application JavaScript.
 `loadServerSite` loads the same declared public assets and route behavior as
 native `Site.load`.
 
