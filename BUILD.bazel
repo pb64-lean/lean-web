@@ -1,0 +1,39 @@
+"""Public library and assurance targets."""
+
+load("@rules_lean//lean:defs.bzl", "lean_assurance_test")
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files([
+    "LICENSE",
+    "MODULE.bazel",
+    "MODULE.bazel.lock",
+    "README.md",
+    "lean-toolchain",
+])
+
+alias(
+    name = "lean_web",
+    actual = "//lean:lean_web",
+)
+
+lean_assurance_test(
+    name = "assurance",
+    policy_mode = "exact",
+    module_prefixes = ["Web"],
+    unaudited_module_prefixes = [],
+    principal_theorems = [],
+    principal_theorem_types = {},
+    allowed_axioms = [
+        "propext",
+        "Classical.choice",
+        "Quot.sound",
+    ],
+    expected_unsafe_constants = [],
+    expected_partial_definitions = [],
+    expected_opaque_constants = [],
+    expected_implemented_by = {},
+    expected_extern_declarations = {},
+    expected_native_targets = [],
+    deps = [":lean_web"],
+)

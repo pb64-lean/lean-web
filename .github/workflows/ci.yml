@@ -1,0 +1,32 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: ${{ matrix.workspace }}
+    runs-on: [self-hosted, nixos, lean-hermetic]
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        workspace: [".", "integration/downstream"]
+    defaults:
+      run:
+        working-directory: ${{ matrix.workspace }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: bazel build //... --lockfile_mode=error
+      - name: Test
+        run: bazel test //... --lockfile_mode=error --test_output=errors

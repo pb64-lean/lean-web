@@ -1,0 +1,5 @@
+bazel-*
+.lake/
+.bazelbsp/
+.bazelrc.user
+.bazelrc.local
