@@ -1,5 +1,6 @@
 load("@rules_cc//cc:find_cc_toolchain.bzl", "CC_TOOLCHAIN_ATTRS", "find_cpp_toolchain", "use_cc_toolchain")
 load("@rules_cc//cc/common:cc_common.bzl", "cc_common")
+load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
 load("@rules_lean//lean:providers.bzl", "LeanInfo")
 
 def _runtime_repository_impl(ctx):
@@ -101,6 +102,73 @@ native_runtime = module_extension(
 def _source_path(file):
     return file.short_path[3:].split("/", 1)[1] if file.short_path.startswith("../") else file.short_path
 
+_NativeLinkInfo = provider(fields = ["inputs", "lean_libraries"])
+
+def _as_list(value):
+    return value.to_list() if type(value) == "depset" else value
+
+def _native_link_aspect_impl(target, ctx):
+    inputs = []
+    recompiled = []
+    for name in ["deps", "implementation_deps", "exports"]:
+        if not hasattr(ctx.rule.attr, name):
+            continue
+        dependencies = getattr(ctx.rule.attr, name)
+        if type(dependencies) != "list":
+            dependencies = [dependencies]
+        for dependency in dependencies:
+            if _NativeLinkInfo in dependency:
+                inputs.append(dependency[_NativeLinkInfo].inputs)
+                recompiled.append(dependency[_NativeLinkInfo].lean_libraries)
+    direct = []
+    libraries = []
+    if CcInfo in target:
+        direct = _as_list(target[CcInfo].linking_context.linker_inputs)
+        if LeanInfo in target and target[LeanInfo].c_files.to_list():
+            for linker_input in direct:
+                if linker_input.owner == target.label:
+                    libraries.extend([struct(library = library, sources = tuple(target[LeanInfo].c_files.to_list()))
+                        for library in _as_list(linker_input.libraries)])
+    return [_NativeLinkInfo(
+        inputs = depset(direct, transitive = inputs),
+        lean_libraries = depset(libraries, transitive = recompiled),
+    )]
+
+_native_link_aspect = aspect(
+    implementation = _native_link_aspect_impl,
+    attr_aspects = ["deps", "implementation_deps", "exports"],
+    provides = [_NativeLinkInfo],
+)
+
+def _native_linking_context(ctx, toolchain):
+    info = ctx.attr.executable[_NativeLinkInfo]
+    sources = {file: True for file in ctx.attr.executable[LeanInfo].transitive_c_files.to_list()}
+    recompiled = {entry.library: True for entry in info.lean_libraries.to_list()
+        if all([source in sources for source in entry.sources])}
+    runtimes = {}
+    for name in ["shared_runtime_cc_info", "static_runtime_cc_info"]:
+        runtime = getattr(toolchain, name, None)
+        if runtime:
+            for linker_input in _as_list(runtime.linking_context.linker_inputs):
+                runtimes[linker_input] = True
+    inputs = []
+    for linker_input in info.inputs.to_list():
+        if linker_input in runtimes:
+            continue
+        # Recompiled Lean archives are replaced while their native options remain.
+        original_libraries = _as_list(linker_input.libraries)
+        libraries = [library for library in original_libraries if library not in recompiled]
+        if len(libraries) == len(original_libraries):
+            inputs.append(linker_input)
+            continue
+        inputs.append(cc_common.create_linker_input(
+            owner = linker_input.owner,
+            libraries = depset(libraries),
+            user_link_flags = depset(_as_list(linker_input.user_link_flags)),
+            additional_inputs = depset(_as_list(linker_input.additional_inputs)),
+        ))
+    return cc_common.create_linking_context(linker_inputs = depset(inputs))
+
 def _native_link_impl(ctx):
     toolchain = ctx.toolchains["@rules_lean//lean:toolchain_type"].lean_toolchain
     cc_toolchain = find_cpp_toolchain(ctx)
@@ -137,6 +205,7 @@ def _native_link_impl(ctx):
         actions = ctx.actions, name = ctx.label.name, feature_configuration = features,
         cc_toolchain = cc_toolchain, output_type = "executable", link_deps_statically = True,
         compilation_outputs = objects,
+        linking_contexts = [_native_linking_context(ctx, toolchain)],
         additional_inputs = ctx.files._archives + ctx.files._link_libraries,
         user_link_flags = ["-Wl,--gc-sections", "-Wl,--as-needed", "-Wl,--start-group"] +
             [file.path for file in ctx.files._archives] + ["-Wl,--end-group"] +
@@ -148,7 +217,7 @@ def _native_link_impl(ctx):
 _native_link = rule(
     implementation = _native_link_impl, executable = True,
     attrs = {
-        "executable": attr.label(providers = [LeanInfo], mandatory = True),
+        "executable": attr.label(providers = [LeanInfo], mandatory = True, aspects = [_native_link_aspect]),
         "_archives": attr.label(default = Label("@lean_web_native_runtime//:archives")),
         "_link_libraries": attr.label(default = Label("@lean_web_native_runtime//:link_libraries")),
         "_builder": attr.label(allow_single_file = True, default = Label("//build:native-server.mjs")),
