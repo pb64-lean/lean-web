@@ -36,3 +36,28 @@ lean_library(
         "//lean/Web/Syntax",
     ],
 )
+
+filegroup(
+    name = "sources",
+    srcs = [
+        "BUILD.bazel",
+        "Web.lean",
+        "//lean/Web/Browser:sources",
+        "//lean/Web/Codec:sources",
+        "//lean/Web/Compiler:sources",
+        "//lean/Web/Core:sources",
+        "//lean/Web/Forms:sources",
+        "//lean/Web/Html:sources",
+        "//lean/Web/IR:sources",
+        "//lean/Web/Policy:sources",
+        "//lean/Web/Remote:sources",
+        "//lean/Web/Render:sources",
+        "//lean/Web/Route:sources",
+        "//lean/Web/Runtime:sources",
+        "//lean/Web/Server:sources",
+        "//lean/Web/Syntax:sources",
+        "//lean/Web/Test:sources",
+        "//lean/Web/Worker:sources",
+    ],
+    visibility = ["//visibility:public"],
+)

@@ -43,3 +43,24 @@ lean_test(
     strip_module_prefix = "lean/Web",
     deps = [":IR"],
 )
+
+filegroup(
+    name = "sources",
+    srcs = [
+        "BUILD.bazel",
+        "Keyed.lean",
+        "KeyedTest.lean",
+        "KeyedTheorems.lean",
+        "Model.lean",
+        "ModelTest.lean",
+        "ModelTheorems.lean",
+        "Patch.lean",
+        "PatchTest.lean",
+        "PatchTheorems.lean",
+        "Selector.lean",
+        "SelectorTheorems.lean",
+        "Transition.lean",
+        "TransitionTheorems.lean",
+    ],
+    visibility = ["//visibility:public"],
+)

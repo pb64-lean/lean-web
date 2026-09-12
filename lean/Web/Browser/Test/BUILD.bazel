@@ -46,3 +46,15 @@ node_test(
     src = "bridge.test.mjs",
     data = [":fixture", "//runtime:browser"],
 )
+
+filegroup(
+    name = "sources",
+    srcs = [
+        "BUILD.bazel",
+        "Fixture.lean",
+        "Provider.lean",
+        "bridge.test.mjs",
+        "provider.mjs",
+    ],
+    visibility = ["//visibility:public"],
+)

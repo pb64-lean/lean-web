@@ -75,7 +75,7 @@ browser_test(
     src = "development.test.mjs",
     data = [
         "Program.lean", "Provider.lean", "provider.mjs", "main.mjs", "page.html", "style.css", "BUILD.bazel",
-        "//:MODULE.bazel", "//:MODULE.bazel.lock", "//build:dev.mjs", "//build:serve.mjs", "//build:dev-client.mjs", "//build:dev.css", "//runtime/Test:browser.mjs",
+        "//:sdk_sources",
     ],
 )
 

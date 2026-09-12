@@ -59,3 +59,23 @@ lean_test(
     strip_module_prefix = "lean/Web",
     deps = [":Compiler"],
 )
+
+filegroup(
+    name = "sources",
+    srcs = [
+        "BUILD.bazel",
+        "Capability.lean",
+        "CapabilityTest.lean",
+        "CapabilityTypes.lean",
+        "Emit.lean",
+        "EmitTest.lean",
+        "Foreign.lean",
+        "Pinned.lean",
+        "PinnedTest.lean",
+        "Profile.lean",
+        "SourceMap.lean",
+        "SourceMapTest.lean",
+        "//lean/Web/Compiler/Tool:sources",
+    ],
+    visibility = ["//visibility:public"],
+)

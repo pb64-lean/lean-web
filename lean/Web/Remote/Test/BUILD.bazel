@@ -6,3 +6,12 @@ lean_test(
     strip_module_prefix = "lean/Web",
     deps = ["//lean/Web/Remote"],
 )
+
+filegroup(
+    name = "sources",
+    srcs = [
+        "BUILD.bazel",
+        "Main.lean",
+    ],
+    visibility = ["//visibility:public"],
+)

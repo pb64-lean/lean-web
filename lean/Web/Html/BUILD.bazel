@@ -43,3 +43,24 @@ lean_test(
     strip_module_prefix = "lean/Web",
     deps = [":Html"],
 )
+
+filegroup(
+    name = "sources",
+    srcs = [
+        "BUILD.bazel",
+        "Forms.lean",
+        "Immediate.lean",
+        "ImmediateTest.lean",
+        "ImmediateTheorems.lean",
+        "Map.lean",
+        "Model.lean",
+        "ModelTest.lean",
+        "ModelTheorems.lean",
+        "Raw.lean",
+        "RawTest.lean",
+        "RawTheorems.lean",
+        "Security.lean",
+        "Types.lean",
+    ],
+    visibility = ["//visibility:public"],
+)

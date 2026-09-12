@@ -23,3 +23,19 @@ lean_library(
     deps = [":Remote", "//lean/Web/Compiler"],
     visibility = ["//visibility:public"],
 )
+
+filegroup(
+    name = "sources",
+    srcs = [
+        "BUILD.bazel",
+        "Bridge.lean",
+        "Exports.lean",
+        "Model.lean",
+        "Provider.lean",
+        "Remote.lean",
+        "Theorems.lean",
+        "Types.lean",
+        "//lean/Web/Remote/Test:sources",
+    ],
+    visibility = ["//visibility:public"],
+)

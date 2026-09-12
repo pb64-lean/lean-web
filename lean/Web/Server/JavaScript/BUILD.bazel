@@ -2,6 +2,12 @@ load("@rules_lean//lean:defs.bzl", "lean_library")
 
 package(default_visibility = ["//visibility:public"])
 
+filegroup(
+    name = "sources",
+    srcs = ["BUILD.bazel", "Bridge.lean", "Exports.lean"],
+    visibility = ["//visibility:public"],
+)
+
 lean_library(
     name = "JavaScript",
     srcs = ["Bridge.lean"],

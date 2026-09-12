@@ -16,3 +16,15 @@ lean_test(
     strip_module_prefix = "lean/Web",
     deps = [":Syntax"],
 )
+
+filegroup(
+    name = "sources",
+    srcs = [
+        "BUILD.bazel",
+        "Component.lean",
+        "Html.lean",
+        "Syntax.lean",
+        "SyntaxTest.lean",
+    ],
+    visibility = ["//visibility:public"],
+)

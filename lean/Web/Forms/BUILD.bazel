@@ -29,3 +29,16 @@ lean_library(
     strip_module_prefix = "lean/Web",
     deps = [":Forms", "//lean/Web/Html"],
 )
+
+filegroup(
+    name = "sources",
+    srcs = [
+        "BUILD.bazel",
+        "Controls.lean",
+        "Model.lean",
+        "ModelTest.lean",
+        "ModelTheorems.lean",
+        "Types.lean",
+    ],
+    visibility = ["//visibility:public"],
+)

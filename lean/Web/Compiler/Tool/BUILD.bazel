@@ -7,3 +7,12 @@ lean_binary(
     deps = ["//lean/Web/Browser", "//lean/Web/Compiler"],
     visibility = ["//visibility:public"],
 )
+
+filegroup(
+    name = "sources",
+    srcs = [
+        "BUILD.bazel",
+        "Profile.lean",
+    ],
+    visibility = ["//visibility:public"],
+)

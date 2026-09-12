@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { chmod, cp, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { chmod, cp, lstat, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { arch, cpus, platform, release, tmpdir, totalmem } from "node:os";
 import { createDevelopmentServer, spawnManaged } from "../../build/dev.mjs";
 import { browserTools } from "../../runtime/Test/browser.mjs";
@@ -33,13 +33,13 @@ async function writableDirectories(directory) {
 }
 
 test("real incremental Bazel development, errors, fresh reload and server lifetime", { timeout: 300000 }, async () => {
-  const sdk = dirname(await realpath(new URL("../../MODULE.bazel", import.meta.url)));
+  const sdk = new URL("../../", import.meta.url);
   const directory = await mkdtemp(join(tmpdir(), "lean-web-dev-integration-"));
   const workspace = join(directory, "workspace");
   const outputBase = join(directory, "bazel-output");
   await mkdir(join(workspace, "integration/DevFixture"), { recursive: true });
-  for (const file of ["MODULE.bazel", "MODULE.bazel.lock", "BUILD.bazel", ".bazelversion", "lean-toolchain", "LICENSE", "README.md"]) await cp(join(sdk, file), join(workspace, file));
-  for (const folder of ["lean", "runtime", "build"]) await cp(join(sdk, folder), join(workspace, folder), { recursive: true, dereference: true });
+  for (const file of ["MODULE.bazel", "MODULE.bazel.lock", "BUILD.bazel", ".bazelversion", "lean-toolchain", "LICENSE", "README.md"]) await cp(new URL(file, sdk), join(workspace, file), { dereference: true });
+  for (const folder of ["lean", "runtime", "build"]) await cp(new URL(folder, sdk), join(workspace, folder), { recursive: true, dereference: true });
   for (const file of ["Program.lean", "Provider.lean", "provider.mjs", "main.mjs", "page.html", "style.css", "BUILD.bazel"]) await cp(new URL(file, import.meta.url), join(workspace, "integration/DevFixture", file), { dereference: true });
   assert.equal((await lstat(join(workspace, "integration/DevFixture/Program.lean"))).isSymbolicLink(), false);
   await writeFile(join(workspace, ".bazelrc"), "common --enable_bzlmod\ncommon --lockfile_mode=error\nbuild --jobs=4\n");

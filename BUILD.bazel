@@ -12,6 +12,22 @@ exports_files([
     "lean-toolchain",
 ])
 
+filegroup(
+    name = "sdk_sources",
+    srcs = [
+        ".bazelversion",
+        "BUILD.bazel",
+        "LICENSE",
+        "MODULE.bazel",
+        "MODULE.bazel.lock",
+        "README.md",
+        "lean-toolchain",
+        "//build:sources",
+        "//lean/Web:sources",
+        "//runtime:sources",
+    ],
+)
+
 alias(
     name = "lean_web",
     actual = "//lean/Web",
