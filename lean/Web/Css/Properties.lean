@@ -66,6 +66,10 @@ private def checkedProperty [ToValue α] (name : String) (check : α → List St
 private def nonnegativeLiterals : Value → Bool
   | .number value | .dimension value _ | .percentage value => value.nonnegative
   | .space values | .comma values => values.attach.all fun value => nonnegativeLiterals value.val
+  | .function name values =>
+      if ["repeat", "minmax", "fit-content"].contains name then
+        values.attach.all fun value => nonnegativeLiterals value.val
+      else true
   | .slash left right => nonnegativeLiterals left && nonnegativeLiterals right
   | _ => true
 termination_by value => sizeOf value
@@ -360,9 +364,9 @@ def PointerEvents.value : PointerEvents → Value
   | .stroke => .ident "stroke"
   | .painted => .ident "painted"
   | .visible => .ident "visible"
-  | .visibleFill => .ident "visible-fill"
-  | .visibleStroke => .ident "visible-stroke"
-  | .visiblePainted => .ident "visible-painted"
+  | .visibleFill => .ident "visibleFill"
+  | .visibleStroke => .ident "visibleStroke"
+  | .visiblePainted => .ident "visiblePainted"
   | .boundingBox => .ident "bounding-box"
 
 instance : ToValue PointerEvents := ⟨PointerEvents.value⟩
@@ -957,6 +961,20 @@ def GridBound.auto : GridBound := ⟨.ident "auto"⟩
 def GridBound.minContent : GridBound := ⟨.ident "min-content"⟩
 def GridBound.maxContent : GridBound := ⟨.ident "max-content"⟩
 
+structure GridBreadth where
+  value : Value
+  deriving Repr
+
+instance : ToValue GridBreadth := ⟨GridBreadth.value⟩
+instance : FromValue GridBreadth := ⟨GridBreadth.mk⟩
+instance : Coe Length GridBreadth := ⟨fun value => ⟨value.value⟩⟩
+instance : Coe LengthPercentage GridBreadth := ⟨fun value => ⟨value.value⟩⟩
+instance : Coe Fraction GridBreadth := ⟨fun value => ⟨value.value⟩⟩
+instance : Coe GridBound GridBreadth := ⟨fun value => ⟨value.value⟩⟩
+def GridBreadth.auto : GridBreadth := ⟨.ident "auto"⟩
+def GridBreadth.minContent : GridBreadth := ⟨.ident "min-content"⟩
+def GridBreadth.maxContent : GridBreadth := ⟨.ident "max-content"⟩
+
 structure GridTrack where
   value : Value
   deriving Repr
@@ -967,10 +985,11 @@ instance : Coe Length GridTrack := ⟨fun value => ⟨value.value⟩⟩
 instance : Coe LengthPercentage GridTrack := ⟨fun value => ⟨value.value⟩⟩
 instance : Coe Fraction GridTrack := ⟨fun value => ⟨value.value⟩⟩
 instance : Coe GridBound GridTrack := ⟨fun value => ⟨value.value⟩⟩
+instance : Coe GridBreadth GridTrack := ⟨fun value => ⟨value.value⟩⟩
 def GridTrack.auto : GridTrack := ⟨.ident "auto"⟩
 def GridTrack.minContent : GridTrack := ⟨.ident "min-content"⟩
 def GridTrack.maxContent : GridTrack := ⟨.ident "max-content"⟩
-def minmax (minimum : GridBound) (maximum : GridTrack) : GridTrack :=
+def minmax (minimum : GridBound) (maximum : GridBreadth) : GridTrack :=
   ⟨.function "minmax" [minimum.value, maximum.value]⟩
 def fitTrack (limit : LengthPercentage) : GridTrack := ⟨.function "fit-content" [limit.value]⟩
 
@@ -985,9 +1004,9 @@ def tracks (values : Array GridTrack) : Tracks := ⟨.space (values.toList.map G
 def repeatTracks (count : Nat) (values : Array GridTrack) : Tracks :=
   ⟨.function "repeat" [.number ⟨Int.ofNat count, 0⟩, .space (values.toList.map GridTrack.value)],
     if count == 0 then ["Track repetition count must be positive"] else []⟩
-def autoFillTracks (minimum : GridBound) (maximum : GridTrack) : Tracks :=
+def autoFillTracks (minimum : LengthPercentage) (maximum : GridBreadth) : Tracks :=
   ⟨.function "repeat" [.ident "auto-fill", (minmax minimum maximum).value], []⟩
-def autoFitTracks (minimum : GridBound) (maximum : GridTrack) : Tracks :=
+def autoFitTracks (minimum : LengthPercentage) (maximum : GridBreadth) : Tracks :=
   ⟨.function "repeat" [.ident "auto-fit", (minmax minimum maximum).value], []⟩
 def Tracks.none : Tracks := ⟨.ident "none", []⟩
 def Tracks.subgrid : Tracks := ⟨.ident "subgrid", []⟩
@@ -1462,8 +1481,14 @@ def flexGrow : Property Number := nonnegativeProperty "flex-grow"
 def flexShrink : Property Number := nonnegativeProperty "flex-shrink"
 def flexBasis : Property Size := checkedProperty "flex-basis" (checkSizing false)
 def gap : Property Gap := nonnegativeProperty "gap"
-def rowGap : Property Gap := nonnegativeProperty "row-gap"
-def columnGap : Property Gap := nonnegativeProperty "column-gap"
+def rowGap : Property Gap := checkedProperty "row-gap" fun value =>
+  nonnegative value ++ match value.value with
+  | .space values => if values.length > 1 then ["Row gap accepts one value"] else []
+  | _ => []
+def columnGap : Property Gap := checkedProperty "column-gap" fun value =>
+  nonnegative value ++ match value.value with
+  | .space values => if values.length > 1 then ["Column gap accepts one value"] else []
+  | _ => []
 def gridTemplateColumns : Property Tracks := checkedProperty "grid-template-columns" fun value =>
   value.errors ++ nonnegative value
 def gridTemplateRows : Property Tracks := checkedProperty "grid-template-rows" fun value =>
@@ -1659,5 +1684,99 @@ def borderEndStartRadius : Property (Edges LengthPercentage) := checkedProperty 
   nonnegative value ++ if value.values.length > 2 then ["Corner radii accept one or two values"] else []
 def borderEndEndRadius : Property (Edges LengthPercentage) := checkedProperty "border-end-end-radius" fun value =>
   nonnegative value ++ if value.values.length > 2 then ["Corner radii accept one or two values"] else []
+
+
+inductive GridAutoFlow where
+  | row | column | rowDense | columnDense
+  deriving DecidableEq, Repr
+
+instance : ToValue GridAutoFlow := ⟨fun flow => match flow with
+  | .row => .ident "row"
+  | .column => .ident "column"
+  | .rowDense => .space [.ident "row", .ident "dense"]
+  | .columnDense => .space [.ident "column", .ident "dense"]⟩
+
+inductive GridLine where
+  | auto
+  | index (index : Int)
+  | named (name : String)
+  | namedIndex (name : String) (index : Int)
+  | span (count : Nat) (name : Option String := none)
+  deriving Repr
+
+instance (n : Nat) : OfNat GridLine n := ⟨.index (Int.ofNat n)⟩
+instance : ToValue GridLine := ⟨fun line => match line with
+  | .auto => .ident "auto"
+  | .index index => .number ⟨index, 0⟩
+  | .named name => .ident name
+  | .namedIndex name index => .space [.ident name, .number ⟨index, 0⟩]
+  | .span count name => .space ([.ident "span", .number ⟨Int.ofNat count, 0⟩] ++
+      name.toList.map Value.ident)⟩
+
+private def checkGridName (name : String) : List String :=
+  if ["auto", "span", "initial", "inherit", "unset", "revert", "revert-layer"].contains name.toLower then
+    ["Reserved grid line name"]
+  else []
+
+private def checkGridLine : GridLine → List String
+  | .auto => []
+  | .index index => if index == 0 then ["Grid line indices must be nonzero"] else []
+  | .named name => checkGridName name
+  | .namedIndex name index => checkGridName name ++
+      if index == 0 then ["Grid line indices must be nonzero"] else []
+  | .span count name => (if count == 0 then ["Grid spans must be positive"] else []) ++
+      name.toList.flatMap checkGridName
+
+structure GridPlacement where
+  start : GridLine
+  finish : Option GridLine := none
+  deriving Repr
+
+instance : Coe GridLine GridPlacement := ⟨fun line => ⟨line, none⟩⟩
+instance (n : Nat) : OfNat GridPlacement n := ⟨⟨.index (Int.ofNat n), none⟩⟩
+instance : ToValue GridPlacement := ⟨fun placement => match placement.finish with
+  | none => toValue placement.start
+  | some finish => .slash (toValue placement.start) (toValue finish)⟩
+
+def GridPlacement.auto : GridPlacement := ⟨.auto, none⟩
+def GridPlacement.between (start finish : GridLine) : GridPlacement := ⟨start, some finish⟩
+def GridPlacement.span (count : Nat) : GridPlacement := ⟨.span count, none⟩
+
+private def checkGridPlacement (placement : GridPlacement) : List String :=
+  checkGridLine placement.start ++ placement.finish.toList.flatMap checkGridLine
+
+def gridAutoFlow : Property GridAutoFlow := property "grid-auto-flow"
+def gridRowStart : Property GridLine := checkedProperty "grid-row-start" checkGridLine
+def gridRowEnd : Property GridLine := checkedProperty "grid-row-end" checkGridLine
+def gridColumnStart : Property GridLine := checkedProperty "grid-column-start" checkGridLine
+def gridColumnEnd : Property GridLine := checkedProperty "grid-column-end" checkGridLine
+def gridRow : Property GridPlacement := checkedProperty "grid-row" checkGridPlacement
+def gridColumn : Property GridPlacement := checkedProperty "grid-column" checkGridPlacement
+
+inductive FloatMode where
+  | none | left | right | inlineStart | inlineEnd
+  deriving DecidableEq, Repr
+
+instance : ToValue FloatMode := ⟨fun mode => match mode with
+  | .none => .ident "none"
+  | .left => .ident "left"
+  | .right => .ident "right"
+  | .inlineStart => .ident "inline-start"
+  | .inlineEnd => .ident "inline-end"⟩
+
+inductive ClearMode where
+  | none | left | right | both | inlineStart | inlineEnd
+  deriving DecidableEq, Repr
+
+instance : ToValue ClearMode := ⟨fun mode => match mode with
+  | .none => .ident "none"
+  | .left => .ident "left"
+  | .right => .ident "right"
+  | .both => .ident "both"
+  | .inlineStart => .ident "inline-start"
+  | .inlineEnd => .ident "inline-end"⟩
+
+def float : Property FloatMode := property "float"
+def clear : Property ClearMode := property "clear"
 
 end Web.Css

@@ -9,6 +9,9 @@ example : True := by
   fail_if_success have := padding (all (seconds 1))
   fail_if_success have := alignItems .spaceBetween
   fail_if_success have := transform #[Transform.rotate (px 2)]
+  fail_if_success have := minmax (fr 1) (fr 2)
+  fail_if_success have := minmax (px 1) (fitTrack (px 2))
+  fail_if_success have := autoFillTracks GridBound.auto (fr 1)
   trivial
 
 private def assertCss (label : String) (declaration : Declaration) (expected : String) : IO Unit := do
@@ -82,6 +85,16 @@ private def mainTests : IO Unit := do
   assertInvalid "negative shadow blur" (boxShadow #[shadow (px 0) (px 0) (px (-1)) (px 0) black])
   assertInvalid "negative filter" (filter #[.brightness (-1)])
   assertInvalid "zero grid repetition" (gridTemplateColumns (repeatTracks 0 #[fr 1]))
+  assertInvalid "negative repeated fraction" (gridTemplateColumns (repeatTracks 2 #[fr (-1)]))
+  assertInvalid "negative grid minimum" (gridTemplateColumns (tracks #[minmax (px (-1)) (fr 1)]))
+  assertInvalid "multiple column gaps" (columnGap (Gap.axes (px 1) (px 2)))
+  assertCss "grid auto flow" (gridAutoFlow .columnDense) "grid-auto-flow:column dense;"
+  assertCss "grid placement" (gridColumn (GridPlacement.between 2 (.index (-1)))) "grid-column:2 / -1;"
+  assertCss "grid span" (gridRow (.span 2)) "grid-row:span 2;"
+  assertInvalid "zero grid line" (gridColumnStart 0)
+  assertInvalid "zero grid span" (gridRow (.span 0))
+  assertInvalid "reserved grid line name" (gridColumnStart (.named "auto"))
+  assertCss "SVG pointer hit behavior" (pointerEvents .visiblePainted) "pointer-events:visiblePainted;"
   assertInvalid "negative duration" (animationDuration (seconds (-1)))
   assertInvalid "invalid easing" (transitionTimingFunction (.cubicBezier (-1) 0 1 1))
   assertInvalid "too few steps" (transitionTimingFunction (.steps 1 .jumpNone))
