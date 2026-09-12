@@ -1182,8 +1182,11 @@ structure TextDecoration where
   color : Color := currentColor
   deriving Repr
 
-instance : ToValue TextDecoration := ⟨fun decoration => .space [decoration.line.value,
-  decoration.style.value, decoration.color.value]⟩
+instance : ToValue TextDecoration := ⟨fun decoration => .space ([decoration.line.value] ++
+  (if decoration.style == .solid then [] else [decoration.style.value]) ++
+  (match decoration.color.value with
+   | .ident name => if name.toLower == "currentcolor" then [] else [.ident name]
+   | color => [color]))⟩
 def TextDecoration.none : TextDecoration := {}
 def TextDecoration.underline : TextDecoration := { line := .underline }
 def TextDecoration.overline : TextDecoration := { line := .overline }

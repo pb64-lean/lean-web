@@ -68,6 +68,10 @@ private def mainTests : IO Unit := do
     "transition:transform 0.2s ease -0.1s;"
   assertCss "stepped easing" (animationTimingFunction (.steps 3 .jumpNone))
     "animation-timing-function:steps(3, jump-none);"
+  assertCss "reset text decoration" (textDecoration .none) "text-decoration:none;"
+  assertCss "line through text" (textDecoration .lineThrough) "text-decoration:line-through;"
+  assertCss "styled text decoration" (textDecoration { line := .underline, style := .wavy, color := red })
+    "text-decoration:underline wavy rgba(255, 0, 0, 1);"
   assertCss "quoted content" (content "a; } b") "content:\"a; } b\";"
   assertCss "vendor extension" (extension "-webkit-tap-highlight-color" (toValue transparent))
     "-webkit-tap-highlight-color:transparent;"
