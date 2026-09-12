@@ -419,14 +419,17 @@ The baseline scheduler processes one queued external input as follows:
    order; prepare activation plans for new instances from their prepared state.
    No effects execute during this traversal.
 3. Validate keys and other structural constraints throughout the proposed subtree,
-   evaluate output-to-parent message mappings, and prepare the DOM changes.
+   evaluate output-to-parent and requested cancellation-message mappings, and
+   prepare the DOM changes.
    If pure computation or preparation fails, discard proposed state and plans.
 4. Mark removed scopes inactive and invalidate their operation generations.
    Dispose their descendants before their parents. Stop resources explicitly
    cancelled or replaced by collected plans, then apply DOM changes and install
-   the new state tree. Replacement acquisition waits until step 6.
+   the new state tree and retained subscription mappings. Replacement acquisition
+   waits until step 6.
 5. Append collected child outputs to the queue in traversal order, preserving
-   their per-component emission order. Existing queued inputs keep their places.
+   their per-component emission order, then append requested cancellation
+   notifications in collected plan order. Existing queued inputs keep their places.
 6. Interpret the remaining collected plan operations in order after the DOM commit,
    including new-instance activation. Operations requiring mounted nodes may start
    here. An immediately completed operation still adds an input to the queue; it
@@ -556,6 +559,17 @@ marked terminal as part of handling that input. Cancellation notifications, if
 requested, are separately created owner messages; invalidating a task cannot
 make a stale success acceptable.
 
+An explicit cancel or replacement of an active task creates at most one requested
+cancellation notification for that task. Cancelling an absent or terminal task
+does not notify. Scope disposal does not notify its inactive owner. Cancellation
+before acceptance of an already queued outcome still cancels an active task.
+Notifications carry the owner generation, without the invalidated task revision.
+Cancellation message mappings are evaluated during pure preparation; failure
+rejects the transaction before invalidation or cleanup. After commit, these
+messages enter the queue after child outputs and before new task acquisition.
+A committed cancellation notification remains an owner message even if the
+replacement task finishes; delivery still requires the owner generation to remain live.
+
 Aborting transport can save work but cannot reverse an external action or ensure
 that a callback will not run. The operation table supplies the acceptance rule
 even when the host ignores cancellation. The browser's abort mechanism is
@@ -582,6 +596,15 @@ Configuration comparison must be explicit and must include every behaviorally
 relevant input. Notifications from a replaced subscription are rejected by
 revision. Listener closures must read the active handler mapping or be replaced
 when their mapping changes; they cannot retain an obsolete model snapshot.
+
+A subscription callback checks its owner and revision before evaluating the
+mapping active when that callback is received. New mappings become active with
+committed state installation in §6.2; callbacks during cleanup or DOM mutation
+use the last committed mapping.
+Once converted and queued, a message retains that result; a later mapping change
+does not reinterpret it. Owner and operation revisions are checked again before
+delivery. Reapplying an unchanged configuration updates the mapping used by
+subsequent callbacks without acquiring another registration.
 
 ### 7.4 Deterministic tests and replay
 
@@ -671,6 +694,20 @@ editing values; domain validation runs separately. During IME composition, an
 unrelated render must not overwrite the active draft. An explicit reset or
 replacement may end composition, but that behavior must be selected deliberately.
 
+Each control adapter must declare which drafts and selection operations its
+native control exposes. Numeric inputs can display unfinished input that their
+`.value` does not expose, and selection APIs do not apply to every input type.
+A control requiring complete permissive numeric drafts must use a textual editing
+representation with separate validation. Hydration has the same limits; it cannot
+recover browser-internal text through a sanitized value. See
+[HTML numeric inputs](https://html.spec.whatwg.org/multipage/input.html#number-state-(type=number)).
+
+`beforeinput` describes an intended edit; the resulting draft must be read after
+the browser applies the edit. Some composition-related editing events cannot be
+cancelled. Adapters must specify which events produce draft transitions and avoid
+delivering the same edit twice through composition and input notifications. See
+[Input Events composition ordering](https://www.w3.org/TR/input-events-2/#input-event-order-during-composition).
+
 At composition end the adapter delivers the final draft and applies the
 application's declared reconciliation policy. A pending external replacement
 must carry a revision so it cannot silently override a newer user edit. DOM
@@ -689,7 +726,12 @@ Custom-element movement requires a specified adapter policy. A stable framework
 key preserves the node but does not by itself prevent browser disconnect/connect
 callbacks during a move. The adapter may use `moveBefore()` when supported and
 applicable; its fallback must document ordinary movement behavior. Tests must
-exercise both paths. See [HTML custom elements](https://html.spec.whatwg.org/multipage/custom-elements.html#custom-element-reactions).
+exercise both paths. For a connected custom element, `moveBefore()` invokes
+`connectedMoveCallback` when supplied; otherwise disconnect/connect callbacks
+still run. The adapter must check movement eligibility, including a
+shared shadow-including root, and test custom elements with and without that
+callback. See [HTML custom-element movement](https://html.spec.whatwg.org/multipage/custom-elements.html#preserving-custom-element-state-when-moved)
+and [DOM movement](https://dom.spec.whatwg.org/#move).
 
 On a movement fallback, the adapter must restore retained focus and selection
 when the requested operation permits it. It cannot promise uninterrupted IME
@@ -843,6 +885,15 @@ the draft and structured field errors. The server validates the received wire
 value again and applies authorization. Client validation is for local behavior
 and usability, not permission to perform a remote operation.
 
+The native `reset` event precedes the reset of control values. An adapter must
+respect cancellation and reconcile drafts after the default action completes;
+an event-time snapshot cannot supply the reset values. Submission must preserve
+native constraint validation and submitter-specific attributes unless explicitly
+overridden. Programmatic submission through `form.submit()` bypasses interactive
+constraint validation and the `submit` event; it must not silently implement
+the ordinary submission API. See [HTML form reset](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#resetting-a-form)
+and [form submission](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#form-submission-algorithm).
+
 ### 11.3 Typed remote operations
 
 An endpoint description must identify route, method, request/response codecs,
@@ -945,6 +996,13 @@ HTML. Hydration does not guess handler placement from approximately similar
 markup. [React hydration documentation](https://react.dev/reference/react-dom/client/hydrateRoot)
 provides a useful matching and identifier precedent.
 
+Serialization must account for the element's parsing context. Initial newlines
+in `pre` and `textarea`, raw-text elements, and marker placement must preserve
+the intended tree; a comment-shaped marker inside `textarea` becomes text.
+The SSR format must reject trees it cannot represent faithfully, with a source
+diagnostic, rather than relying on hydration to repair their meaning. See
+[HTML parsing and serialization](https://html.spec.whatwg.org/multipage/parsing.html#serialising-html-fragments).
+
 ### 12.4 Mismatch and interaction before activation
 
 A mismatch leaves the affected root unactivated and emits a structured diagnostic
@@ -1032,9 +1090,9 @@ See [CSP Level 3](https://www.w3.org/TR/CSP3/#directive-script-src) and
 
 Hydration data must be data, never executable JavaScript. An external JSON response
 with appropriate content type is supported. Inline JSON must use script-safe
-serialization, including escaping `<` so `</script>` cannot terminate its data
-element. JSON string escaping alone is insufficient because HTML parsing happens
-first. See [HTML script content restrictions](https://html.spec.whatwg.org/multipage/scripting.html#restrictions-for-contents-of-script-elements).
+serialization, including escaping `<` as `\u003C` so `</script>` cannot terminate
+its data element. JSON string escaping alone is insufficient because HTML parsing
+happens first. See [HTML script content restrictions](https://html.spec.whatwg.org/multipage/scripting.html#restrictions-for-contents-of-script-elements).
 
 Server presets must keep private configuration outside public assets, validate
 requests, require application authorization, and expose explicit cookie/CORS/CSRF
@@ -1143,10 +1201,13 @@ declared Bazel outputs.
 ### 16.2 Toolchain and dependency management
 
 The baseline pins `rules_lean` at `945812c9b672f4eda9ac9ea87c2129d7a6842ce6` and
-Bazel's Lean at `24bef91f9a20a45f074729e869461d374687de1c`; Lake selects 4.31.0.
-These are distinct Lean builds. Backend output is authoritative only for the
-exact Bazel compiler revision it supports. Lake compatibility must be tested;
-successful editor elaboration alone does not establish backend compatibility.
+Bazel's Lean at `24bef91f9a20a45f074729e869461d374687de1c`; `lean-toolchain`
+requests Lean release 4.31.0. The effective Lake/Lean executable's version and
+revision must be checked: an executable launched without toolchain selection may
+ignore that file. The requested release and Bazel revision must not be assumed
+identical. Backend output is authoritative only for the exact Bazel compiler
+revision it supports. Lake compatibility must be tested; successful editor
+elaboration alone does not establish backend compatibility.
 
 Lean, JavaScript, browser automation, asset tools, and WASM toolchains must have
 pinned versions and integrity metadata. Build actions must not install packages
@@ -1231,23 +1292,30 @@ requirements before the corresponding milestone completes.
 | C07 | Search requests resolve in reverse order, after cancellation, and during cleanup | Only the active revision is accepted; terminal outcome occurs at most once; cleanup completes despite callback/exception. | 6, 7 |
 | C08 | Repeated subscription configuration and replacement; timer/debounce tests | One live registration per identity; obsolete callbacks ignored; virtual-time results deterministic. | 7 |
 | C09 | Optimized/static/dynamic view paths; helper extraction; changed handler captures | Same abstract tree and routed behavior; no stale region or event closure. | 8 |
-| C10 | Focused keyed inputs, emoji/combining text, selection direction, real IME, reset, autofill, undo, and movement fallback | Drafts and selection follow declared policy; unrelated renders preserve active editing; fallback defers editable-list order changes during composition. | 4, 8 |
-| C11 | Custom-element move, shadow-root events, foreign mount failure and host disposal | Explicit ownership and lifecycle behavior; all acquired resources released; stale handles rejected. | 6, 8, 10 |
+| C10 | Focused keyed inputs, emoji/combining text, selection direction, real IME, numeric drafts, cancelled/completed reset, validated submission, autofill, undo, and movement fallback | Drafts and selection follow the control's declared policy; each edit is delivered once; reset observes resulting values; unrelated renders preserve active editing; fallback defers editable-list order changes during composition. | 4, 8, 11 |
+| C11 | Custom-element move with and without a move callback, ineligible movement, shadow-root events, foreign mount failure and host disposal | Explicit ownership and lifecycle behavior; all acquired resources released; stale handles rejected. | 6, 8, 10 |
 | C12 | Trusted user interaction, prevented default, passive listener, consumed/expired activation | Synchronous policy works when browser permits; denial maps to a typed outcome; no synthetic-event assumption. | 6 |
 | C13 | Route round trips, malformed/repeated query data, dot/encoded-dot segments, modified link clicks, deep static URL | Canonical parsing matches all targets; literal dynamic dot segments are rejected; native navigation preserved where specified; host fallback excludes assets/APIs. | 11 |
 | C14 | Oversized/malformed wire data, refined invalid value, large integer serialization | Bounded decode failure or validated value; no unchecked refined state or precision loss. | 11, 14 |
 | C15 | Native SSR page and explicit save endpoint | Local editing stays local; save validates/authorizes on the server; browser plans do not run during SSR. | 3, 11, 12 |
-| C16 | Stale assets, wrong schema, HTML normalization, missing chunk, foreign fallback, pre-hydration input, delayed island activated during real composition | Defined mismatch behavior; no guessed handlers; edits adopted before controlled writes/tasks; foreign mount respects its boundary. | 10, 12 |
+| C16 | Stale assets, wrong schema, table normalization, leading newlines, raw-text/textarea markers, missing chunk, foreign fallback, pre-hydration input, delayed island activated during real composition | Unrepresentable trees fail serialization; defined mismatch behavior; no guessed handlers; exposed drafts adopted before controlled writes/tasks; foreign mount respects its boundary. | 10, 12 |
 | C17 | Escaped text/raw HTML boundary, closing-script payload, strict CSP/Trusted Types | No unintended script execution; configured security profiles work; private artifacts stay outside public output. | 12, 14 |
 | C18 | Worker overload, clone failure, detached buffer, cancellation and restart | Bounded work, explicit errors, sender ownership enforcement, and rejection of old-session results. | 13 |
 | C19 | Fresh reload, compatible migration, incompatible dependent state, replay | Valid state installation or visible reset; disposal succeeds; replay makes no external writes. | 7, 16 |
 | C20 | Static, native, and Node deployment smoke tests; independent islands | Produced artifacts run without the development compiler; supported targets obey the same public semantics. | 3, 12, 17 |
 | C21 | Pure preparation failure, partial DOM failure, throwing cleanup, queue overflow, and budgeted yielding | Defined cleanup/failure behavior, no effects from rejected preparation, FIFO preservation across yields, and independent sibling roots remain usable. | 6, 7 |
+| C22 | Sequential task submissions, bounded concurrency and pending overflow, retry exhaustion, cancellation during a retry delay, and cancellation-message ordering | Submission order and configured limits hold; overflow is explicit; only selected failures retry within the attempt limit; cancellation stops further attempts; notifications follow commit order and occur at most once. Virtual time determines all delays. | 6, 7 |
 
 The counter fixture must include a checked Lean proof for fixed-limit preservation
 and a separate props-transition proof if that invariant is claimed. Race fixtures
 must include both owner and operation generations. They cannot pass solely by
 observing that `AbortController` was called.
+
+One runnable application must combine keyed editable rows, independent child
+state and outputs, asynchronous search, validation drafts, and a foreign widget.
+Its scenarios must interleave editing and reordering with reversed task outcomes,
+props changes, child removal, and widget disposal. Separate unit fixtures cannot
+replace this integration check for interactions among the public interfaces.
 
 Browser tests must pin Chromium, Firefox, and WebKit engine versions in the test
 toolchain and publish the selected OS/browser matrix. Synthetic composition
