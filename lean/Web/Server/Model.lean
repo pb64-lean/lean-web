@@ -46,7 +46,7 @@ def RawRequest.validate (raw : RawRequest) (limits : Limits := {}) : Except Fail
 
 def Request.wire (request : Request) : Except Failure Remote.WireRequest := do
   return {
-    method := request.method, target := request.target.print,
+    method := request.method, target := if request.rawTarget.isEmpty then request.target.print else request.rawTarget,
     contentType := (← request.headers.single "content-type").getD "",
     body := request.body,
     idempotencyKey := ← request.headers.single "idempotency-key" }

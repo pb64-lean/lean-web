@@ -1,4 +1,5 @@
 import Server.ModelTheorems
+import Server.Task
 
 namespace Web.Server.Test
 
@@ -23,6 +24,26 @@ private def csrf (method : String) (headers : Headers) (cookie := true) (require
     | .ok () => "accepted"
     | .error error => error.id
 
+private def endpointValue (target : String) (targetByteLimit : Nat) (clearRaw := false) : String :=
+  let result : Except Failure Nat := do
+    let description : Remote.Endpoint Nat Nat String := {
+      path := "/api/item", method := .post,
+      request := ⟨"input", 1, Codec.natString⟩,
+      response := ⟨"output", 1, Codec.natString⟩,
+      error := ⟨"error", 1, Codec.string⟩,
+      targetByteLimit }
+    let wire ← (description.prepare 7).mapError fun _ => Failure.configuration
+    let raw : RawRequest := {
+      method := wire.request.method
+      target := target
+      headers := [("content-type", wire.request.contentType)]
+      body := wire.request.body }
+    let parsed ← raw.validate
+    endpointInput description {} (if clearRaw then { parsed with rawTarget := "" } else parsed)
+  match result with
+  | .ok value => toString value
+  | .error error => error.id
+
 def cases : List (String × Bool) := [
   ("dot normalization", normalize "/a/%2e%2E/item?x=a+b" == "/item?x=a+b"),
   ("escaped delimiter", normalize "/a%2Fb" == "WEB_TARGET"),
@@ -32,6 +53,14 @@ def cases : List (String × Bool) := [
   ("network target", normalize "//example.com/" == "WEB_TARGET"),
   ("target controls", normalize "/a\tb" == "WEB_TARGET"),
   ("encoded unicode", normalize "/%E2%98%83?x=%2B" == "/%E2%98%83?x=%2B"),
+  ("endpoint canonical target bound", endpointValue "/api/item" 9 == "7"),
+  ("endpoint escaped target bound", endpointValue "/api/%69tem" 9 == "WEB_TARGET"),
+  ("endpoint dot target bound", endpointValue "/api/long/../item" 9 == "WEB_TARGET"),
+  ("endpoint escaped target matching", endpointValue "/api/%69tem" 11 == "7"),
+  ("endpoint dot target matching", endpointValue "/api/long/../item" 17 == "7"),
+  ("endpoint different target", endpointValue "/api/other" 64 == "WEB_TARGET"),
+  ("endpoint retained query", endpointValue "/api/item?unused=%2B" 64 == "WEB_TARGET"),
+  ("endpoint constructed target fallback", endpointValue "/api/item" 9 true == "7"),
   ("duplicate authorization", !successful ((request "POST" "/" [("Authorization", "a"), ("authorization", "b")]).validate)),
   ("header injection", !successful ((request "GET" "/" [("x-value", "a\r\nx-other: b")]).validate)),
   ("body bound", !successful (({ request "POST" "/" with body := "abc".toUTF8 } : RawRequest).validate { requestBytes := 2 })),
