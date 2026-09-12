@@ -25,3 +25,6 @@ lean.nix_toolchain(
 )
 use_repo(lean, "lean4_toolchain")
 register_toolchains("@lean4_toolchain//:all", dev_dependency = True)
+
+node = use_extension("//build:node.bzl", "node")
+use_repo(node, "lean_web_node")

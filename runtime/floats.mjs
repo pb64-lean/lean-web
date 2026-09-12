@@ -1,0 +1,168 @@
+const bool = value => value ? 1 : 0;
+
+export const lean_float_add = (a, b) => a + b;
+export const lean_float_sub = (a, b) => a - b;
+export const lean_float_mul = (a, b) => a * b;
+export const lean_float_div = (a, b) => a / b;
+export const lean_float_negate = a => -a;
+export const lean_float_beq = (a, b) => bool(a === b);
+export const lean_float_decLe = (a, b) => bool(a <= b);
+export const lean_float_decLt = (a, b) => bool(a < b);
+export const lean_float_isnan = a => bool(Number.isNaN(a));
+export const lean_float_isfinite = a => bool(Number.isFinite(a));
+export const lean_float_isinf = a => bool(a === Infinity || a === -Infinity);
+
+export function lean_float_to_bits(value) {
+  if (Number.isNaN(value)) return 0x7ff8000000000000n;
+  const bytes = new DataView(new ArrayBuffer(8));
+  bytes.setFloat64(0, value, true);
+  return bytes.getBigUint64(0, true);
+}
+
+export function lean_float_of_bits(value) {
+  const bytes = new DataView(new ArrayBuffer(8));
+  bytes.setBigUint64(0, value, true);
+  const result = bytes.getFloat64(0, true);
+  return Number.isNaN(result) ? NaN : result;
+}
+
+function toUnsigned(value, bits) {
+  if (!(value >= 0)) return bits === 64 ? 0n : 0;
+  const maximum = (1n << BigInt(bits)) - 1n;
+  const result = value >= 2 ** bits ? maximum : BigInt(Math.trunc(value));
+  return bits === 64 ? result : Number(result);
+}
+
+function toSigned(value, bits) {
+  const upper = 1n << BigInt(bits - 1);
+  let result;
+  if (Number.isNaN(value)) result = 0n;
+  else if (value >= Number(upper)) result = upper - 1n;
+  else if (value <= -Number(upper)) result = -upper;
+  else result = BigInt(Math.trunc(value));
+  const wrapped = BigInt.asUintN(bits, result);
+  return bits === 64 ? wrapped : Number(wrapped);
+}
+
+export function bigIntToFloat32(value) {
+  const negative = value < 0n;
+  if (negative) value = -value;
+  const shift = value === 0n ? 0 : Math.max(0, value.toString(2).length - 24);
+  let significand = value >> BigInt(shift);
+  if (shift !== 0) {
+    const remainder = value - (significand << BigInt(shift));
+    const half = 1n << BigInt(shift - 1);
+    if (remainder > half || (remainder === half && (significand & 1n) === 1n)) significand++;
+  }
+  const result = Math.fround(Number(significand) * 2 ** shift);
+  return negative ? -result : result;
+}
+
+export const lean_float32_add = (a, b) => Math.fround(Math.fround(a) + Math.fround(b));
+export const lean_float32_sub = (a, b) => Math.fround(Math.fround(a) - Math.fround(b));
+export const lean_float32_mul = (a, b) => Math.fround(Math.fround(a) * Math.fround(b));
+export const lean_float32_div = (a, b) => Math.fround(Math.fround(a) / Math.fround(b));
+export const lean_float32_negate = a => -Math.fround(a);
+export const lean_float32_beq = (a, b) => bool(Math.fround(a) === Math.fround(b));
+export const lean_float32_decLe = (a, b) => bool(Math.fround(a) <= Math.fround(b));
+export const lean_float32_decLt = (a, b) => bool(Math.fround(a) < Math.fround(b));
+export const lean_float32_isnan = lean_float_isnan;
+export const lean_float32_isfinite = a => lean_float_isfinite(Math.fround(a));
+export const lean_float32_isinf = a => lean_float_isinf(Math.fround(a));
+export const lean_float_to_float32 = Math.fround;
+export const lean_float32_to_float = Math.fround;
+
+export function lean_float32_to_bits(value) {
+  if (Number.isNaN(value)) return 0x7fc00000;
+  const bytes = new DataView(new ArrayBuffer(4));
+  bytes.setFloat32(0, value, true);
+  return bytes.getUint32(0, true);
+}
+
+export function lean_float32_of_bits(value) {
+  const bytes = new DataView(new ArrayBuffer(4));
+  bytes.setUint32(0, value, true);
+  const result = bytes.getFloat32(0, true);
+  return Number.isNaN(result) ? NaN : result;
+}
+
+export function lean_float_to_string(value) {
+  if (Number.isNaN(value)) return "NaN";
+  if (value === Infinity) return "inf";
+  if (value === -Infinity) return "-inf";
+  const bits = lean_float_to_bits(value);
+  const negative = (bits >> 63n) === 1n;
+  const exponent = Number((bits >> 52n) & 0x7ffn);
+  const fraction = bits & 0xfffffffffffffn;
+  const mantissa = exponent === 0 ? fraction : (1n << 52n) | fraction;
+  const power = (exponent === 0 ? -1022 : exponent - 1023) - 52;
+  let scaled = mantissa * 1000000n;
+  if (power >= 0) scaled <<= BigInt(power);
+  else {
+    const shift = BigInt(-power);
+    const remainder = scaled & ((1n << shift) - 1n);
+    scaled >>= shift;
+    const half = 1n << (shift - 1n);
+    if (remainder > half || (remainder === half && (scaled & 1n) === 1n)) scaled++;
+  }
+  const whole = scaled / 1000000n;
+  const decimal = (scaled % 1000000n).toString().padStart(6, "0");
+  return `${negative ? "-" : ""}${whole}.${decimal}`;
+}
+
+export const lean_float32_to_string = value => lean_float_to_string(Math.fround(value));
+export const ceil = Math.ceil;
+export const floor = Math.floor;
+export const fabs = Math.abs;
+
+export function round(value) {
+  if (!Number.isFinite(value)) return value;
+  const integral = Math.trunc(value);
+  return Math.abs(value - integral) >= 0.5 ? integral + (value < 0 ? -1 : 1) : integral;
+}
+
+export const ceilf = value => Math.fround(Math.ceil(Math.fround(value)));
+export const floorf = value => Math.fround(Math.floor(Math.fround(value)));
+export const fabsf = value => Math.abs(Math.fround(value));
+export const roundf = value => Math.fround(round(Math.fround(value)));
+
+export const lean_float_to_uint8 = value => toUnsigned(value, 8);
+export const lean_float32_to_uint8 = value => toUnsigned(Math.fround(value), 8);
+export const lean_uint8_to_float = value => Number(BigInt(value));
+export const lean_uint8_to_float32 = value => bigIntToFloat32(BigInt(value));
+export const lean_float_to_uint16 = value => toUnsigned(value, 16);
+export const lean_float32_to_uint16 = value => toUnsigned(Math.fround(value), 16);
+export const lean_uint16_to_float = value => Number(BigInt(value));
+export const lean_uint16_to_float32 = value => bigIntToFloat32(BigInt(value));
+export const lean_float_to_uint32 = value => toUnsigned(value, 32);
+export const lean_float32_to_uint32 = value => toUnsigned(Math.fround(value), 32);
+export const lean_uint32_to_float = value => Number(BigInt(value));
+export const lean_uint32_to_float32 = value => bigIntToFloat32(BigInt(value));
+export const lean_float_to_uint64 = value => toUnsigned(value, 64);
+export const lean_float32_to_uint64 = value => toUnsigned(Math.fround(value), 64);
+export const lean_uint64_to_float = value => Number(BigInt(value));
+export const lean_uint64_to_float32 = value => bigIntToFloat32(BigInt(value));
+export const lean_float_to_usize = value => toUnsigned(value, 64);
+export const lean_float32_to_usize = value => toUnsigned(Math.fround(value), 64);
+export const lean_usize_to_float = value => Number(BigInt(value));
+export const lean_usize_to_float32 = value => bigIntToFloat32(BigInt(value));
+export const lean_float_to_int8 = value => toSigned(value, 8);
+export const lean_float32_to_int8 = value => toSigned(Math.fround(value), 8);
+export const lean_int8_to_float = value => Number(BigInt.asIntN(8, BigInt(value)));
+export const lean_int8_to_float32 = value => bigIntToFloat32(BigInt.asIntN(8, BigInt(value)));
+export const lean_float_to_int16 = value => toSigned(value, 16);
+export const lean_float32_to_int16 = value => toSigned(Math.fround(value), 16);
+export const lean_int16_to_float = value => Number(BigInt.asIntN(16, BigInt(value)));
+export const lean_int16_to_float32 = value => bigIntToFloat32(BigInt.asIntN(16, BigInt(value)));
+export const lean_float_to_int32 = value => toSigned(value, 32);
+export const lean_float32_to_int32 = value => toSigned(Math.fround(value), 32);
+export const lean_int32_to_float = value => Number(BigInt.asIntN(32, BigInt(value)));
+export const lean_int32_to_float32 = value => bigIntToFloat32(BigInt.asIntN(32, BigInt(value)));
+export const lean_float_to_int64 = value => toSigned(value, 64);
+export const lean_float32_to_int64 = value => toSigned(Math.fround(value), 64);
+export const lean_int64_to_float = value => Number(BigInt.asIntN(64, BigInt(value)));
+export const lean_int64_to_float32 = value => bigIntToFloat32(BigInt.asIntN(64, BigInt(value)));
+export const lean_float_to_isize = value => toSigned(value, 64);
+export const lean_float32_to_isize = value => toSigned(Math.fround(value), 64);
+export const lean_isize_to_float = value => Number(BigInt.asIntN(64, BigInt(value)));
+export const lean_isize_to_float32 = value => bigIntToFloat32(BigInt.asIntN(64, BigInt(value)));

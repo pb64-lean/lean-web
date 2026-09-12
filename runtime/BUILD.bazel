@@ -1,0 +1,23 @@
+load("//build:node.bzl", "node_test")
+
+package(default_visibility = ["//visibility:public"])
+
+filegroup(
+    name = "lean",
+    srcs = [
+        "arrays.mjs",
+        "errors.mjs",
+        "floats.mjs",
+        "integers.mjs",
+        "lean.mjs",
+        "strings.mjs",
+        "values.mjs",
+    ],
+)
+
+node_test(
+    name = "lean_test",
+    size = "small",
+    src = "lean.test.mjs",
+    data = [":lean"],
+)

@@ -7,3 +7,5 @@ import Runtime.IdentityTheorems
 import Runtime.OperationTheorems
 import Runtime.DeliveryTheorems
 import Runtime.QueueTheorems
+import Runtime.Tree
+import Runtime.TreeTheorems

@@ -9,3 +9,11 @@ lean_test(
     strip_module_prefix = "lean/Web",
     deps = ["//lean/Web/Runtime"],
 )
+
+lean_test(
+    name = "tree_test",
+    size = "small",
+    srcs = ["Tree.lean"],
+    strip_module_prefix = "lean/Web",
+    deps = ["//lean/Web/Runtime:Runtime"],
+)

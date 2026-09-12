@@ -1,0 +1,326 @@
+import Compiler.Pinned
+import Compiler.Foreign
+import Lean.Data.Json.Printer
+
+namespace Web.Compiler.JavaScript
+
+open Lean IR Pinned
+
+structure Export where
+  name : Name
+  exportName : String
+  deriving Repr
+
+structure Options where
+  runtimeModule : String := "./runtime/lean.mjs"
+  instructionLimit : Nat := 100000
+  declarationLimit : Nat := 100000
+  deriving Repr
+
+def supportedForms : Forms := {
+  types := #["float", "float32", "uint8", "uint16", "uint32", "uint64", "usize",
+    "erased", "object", "tobject", "tagged", "void"]
+  expressions := #["ctor", "reset", "reuse", "proj", "uproj", "sproj", "fap", "pap", "ap",
+    "box", "unbox", "lit", "isShared"]
+  statements := #["vdecl", "jdecl", "set", "setTag", "uset", "sset", "inc", "dec", "del",
+    "case", "ret", "jmp", "unreachable"] }
+
+private def quoted (value : String) : String := Json.compress (.str value)
+
+private def varName (id : VarId) : String := s!"x{id.idx}"
+
+private def argument : Arg → String
+  | .var id => varName id
+  | .erased => "0"
+
+private def arguments (values : Array Arg) : String :=
+  String.intercalate "," (values.toList.map argument)
+
+private def parameters (values : Array Param) : String :=
+  String.intercalate "," (values.toList.map fun value => varName value.x)
+
+private def scalarSlot (wordOffset byteOffset : Nat) : String := quoted s!"{wordOffset}_{byteOffset}"
+
+private def resolvedName (program : ReachableProgram) (name : Name) : Except IntakeFailure Name := do
+  let mut current := name
+  for _ in [:program.replacements.size + 1] do
+    match program.replacements.find? (·.1 == current) with
+    | some (_, replacement) => current := replacement
+    | none => return current
+  throw .cyclicImplementation
+
+private structure Symbol where
+  id : String
+  declaration : IR.Decl
+
+private def resolve (program : ReachableProgram) (name : Name) : Except IntakeFailure Symbol := do
+  let name ← resolvedName program name
+  for index in [:program.declarations.size] do
+    if let some declaration := program.declarations[index]? then
+      if declaration.name == name then return ⟨s!"f{index}", declaration⟩
+  throw .missingDefinition
+
+private def constructor (info : CtorInfo) (values : Array Arg) : Except IntakeFailure String := do
+  unless values.size == info.size do
+    throw (.unsupportedInstruction "constructor object-field count")
+  if info.size == 0 && info.usize == 0 && info.ssize == 0 then return toString info.cidx
+  return "({tag:" ++ toString info.cidx ++ ",fields:[" ++ arguments values ++
+    "],usizes:[],scalars:{}})"
+
+private def expression (program : ReachableProgram) (type : IRType) (value : IR.Expr) :
+    Except IntakeFailure String := do
+  match value with
+  | .ctor info values | .reuse _ info _ values => constructor info values
+  | .reset .. => return "0"
+  | .proj index id => return s!"{varName id}.fields[{index}]"
+  | .uproj index id => return s!"{varName id}.usizes[{index}]"
+  | .sproj index offset id => return s!"{varName id}.scalars[{scalarSlot index offset}]"
+  | .fap name values =>
+    let symbol ← resolve program name
+    unless values.size == symbol.declaration.params.size do
+      throw (.unsupportedInstruction s!"full application arity for {name}")
+    return s!"{symbol.id}({arguments values})"
+  | .pap name values =>
+    let symbol ← resolve program name
+    unless values.size < symbol.declaration.params.size do
+      throw (.unsupportedInstruction s!"partial application arity for {name}")
+    return s!"rt.pap({symbol.id}$step,{symbol.declaration.params.size},[{arguments values}])"
+  | .ap id values => return s!"rt.apply({varName id},[{arguments values}])"
+  | .box _ id | .unbox id => return varName id
+  | .lit (.str value) => return quoted value
+  | .lit (.num value) =>
+    match type with
+    | .uint8 | .uint16 | .uint32 => return toString value
+    | .uint64 | .usize | .tagged | .tobject | .object => return s!"{value}n"
+    | _ => throw (.unsupportedInstruction s!"numeric literal of type {typeKind type}")
+  | .isShared id => return s!"rt.isShared({varName id})"
+
+private def returnsVariable (id : VarId) (body : FnBody) (limit : Nat) : Bool := Id.run do
+  let mut current := body
+  for _ in [:limit] do
+    match current with
+    | .ret (.var result) => return id == result
+    | .inc _ _ _ _ next | .dec _ _ _ _ next | .del _ next => current := next
+    | _ => return false
+  return false
+
+private inductive RenderItem where
+  | text (value : String)
+  | body (value : FnBody)
+
+private def renderBody (program : ReachableProgram) (body : FnBody) (limit : Nat) :
+    Except IntakeFailure String := do
+  let mut pending := [RenderItem.body body]
+  let mut output := ""
+  for _ in [:limit] do
+    match pending with
+    | [] => return output
+    | item :: rest =>
+      pending := rest
+      match item with
+      | .text value => output := output ++ value
+      | .body body =>
+        match body with
+        | .vdecl id type value next =>
+          let mut tail := false
+          if returnsVariable id next limit then
+            match value with
+            | .fap name values =>
+              let symbol ← resolve program name
+              unless values.size == symbol.declaration.params.size do
+                throw (.unsupportedInstruction s!"full application arity for {name}")
+              if !symbol.declaration.params.isEmpty then
+                output := output ++ s!"return rt.tailCall({symbol.id}$step,[{arguments values}]);\n"
+                tail := true
+            | .ap closure values =>
+              output := output ++ s!"return rt.applyStep({varName closure},[{arguments values}]);\n"
+              tail := true
+            | _ => pure ()
+          unless tail do
+            output := output ++ s!"let {varName id}={← expression program type value};\n"
+            pending := .body next :: pending
+        | .jdecl id params body next =>
+          output := output ++ s!"function j{id.idx}({parameters params})" ++ "{\n"
+          pending := .body body :: .text "}\n" :: .body next :: pending
+        | .set id index value next =>
+          output := output ++ s!"{varName id}.fields[{index}]={argument value};\n"
+          pending := .body next :: pending
+        | .setTag id tag next =>
+          output := output ++ s!"{varName id}.tag={tag};\n"
+          pending := .body next :: pending
+        | .uset id index value next =>
+          output := output ++ s!"{varName id}.usizes[{index}]={varName value};\n"
+          pending := .body next :: pending
+        | .sset id index offset value _ next =>
+          output := output ++ s!"{varName id}.scalars[{scalarSlot index offset}]={varName value};\n"
+          pending := .body next :: pending
+        | .inc _ _ _ _ next | .dec _ _ _ _ next | .del _ next =>
+          pending := .body next :: pending
+        | .case typeName id type alternatives =>
+          if typeName == ``Nat || typeName == ``Int then
+            throw (.unsupportedInstruction s!"unlowered primitive case {typeName}")
+          let discriminant := match type with
+            | .uint8 | .uint16 | .uint32 => varName id
+            | _ => s!"rt.tag({varName id})"
+          output := output ++ s!"switch({discriminant})" ++ "{\n"
+          let branches := alternatives.toList.flatMap fun alternative =>
+            match alternative with
+            | .ctor info body =>
+              [.text (s!"case {info.cidx}:" ++ "{\n"), .body body, .text "}\n"]
+            | .default body => [.text "default:{\n", .body body, .text "}\n"]
+          let fallback := if alternatives.any Alt.isDefault then "" else
+            "default: throw new Error(\"invalid constructor tag\");\n"
+          pending := branches ++ .text (fallback ++ "}\n") :: pending
+        | .ret value => output := output ++ s!"return {argument value};\n"
+        | .jmp id values =>
+          output := output ++ s!"return rt.tailCall(j{id.idx},[{arguments values}]);\n"
+        | .unreachable => output := output ++ "throw new Error(\"unreachable Lean IR\");\n"
+  if pending.isEmpty then return output
+  throw (.limitExceeded "JavaScript emission" limit)
+
+private def emissionDiagnostic (name : Name) (failure : IntakeFailure) : IntakeDiagnostic :=
+  { entryPoint := name.toString, symbol := name.toString, dependencyPath := [name.toString], failure }
+
+private def validExportName (name : String) : Bool :=
+  let chars := name.toList
+  let start := fun c => c.isAlpha && c.toNat < 128 || c == '_' || c == '$'
+  match chars with
+  | [] => false
+  | first :: rest => start first && rest.all (fun c => start c || c.isDigit)
+
+private def renderDeclaration (program : ReachableProgram) (symbol : Symbol) (options : Options) :
+    Except IntakeFailure String := do
+  let declaration := symbol.declaration
+  let body ← match declaration with
+    | .fdecl _ _ _ body _ => renderBody program body options.instructionLimit
+    | .extern name params _ _ => do
+      let some binding := program.foreignBindings.find? (·.name == name) |
+        throw .missingForeignBinding
+      unless supportedForeignSymbols.contains binding.runtimeSymbol do
+        throw .missingForeignBinding
+      unless TargetDomain.browser.accepts binding.domain do
+        throw (.foreignDomain binding.domain .browser)
+      let args := params.filterMap fun param =>
+        if param.ty == .erased then none else some (varName param.x)
+      pure s!"return rt[{quoted binding.runtimeSymbol}]({String.intercalate "," args.toList});\n"
+  let step := s!"function {symbol.id}$step({parameters declaration.params})" ++ "{\n" ++ body ++ "}\n"
+  if declaration.params.isEmpty then
+    pure <| step ++ s!"let {symbol.id}$state=0,{symbol.id}$value;\n" ++
+      s!"function {symbol.id}()" ++ "{\n" ++
+      s!"if({symbol.id}$state===2)return {symbol.id}$value;\n" ++
+      s!"if({symbol.id}$state===1)throw new Error(\"cyclic Lean global\");\n" ++
+      s!"{symbol.id}$state=1;\ntry" ++ "{\n" ++
+      s!"{symbol.id}$value=rt.run({symbol.id}$step,[]);\n{symbol.id}$state=2;\nreturn {symbol.id}$value;\n" ++
+      "}catch(error){\n" ++ s!"{symbol.id}$state=0;throw error;\n" ++ "}\n}\n"
+  else
+    pure <| step ++ s!"function {symbol.id}(...args)" ++
+      "{return rt.run(" ++ symbol.id ++ "$step,args);}\n"
+
+/-- Emits only programs whose reachable declarations and foreign bindings have passed intake. -/
+def emitModule (program : ReachableProgram) (exports : Array Export) (options : Options := {}) :
+    Except IntakeDiagnostic String := do
+  if exports.isEmpty then throw (emissionDiagnostic .anonymous .emptyRoots)
+  if !program.initializedGlobals.isEmpty || !program.initializers.isEmpty then
+    throw (emissionDiagnostic (exports[0]?.map (·.name) |>.getD .anonymous)
+      (.unsupportedInstruction "IO global initialization"))
+  let mut exportNames : Array String := #[]
+  for entry in exports do
+    unless validExportName entry.exportName do
+      throw (emissionDiagnostic entry.name (.unsupportedInstruction "invalid JavaScript export name"))
+    if exportNames.contains entry.exportName then
+      throw (emissionDiagnostic entry.name (.unsupportedInstruction "duplicate JavaScript export name"))
+    exportNames := exportNames.push entry.exportName
+  let mut output := s!"import * as rt from {quoted options.runtimeModule};\nrt.assertAbi(1);\n"
+  for index in [:program.declarations.size] do
+    if let some declaration := program.declarations[index]? then
+      let result := do
+        let inventory ← inspectDeclaration declaration options.instructionLimit
+        inventory.requireForms supportedForms
+        renderDeclaration program ⟨s!"f{index}", declaration⟩ options
+      match result with
+      | .ok source => output := output ++ source
+      | .error failure => throw (emissionDiagnostic declaration.name failure)
+  for entry in exports do
+    match resolve program entry.name with
+    | .ok symbol =>
+      output := output ++ "export {" ++ symbol.id ++ " as " ++ quoted entry.exportName ++ "};\n"
+    | .error failure => throw (emissionDiagnostic entry.name failure)
+  return output
+
+
+private def discoverBindings (resolver : Resolver) (entries : Array Name) (options : Options) :
+    Except IntakeDiagnostic (Array ForeignBinding) := do
+  let mut pending := entries.toList
+  let mut visited : Std.HashSet Name := {}
+  let mut bindings := #[]
+  for _ in [:options.declarationLimit] do
+    match pending with
+    | [] => return bindings
+    | name :: rest =>
+      pending := rest
+      unless visited.contains name do
+        visited := visited.insert name
+        if let some initializer := resolver.findInitializer name then
+          pending := initializer :: pending
+        if let some replacement := resolver.findImplementation name then
+          pending := replacement :: pending
+        else if let some declaration := resolver.findDeclaration name then
+          match declaration with
+          | .extern _ _ _ data =>
+            if let some (.standard _ symbol) := getExternEntryFor data `c then
+              if supportedForeignSymbols.contains symbol then
+                bindings := bindings.push ⟨name, symbol, .shared⟩
+          | .fdecl .. =>
+            if let .ok inventory := inspectDeclaration declaration options.instructionLimit then
+              pending := inventory.directCalls.toList ++ inventory.closureTargets.toList ++ pending
+  if pending.isEmpty then return bindings
+  throw (emissionDiagnostic (entries[0]?.getD .anonymous)
+    (.limitExceeded "foreign binding discovery" options.declarationLimit))
+
+private def dependencyPath (program : ReachableProgram) (roots : Array Name) (target : Name)
+    (limit : Nat) : List Name := Id.run do
+  let mut pending := roots.toList.map fun root => (root, [root])
+  let mut visited : Std.HashSet Name := {}
+  for _ in [:limit] do
+    match pending with
+    | [] => return [target]
+    | (name, path) :: rest =>
+      pending := rest
+      if name == target then return path
+      unless visited.contains name do
+        visited := visited.insert name
+        let mut children := #[]
+        if let some (_, replacement) := program.replacements.find? (·.1 == name) then
+          children := children.push replacement
+        if let some (_, initializer) := program.initializedGlobals.find? (·.1 == name) then
+          children := children.push initializer
+        if let some inventory := program.inventories.find? (·.name == name) then
+          children := children ++ inventory.directCalls ++ inventory.closureTargets
+        pending := (children.toList.map fun child => (child, path ++ [child])) ++ pending
+  return [target]
+
+private def attachSource (env : Environment) (program : ReachableProgram) (roots : Array Name)
+    (options : Options) (diagnostic : IntakeDiagnostic) : IntakeDiagnostic := Id.run do
+  let names := roots ++ program.declarations.map (·.name)
+  let some name := names.find? (·.toString == diagnostic.symbol) | return diagnostic
+  let path := dependencyPath program roots name options.declarationLimit
+  return { diagnostic with
+    entryPoint := (path.headD name).toString
+    dependencyPath := path.map Name.toString
+    source? := (environmentResolver env).findSource name }
+
+def compileEnvironment (env : Environment) (exports : Array Export) (options : Options := {}) :
+    Except IntakeDiagnostic String := do
+  let roots := exports.map (·.name)
+  let bindings ← discoverBindings (environmentResolver env) roots options
+  let program ← collectEnvironment env {
+    inputProfile := browserProfile
+    availableForms := supportedForms
+    foreignBindings := bindings
+    instructionLimit := options.instructionLimit
+    declarationLimit := options.declarationLimit } { exports := roots }
+  match emitModule program exports options with
+  | .ok source => return source
+  | .error diagnostic => throw (attachSource env program roots options diagnostic)
+
+end Web.Compiler.JavaScript

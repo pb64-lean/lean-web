@@ -10,7 +10,11 @@ lean_library(
 
 lean_library(
     name = "Compiler",
-    srcs = ["Pinned.lean"],
+    srcs = [
+        "Emit.lean",
+        "Foreign.lean",
+        "Pinned.lean",
+    ],
     strip_module_prefix = "lean/Web",
     deps = [":Profile"],
 )
@@ -19,6 +23,14 @@ lean_test(
     name = "compiler_test",
     size = "small",
     srcs = ["PinnedTest.lean"],
+    strip_module_prefix = "lean/Web",
+    deps = [":Compiler"],
+)
+
+lean_test(
+    name = "emit_test",
+    size = "small",
+    srcs = ["EmitTest.lean"],
     strip_module_prefix = "lean/Web",
     deps = [":Compiler"],
 )

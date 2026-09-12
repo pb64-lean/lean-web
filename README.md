@@ -24,9 +24,13 @@ bazel test //...
 | `//lean/Web/Test:web_test` | Public import and native linkage smoke test |
 | `//lean/Web/Core/Test:core_test` | Typed tasks, operation plans, and component transitions |
 | `//lean/Web/Runtime/Test:runtime_test` | Preparation, ownership, cancellation, and dispatch ordering |
+| `//lean/Web/Runtime/Test:tree_test` | Nested component transitions, keyed ownership, and queued outputs |
 | `//lean/Web/Html:model_test` | Typed HTML and structural validation |
 | `//lean/Web/IR:model_test` | View lowering and reference interpretation |
 | `//lean/Web/Compiler:compiler_test` | Pinned Lean IR intake and dependency checks |
+| `//lean/Web/Compiler:emit_test` | JavaScript emission and unsupported-input diagnostics |
+| `//integration/CompilerFixture:roundtrip_test` | Generated JavaScript compared with native Lean |
+| `//runtime:lean_test` | JavaScript value semantics under pinned Node |
 | `//:assurance` | Exact checks of the compiled `Web` modules |
 | `//:assurance_manifest` | Text and JSON assurance reports |
 | `//:lean_lsp` | Language server using the Bazel toolchain and library dependencies |
@@ -39,10 +43,28 @@ cd integration/downstream
 bazel test //...
 ```
 
-Both workspaces use checked-in lockfiles and reject unrecorded dependency
+Both workspaces use checked-in lockfiles and reject unlocked dependency
 changes. After editing dependencies, run `bazel test //... --lockfile_mode=update`
 in each affected workspace, retain the resulting lockfile, and rerun with
 `--lockfile_mode=error`.
+
+## JavaScript modules
+
+`lean_js_module` in [`build/javascript.bzl`](build/javascript.bzl) compiles named
+exports from explicit Lean library dependencies into an ES module. Its default
+output includes a sibling runtime directory; `runtime_module` selects an
+existing runtime import instead. See the
+[standalone consumer](integration/downstream/BUILD.bazel) for a complete example.
+The generated module exports functions, including memoized functions for
+zero-argument Lean values.
+
+The backend requires the pinned 64-bit Lean compiler. Its supported primitives
+cover integers, floating-point values, strings, arrays, and closures. Unsupported
+native functions, IO initialization, and IR struct/union types produce build
+errors. Host OS constants are evaluated by Lean's native compiler and can enter
+generated output. Component tree execution has a pure reference scheduler; browser DOM
+patching and effect interpreters remain implementation work defined by `SPEC.md`.
+JavaScript tests use Node 22.16.0 from the pinned Nix package set.
 
 ## Development
 
@@ -68,9 +90,11 @@ lake build
 lake exe web_test
 lake exe core_test
 lake exe runtime_test
+lake exe runtime_tree_test
 lake exe html_test
 lake exe ir_test
 lake exe compiler_test
+lake exe compiler_emit_test
 ```
 
 The Bazel toolchain is pinned to Lean commit

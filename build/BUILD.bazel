@@ -1,0 +1,4 @@
+exports_files([
+    "javascript.bzl",
+    "node.bzl",
+])

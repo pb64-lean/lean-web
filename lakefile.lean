@@ -20,6 +20,7 @@ lean_lib Web where
     .one `Core.TaskTheorems,
     .one `Core.Transition,
     .one `Core.TransitionTheorems,
+    .one `Html.Map,
     .one `Html.Model,
     .one `Html.ModelTheorems,
     .one `Html.Types,
@@ -35,6 +36,13 @@ lean_lib Web where
     .one `Runtime.Queue,
     .one `Runtime.QueueTheorems,
     .one `Runtime.Runtime,
+    .one `Runtime.Tree,
+    .one `Runtime.TreePrepare,
+    .one `Runtime.TreeTheorems,
+    .one `Runtime.TreeTypes,
+    .one `Runtime.TreeView,
+    .one `Compiler.Emit,
+    .one `Compiler.Foreign,
     .one `Compiler.Pinned,
     .one `Compiler.Profile
   ]
@@ -51,6 +59,10 @@ lean_exe runtime_test where
   srcDir := "lean/Web"
   root := `Runtime.Test.Main
 
+lean_exe runtime_tree_test where
+  srcDir := "lean/Web"
+  root := `Runtime.Test.Tree
+
 lean_exe html_test where
   srcDir := "lean/Web"
   root := `Html.ModelTest
@@ -62,3 +74,16 @@ lean_exe ir_test where
 lean_exe compiler_test where
   srcDir := "lean/Web"
   root := `Compiler.PinnedTest
+
+lean_exe compiler_emit_test where
+  srcDir := "lean/Web"
+  root := `Compiler.EmitTest
+
+lean_lib IntegrationFixture where
+  srcDir := "integration"
+  roots := #[`CompilerFixture.Program]
+  globs := #[.one `CompilerFixture.Program]
+
+lean_exe compiler_fixture_native where
+  srcDir := "integration"
+  root := `CompilerFixture.Native

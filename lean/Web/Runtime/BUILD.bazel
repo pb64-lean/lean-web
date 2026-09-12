@@ -15,6 +15,11 @@ lean_library(
         "Queue.lean",
         "QueueTheorems.lean",
         "Runtime.lean",
+        "Tree.lean",
+        "TreePrepare.lean",
+        "TreeTheorems.lean",
+        "TreeTypes.lean",
+        "TreeView.lean",
     ],
     strip_module_prefix = "lean/Web",
     deps = [

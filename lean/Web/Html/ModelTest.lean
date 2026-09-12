@@ -1,4 +1,5 @@
 import Html.ModelTheorems
+import Html.Map
 
 namespace Web.Html.Test
 
@@ -51,6 +52,18 @@ def run : IO Unit := do
     (some (.edit "a😀b" (some selection) true))
   assertEqual "mapped typed input" ((input.map (fun _ => "edited")).handle payload)
     (some "edited")
+  assertEqual "mapped branch validation" ((page false).map (fun _ => "event")).validate
+    (page false).validate
+  assertEqual "mapped boundary text" ((page true).map (fun _ => "event")).interpret.textContent
+    "<literal>"
+  match ((page true).map (fun _ => "event")).interpret with
+  | .element _ _ _ _ [.element _ _ _ _ [.element _ _ _ (first :: _) []], _] =>
+    match first with
+    | ⟨.input, policy, handle⟩ =>
+      assertEqual "mapped event policy" policy input.policy
+      assertEqual "mapped tree event" (handle payload) (some "event")
+    | _ => throw <| IO.userError "mapped input event type changed"
+  | _ => throw <| IO.userError "mapped tree structure changed"
   let invalid : EventBinding Message := { click with policy := { passive := true, preventDefault := true } }
   let invalidElement : Html Message := .element ⟨.html, "button"⟩ [] [] [invalid] []
   assertEqual "passive cancellation rejection" (validate invalidElement)

@@ -66,6 +66,9 @@ lean_assurance_test(
         "Web.Runtime.Ownership.dispose_idempotent",
         "Web.Runtime.Ownership.disposed_inactive",
         "Web.Runtime.pathContains_self",
+        "Web.Runtime.TreeRuntime.step_guarded",
+        "Web.Runtime.TreeRuntime.step_inactive_preserves_tree",
+        "Web.Runtime.TreeRuntime.step_processing",
         "Web.Step.mapMessages_state",
         "Web.Step.mapOutputs_state",
         "Web.Task.bind_assoc",
@@ -143,6 +146,23 @@ lean_assurance_test(
           (state.dispose owner).fst.dispose owner = ((state.dispose owner).fst, [])""",
         "Web.Runtime.Ownership.disposed_inactive": "∀ (state : Web.Runtime.Ownership) (owner : Web.Runtime.InstanceRef), (state.dispose owner).fst.isLive owner = Bool.false",
         "Web.Runtime.pathContains_self": "∀ (path : List Web.Runtime.ChildKey), Web.Runtime.pathContains path path = Bool.true",
+        "Web.Runtime.TreeRuntime.step_guarded": """∀ {family : Web.Runtime.TreeFamily} {effects : Web.EffectSig}
+          (program : Web.Runtime.TreeProgram family effects) (budget : Nat) (runtime : Web.Runtime.TreeRuntime family effects),
+          runtime.queue.failure = Option.none → runtime.queue.dispatchDepth ≠ 0 →
+            (runtime.step program budget).runtime = runtime""",
+        "Web.Runtime.TreeRuntime.step_inactive_preserves_tree": """∀ {family : Web.Runtime.TreeFamily} {effects : Web.EffectSig}
+          (program : Web.Runtime.TreeProgram family effects) (budget : Nat) (runtime : Web.Runtime.TreeRuntime family effects)
+          (head : Web.Runtime.Queued (Web.Runtime.TreeInput family))
+          (rest : List (Web.Runtime.Queued (Web.Runtime.TreeInput family))),
+          runtime.queue.failure = Option.none → runtime.queue.dispatchDepth = 0 → runtime.queue.processing = Bool.false →
+            runtime.queue.pending = head :: rest → runtime.owners.isLive head.value.target = Bool.false →
+              (runtime.step program budget).runtime.tree = runtime.tree ∧
+                (runtime.step program budget).runtime.owners = runtime.owners ∧
+                (runtime.step program budget).runtime.operations = runtime.operations""",
+        "Web.Runtime.TreeRuntime.step_processing": """∀ {family : Web.Runtime.TreeFamily} {effects : Web.EffectSig}
+          (program : Web.Runtime.TreeProgram family effects) (budget : Nat) (runtime : Web.Runtime.TreeRuntime family effects),
+          runtime.queue.failure = Option.none → runtime.queue.processing = Bool.true →
+            (runtime.step program budget).runtime = runtime""",
         "Web.Step.mapMessages_state": """∀ {α β : Type} {effects : Web.EffectSig} {State Output : Type} (f : α → β) (step : Web.Step effects State α Output),
           (Web.Step.mapMessages f step).state = step.state""",
         "Web.Step.mapOutputs_state": """∀ {α β : Type} {effects : Web.EffectSig} {State Msg : Type} (f : α → β) (step : Web.Step effects State Msg α),

@@ -1,0 +1,58 @@
+load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library")
+load("//build:javascript.bzl", "lean_js_module")
+load("//build:node.bzl", "node_test")
+
+lean_library(
+    name = "Program",
+    srcs = ["Program.lean"],
+    strip_module_prefix = "integration",
+)
+
+lean_binary(
+    name = "native",
+    srcs = ["Native.lean"],
+    strip_module_prefix = "integration",
+    deps = [":Program", "//lean/Web/Compiler"],
+)
+
+genrule(
+    name = "native_values",
+    outs = ["native.json"],
+    cmd = "$(location :native) $@",
+    tools = [":native"],
+)
+
+lean_js_module(
+    name = "program",
+    imports = ["CompilerFixture.Program"],
+    exports = {
+        "choose": "Web.Integration.CompilerFixture.choose",
+        "sumChoice": "Web.Integration.CompilerFixture.sumChoice",
+        "captured": "Web.Integration.CompilerFixture.captured",
+        "countdown": "Web.Integration.CompilerFixture.countdown",
+        "arithmetic": "Web.Integration.CompilerFixture.arithmetic",
+        "signedDivision": "Web.Integration.CompilerFixture.signedDivision",
+        "wordArithmetic": "Web.Integration.CompilerFixture.wordArithmetic",
+        "unicodeSummary": "Web.Integration.CompilerFixture.unicodeSummary",
+        "appendText": "Web.Integration.CompilerFixture.appendText",
+        "arrayExample": "Web.Integration.CompilerFixture.arrayExample",
+        "referenceValues": "Web.Integration.CompilerFixture.referenceValues",
+        "joinedChoice": "Web.Integration.CompilerFixture.joinedChoice",
+        "mixedFields": "Web.Integration.CompilerFixture.mixedFields",
+        "replaceChoice": "Web.Integration.CompilerFixture.replaceChoice",
+        "aliasedChoice": "Web.Integration.CompilerFixture.aliasedChoice",
+    },
+    runtime_module = "../../runtime/lean.mjs",
+    deps = [":Program"],
+)
+
+node_test(
+    name = "roundtrip_test",
+    size = "small",
+    src = "roundtrip.test.mjs",
+    data = [
+        ":native_values",
+        ":program",
+        "//runtime:lean",
+    ],
+)
