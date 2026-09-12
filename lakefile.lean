@@ -238,6 +238,10 @@ lean_exe native_scope_test where
   srcDir := "lean/Web"
   root := `Server.Native.ScopeTest
 
+lean_exe native_body_test where
+  srcDir := "lean/Web"
+  root := `Server.Native.BodyTest
+
 lean_exe compiler_profile where
   srcDir := "lean/Web"
   root := `Compiler.Tool.Profile

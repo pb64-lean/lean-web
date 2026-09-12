@@ -101,6 +101,7 @@ lean_lsp_server(
         "//lean/Web/Runtime/Test:runtime_test",
         "//lean/Web/Runtime/Test:tree_test",
         "//lean/Web/Server/Native:scope_test",
+        "//lean/Web/Server/Native:body_test",
         "//lean/Web/Server/Test:model_test",
         "//lean/Web/Syntax:syntax_test",
         "//lean/Web/Test:web_test",
