@@ -36,6 +36,7 @@ def supportedForeignSymbols : Array String := #[
   "lean_bool_to_uint64",
   "lean_bool_to_uint8",
   "lean_bool_to_usize",
+  "lean_byte_array_copy_slice",
   "lean_byte_array_data",
   "lean_byte_array_fget",
   "lean_byte_array_fset",
@@ -430,6 +431,10 @@ def supportedForeignSymbols : Array String := #[
   "lean_usize_to_uint64",
   "lean_usize_to_uint8",
   "lean_usize_xor",
+  "lean_uv_ntop_v4",
+  "lean_uv_ntop_v6",
+  "lean_uv_pton_v4",
+  "lean_uv_pton_v6",
   "round",
   "roundf"
 ]

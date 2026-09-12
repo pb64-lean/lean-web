@@ -23,6 +23,26 @@ const cases = [
   ["abc", "xyz", 0n, 0n, 18446744073709551616n],
 ];
 
+test("compiled byte-array copies agree with native clamping and overlapping input", async () => {
+  const native = JSON.parse(await readFile(new URL("./native.json", import.meta.url), "utf8"));
+  const source = [1, 2, 3, 4];
+  const destination = [9, 8, 7, 6, 5];
+  const copies = [
+    [source, destination, 1n, 2n, 2n, 1],
+    [source, destination, 3n, 1n, 100n, 0],
+    [source, destination, 100n, 0n, 2n, 1],
+    [source, destination, 1n, 100n, 2n, 1],
+    [source, source, 0n, 1n, 3n, 1],
+    [source, destination, 4n, 100n, 10n, 0],
+    [[], destination, 0n, 2n, 10n, 1],
+    [source, [], 1n, 0n, 10n, 0],
+  ];
+  assert.deepEqual(listToArray(generated.copyResults()), native.copies);
+  assert.deepEqual(copies.map(args => generated.copyBytes(...args)), native.copies);
+  assert.deepEqual(source, [1, 2, 3, 4]);
+  assert.deepEqual(destination, [9, 8, 7, 6, 5]);
+});
+
 test("compiled byte comparisons agree with native ranges including split UTF-8 scalars", async () => {
   const native = JSON.parse(await readFile(new URL("./native.json", import.meta.url), "utf8"));
   assert.deepEqual(listToArray(generated.byteResults()).map(Number), native.bytes);

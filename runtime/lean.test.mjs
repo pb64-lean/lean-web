@@ -278,3 +278,17 @@ test("panic diagnostics preserve defaults and source context", () => {
   assert.doesNotThrow(() => rt.assertAbi(1));
   assert.throws(() => rt.assertAbi(2), rt.LeanRuntimeError);
 });
+
+test("byte-array slices preserve aliases, clamp source ranges, and retain destination suffixes", () => {
+  const source = Uint8Array.of(1, 2, 3, 4);
+  const destination = Uint8Array.of(9, 8, 7, 6, 5);
+  assert.deepEqual([...rt.lean_byte_array_copy_slice(source, 1n, destination, 2n, 2n, 1)], [9, 8, 2, 3, 5]);
+  assert.deepEqual([...rt.lean_byte_array_copy_slice(source, 3n, destination, 1n, 100n, 0)], [9, 4, 7, 6, 5]);
+  assert.deepEqual([...rt.lean_byte_array_copy_slice(source, 100n, destination, 0n, 2n, 1)], [...destination]);
+  assert.deepEqual([...rt.lean_byte_array_copy_slice(source, 1n, destination, 100n, 2n, 1)], [9, 8, 7, 6, 5, 2, 3]);
+  assert.throws(() => rt.lean_byte_array_copy_slice(source, 1n << 80n, destination, 0n, 2n, 1), rt.LeanRuntimeError);
+  assert.throws(() => rt.lean_byte_array_copy_slice(source, 0n, destination, 1n << 80n, 2n, 1), rt.LeanRuntimeError);
+  assert.deepEqual([...rt.lean_byte_array_copy_slice(source, 0n, source, 1n, 3n, 1)], [1, 1, 2, 3]);
+  assert.deepEqual([...source], [1, 2, 3, 4]);
+  assert.deepEqual([...destination], [9, 8, 7, 6, 5]);
+});

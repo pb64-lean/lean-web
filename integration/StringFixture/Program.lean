@@ -1,6 +1,23 @@
 namespace Web.Integration.StringFixture
 
 @[noinline]
+def copyBytes (source destination : Array UInt8) (sourceOffset destinationOffset length : Nat)
+    (exact : Bool) : Array UInt8 :=
+  (ByteArray.copySlice ⟨source⟩ sourceOffset ⟨destination⟩ destinationOffset length exact).data
+
+def copyResults : List (Array UInt8) :=
+  let source := #[1, 2, 3, 4]
+  let destination := #[9, 8, 7, 6, 5]
+  [copyBytes source destination 1 2 2 true,
+   copyBytes source destination 3 1 100 false,
+   copyBytes source destination 100 0 2 true,
+   copyBytes source destination 1 100 2 true,
+   copyBytes source source 0 1 3 true,
+   copyBytes source destination 4 100 10 false,
+   copyBytes #[] destination 0 2 10 true,
+   copyBytes source #[] 1 0 10 false]
+
+@[noinline]
 def compareBytes (left right : String) (leftStart rightStart length : Nat) : Nat :=
   if hl : (⟨length⟩ : String.Pos.Raw).offsetBy ⟨leftStart⟩ ≤ left.rawEndPos then
     if hr : (⟨length⟩ : String.Pos.Raw).offsetBy ⟨rightStart⟩ ≤ right.rawEndPos then

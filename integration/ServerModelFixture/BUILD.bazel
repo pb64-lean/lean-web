@@ -1,13 +1,19 @@
-load("@rules_lean//lean:defs.bzl", "lean_binary")
+load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library")
 load("//build:javascript.bzl", "lean_js_module")
 load("//build:node.bzl", "node_test")
+
+lean_library(
+    name = "NetCases",
+    srcs = ["NetCases.lean"],
+    strip_module_prefix = "integration",
+)
 
 lean_binary(
     name = "native",
     visibility = ["//:__pkg__"],
     srcs = ["Native.lean"],
     strip_module_prefix = "integration",
-    deps = ["//lean/Web/Server/Test:Cases"],
+    deps = [":NetCases", "//lean/Web/Server/Test:Cases"],
 )
 
 genrule(
@@ -19,10 +25,15 @@ genrule(
 
 lean_js_module(
     name = "program",
-    imports = ["Server.Test.Cases"],
-    exports = {"values": "Web.Server.Test.values"},
+    imports = ["Server.Test.Cases", "ServerModelFixture.NetCases"],
+    exports = {
+        "values": "Web.Server.Test.values",
+        "parseIPv4": "Web.Integration.ServerModelFixture.parseIPv4",
+        "parseIPv6": "Web.Integration.ServerModelFixture.parseIPv6",
+        "constructedValues": "Web.Integration.ServerModelFixture.constructedValues",
+    },
     runtime_module = "../../runtime/lean.mjs",
-    deps = ["//lean/Web/Server/Test:Cases"],
+    deps = [":NetCases", "//lean/Web/Server/Test:Cases"],
 )
 
 node_test(

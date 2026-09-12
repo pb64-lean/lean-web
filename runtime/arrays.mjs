@@ -97,3 +97,21 @@ export const lean_byte_array_set = (bytes, index, value) =>
   indexIn(bytes, index) ? lean_byte_array_uset(bytes, index, value) : bytes;
 export const lean_sarray_dec_eq = (left, right) =>
   left.length === right.length && left.every((value, index) => value === right[index]) ? 1 : 0;
+
+export function lean_byte_array_copy_slice(source, sourceOffset, destination, destinationOffset, length, _exact) {
+  for (const value of [sourceOffset, destinationOffset, length]) {
+    if (typeof value !== "bigint" || value < 0n) throw new LeanRuntimeError("primitive", "invalid byte-array slice index");
+    if (value > 0xffffffffffffffffn) throw new LeanRuntimeError("resource", "byte-array slice index exceeds the 64-bit allocation profile");
+  }
+  const start = sourceOffset < BigInt(source.length) ? Number(sourceOffset) : source.length;
+  const available = BigInt(source.length - start);
+  const count = Number(length < available ? length : available);
+  const prefix = destinationOffset < BigInt(destination.length) ? Number(destinationOffset) : destination.length;
+  const end = destinationOffset + BigInt(count);
+  const suffix = end < BigInt(destination.length) ? Number(end) : destination.length;
+  const result = new Uint8Array(allocationSize(BigInt(prefix + count + destination.length - suffix)));
+  result.set(destination.subarray(0, prefix));
+  result.set(source.subarray(start, start + count), prefix);
+  result.set(destination.subarray(suffix), prefix + count);
+  return result;
+}
