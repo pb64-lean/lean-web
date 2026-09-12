@@ -1,0 +1,22 @@
+load("@rules_lean//lean:defs.bzl", "lean_library", "lean_test")
+
+package(default_visibility = ["//visibility:public"])
+
+lean_library(
+    name = "Visual",
+    srcs = ["Model.lean", "ModelTheorems.lean"],
+    strip_module_prefix = "lean/Web",
+    deps = ["//lean/Web/IR"],
+)
+
+lean_test(
+    name = "model_test",
+    srcs = ["ModelTest.lean"],
+    strip_module_prefix = "lean/Web",
+    deps = [":Visual"],
+)
+
+filegroup(
+    name = "sources",
+    srcs = ["BUILD.bazel", "Model.lean", "ModelTest.lean", "ModelTheorems.lean"],
+)

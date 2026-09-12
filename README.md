@@ -167,6 +167,12 @@ keyed patch path. `Web.IR.ViewStep` pairs a transition with a checked patch, so
 dynamic views use the same reference meaning. Static cloning applies to inert
 templates, with normal rendering for controls, custom elements, and properties.
 
+The [visual example](integration/VisualFixture/README.md) generates a fixed Stop
+control from `IR.Visual.FixedButton`. Checked Lean theorems establish its margins,
+pixel colors, and hit targets under an explicit browser interpretation; Chromium
+cases exercise the same compiled view. The example states the remaining browser
+and rendering assumptions separately.
+
 The performance fixtures retain a reproducible desktop simulation in
 [`profile.json`](integration/BenchmarkFixture/profile.json): Ryzen 9 7950X,
 Linux, pinned Chromium, 6× CPU slowdown, and a 10 Mbit/s, 100 ms network profile.

@@ -6,6 +6,7 @@ import Html.ModelTheorems
 import Html.ImmediateTheorems
 import Html.RawTheorems
 import IR.Model
+import IR.Visual.ModelTheorems
 import IR.ModelTheorems
 import IR.PatchTheorems
 import IR.SelectorTheorems

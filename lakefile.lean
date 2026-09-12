@@ -51,6 +51,8 @@ lean_lib Web where
     .one `Html.Security,
     .one `Html.Types,
     .one `IR.Model,
+    .one `IR.Visual.Model,
+    .one `IR.Visual.ModelTheorems,
     .one `IR.ModelTheorems,
     .one `IR.Patch,
     .one `IR.PatchTheorems,
@@ -256,13 +258,13 @@ lean_lib IntegrationFixture where
   srcDir := "integration"
   roots := #[`CapabilityFixture.Program, `CompilerFixture.Program, `BrowserFixture.Program, `BrowserFixture.Provider, `TreeBrowserFixture.Program, `TreeBrowserFixture.Provider, `PolicyFixture.Program, `PolicyFixture.Provider,
     `StringFixture.Program, `CodecFixture.Program, `RouteFixture.Program, `SyntaxFixture.Program,
-    `SourceMapFixture.Program, `ImmediateFixture.Program, `RemoteFixture.Program, `OptimizedFixture.Program,
+    `VisualFixture.Program, `SourceMapFixture.Program, `ImmediateFixture.Program, `RemoteFixture.Program, `OptimizedFixture.Program,
     `DevFixture.Program, `DevFixture.Provider, `DevFixture.State, `DevFixture.StateProvider, `SystemInputFixture.Program, `BenchmarkFixture.Program, `HydrationFixture.Program, `HydrationFixture.Provider, `RenderFixture.Program, `RenderFixture.Provider,
     `NativeServerFixture.Program, `FullStackFixture.Program, `RawHtmlFixture.Program, `WorkerFixture.Program, `NodeFixture.Program, `NodeFixture.Provider]
   globs := #[.one `CapabilityFixture.Program, .one `CompilerFixture.Program, .one `BrowserFixture.Program, .one `BrowserFixture.Provider, .one `TreeBrowserFixture.Program, .one `TreeBrowserFixture.Provider,
     .one `PolicyFixture.Program, .one `PolicyFixture.Provider, .one `StringFixture.Program, .one `CodecFixture.Program,
     .one `RouteFixture.Program, .one `SyntaxFixture.Program, .one `SourceMapFixture.Program,
-    .one `ImmediateFixture.Program, .one `RemoteFixture.Program, .one `OptimizedFixture.Program,
+    .one `VisualFixture.Program, .one `ImmediateFixture.Program, .one `RemoteFixture.Program, .one `OptimizedFixture.Program,
     .one `DevFixture.Program, .one `DevFixture.Provider, .one `DevFixture.State, .one `DevFixture.StateProvider, .one `SystemInputFixture.Program, .one `BenchmarkFixture.Program, .one `HydrationFixture.Program, .one `HydrationFixture.Provider, .one `RenderFixture.Program, .one `RenderFixture.Provider,
     .one `NativeServerFixture.Program, .one `FullStackFixture.Program, .one `RawHtmlFixture.Program, .one `WorkerFixture.Program, .one `NodeFixture.Program, .one `NodeFixture.Provider]
 
@@ -341,3 +343,7 @@ lean_exe raw_fixture_native where
 lean_exe worker_fixture_native where
   srcDir := "integration"
   root := `WorkerFixture.Native
+
+lean_exe visual_test where
+  srcDir := "lean/Web"
+  root := `IR.Visual.ModelTest

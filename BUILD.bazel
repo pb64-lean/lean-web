@@ -61,6 +61,10 @@ lean_assurance_test(
     ],
     unaudited_module_prefixes = [],
     principal_theorems = [
+        "Web.IR.Visual.stop_valid",
+        "Web.IR.Visual.stop_visible",
+        "Web.IR.Visual.stop_visible_in_browser",
+        "Web.IR.Visual.stop_handler",
         "Web.Worker.accepted_header_matches",
         "Web.Worker.accepted_session_matches",
         "Web.Worker.cancelled_job_rejected",
@@ -171,6 +175,11 @@ lean_assurance_test(
         "Web.Task.translate_identity",
     ],
     principal_theorem_types = {
+        "Web.IR.Visual.stop_valid": "Web.IR.Visual.stopButton.Valid",
+        "Web.IR.Visual.stop_visible": "∀ (v : Web.IR.Visual.Viewport), 80 ≤ v.width → 80 ≤ v.height → ∀ (below : Web.IR.Visual.Observation Bool), Web.IR.Visual.StopVisible v (Web.IR.Visual.render v (Web.IR.Visual.stopButton.display v) below)",
+        "Web.IR.Visual.stop_visible_in_browser": "∀ (browser : Web.IR.Visual.BrowserModel Bool) (v : Web.IR.Visual.Viewport), 80 ≤ v.width → 80 ≤ v.height → Web.IR.Visual.ModelsFixedButtons browser v → ∀ (below actual : Web.IR.Visual.Observation Bool), browser v Web.IR.Visual.stopButton.toView.interpret below actual → Web.IR.Visual.StopVisible v actual",
+        "Web.IR.Visual.stop_handler": "∃ (event : Web.Html.EventBinding Bool), event.eventType = Web.Html.EventType.click ∧ (∀ payload, event.handle payload = some false) ∧ ∃ name attrs props children, Web.IR.Visual.stopButton.toView.interpret = Web.Html.Tree.element name attrs props [event] children",
+
         "Web.Worker.accepted_header_matches": """∀ (expected : Web.Worker.Correlation) (received : Web.Worker.Header),
           Web.Worker.Header.accepts expected received = true →
           received.version = Web.Worker.protocolVersion ∧ received.correlation = expected""",

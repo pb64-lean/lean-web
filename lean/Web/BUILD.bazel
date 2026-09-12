@@ -17,6 +17,7 @@ lean_library(
         "//lean/Web/Forms:Controls",
         "//lean/Web/Html",
         "//lean/Web/IR",
+        "//lean/Web/IR/Visual",
         "//lean/Web/Policy",
         "//lean/Web/Policy:TimerProvider",
         "//lean/Web/Remote",

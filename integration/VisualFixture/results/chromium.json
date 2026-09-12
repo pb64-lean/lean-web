@@ -1,0 +1,129 @@
+{
+  "browser": "133.0.6943.16",
+  "platform": "linux",
+  "kernel": "6.12.70",
+  "arch": "x64",
+  "playwright": "1.50.1",
+  "deviceScaleFactor": 1,
+  "headless": true,
+  "gpu": false,
+  "colorSpace": "srgb",
+  "cases": [
+    {
+      "width": 80,
+      "height": 80,
+      "pattern": false,
+      "pixelChecks": 2304,
+      "hitChecks": 2304
+    },
+    {
+      "width": 80,
+      "height": 80,
+      "pattern": true,
+      "pixelChecks": 2304,
+      "hitChecks": 2304
+    },
+    {
+      "width": 81,
+      "height": 83,
+      "pattern": false,
+      "pixelChecks": 2304,
+      "hitChecks": 2304
+    },
+    {
+      "width": 81,
+      "height": 83,
+      "pattern": true,
+      "pixelChecks": 2304,
+      "hitChecks": 2304
+    },
+    {
+      "width": 320,
+      "height": 568,
+      "pattern": false,
+      "pixelChecks": 2304,
+      "hitChecks": 2304
+    },
+    {
+      "width": 320,
+      "height": 568,
+      "pattern": true,
+      "pixelChecks": 2304,
+      "hitChecks": 2304
+    },
+    {
+      "width": 375,
+      "height": 667,
+      "pattern": false,
+      "pixelChecks": 2304,
+      "hitChecks": 2304
+    },
+    {
+      "width": 375,
+      "height": 667,
+      "pattern": true,
+      "pixelChecks": 2304,
+      "hitChecks": 2304
+    },
+    {
+      "width": 800,
+      "height": 600,
+      "pattern": false,
+      "pixelChecks": 2304,
+      "hitChecks": 2304
+    },
+    {
+      "width": 800,
+      "height": 600,
+      "pattern": true,
+      "pixelChecks": 2304,
+      "hitChecks": 2304
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "pattern": false,
+      "pixelChecks": 2304,
+      "hitChecks": 2304
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "pattern": true,
+      "pixelChecks": 2304,
+      "hitChecks": 2304
+    },
+    {
+      "width": 8192,
+      "height": 80,
+      "pattern": false,
+      "pixelChecks": 2304,
+      "hitChecks": 2304
+    },
+    {
+      "width": 8192,
+      "height": 80,
+      "pattern": true,
+      "pixelChecks": 2304,
+      "hitChecks": 2304
+    },
+    {
+      "width": 80,
+      "height": 8192,
+      "pattern": false,
+      "pixelChecks": 2304,
+      "hitChecks": 2304
+    },
+    {
+      "width": 80,
+      "height": 8192,
+      "pattern": true,
+      "pixelChecks": 2304,
+      "hitChecks": 2304
+    }
+  ],
+  "negativeCases": [
+    "changed icon color fails pixel comparison",
+    "higher overlay fails pixels and hit comparison"
+  ]
+}
