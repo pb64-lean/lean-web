@@ -1,0 +1,40 @@
+load("@rules_lean//lean:defs.bzl", "lean_library")
+load("//build:javascript.bzl", "lean_js_module")
+load("//build:node.bzl", "node_test")
+load("//build:browser.bzl", "browser_test")
+
+lean_library(
+    name = "Program",
+    visibility = ["//:__pkg__"],
+    srcs = ["Program.lean"],
+    strip_module_prefix = "integration",
+    deps = ["//lean/Web/Http"],
+)
+
+lean_js_module(
+    name = "program",
+    imports = ["HttpClientFixture.Program", "Http.Provider", "Browser.Exports"],
+    export_sets = ["Web.Browser.exports"],
+    exports = {
+        "task": "Web.Integration.HttpClientFixture.task",
+        "stdTask": "Web.Integration.HttpClientFixture.stdTask",
+    },
+    runtime_module = "../../runtime/lean.mjs",
+    effect_providers = {"Web.Http.provider": ["//runtime/http-provider.mjs", "createHttpClientProvider"]},
+    effect_srcs = ["//runtime:browser"],
+    deps = [":Program", "//lean/Web/Http:Provider", "//lean/Web/Browser:Exports"],
+)
+
+node_test(
+    name = "client_test",
+    size = "small",
+    src = "client.test.mjs",
+    data = [":program", "cases.mjs", "//runtime:browser"],
+)
+
+browser_test(
+    name = "browser_test",
+    size = "small",
+    src = "browser.test.mjs",
+    data = [":program", "cases.mjs", "index.html", "//runtime:browser", "//runtime/Test:browser.mjs"],
+)

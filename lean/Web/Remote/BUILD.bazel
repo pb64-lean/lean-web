@@ -12,7 +12,7 @@ lean_library(
     name = "Provider",
     srcs = ["Provider.lean"],
     strip_module_prefix = "lean/Web",
-    deps = [":Remote", "//lean/Web/Compiler:CapabilityTypes"],
+    deps = [":Remote", "//lean/Web/Compiler:CapabilityTypes", "//lean/Web/Http:Protocol"],
     visibility = ["//visibility:public"],
 )
 

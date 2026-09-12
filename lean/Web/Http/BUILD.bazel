@@ -1,0 +1,44 @@
+load("@rules_lean//lean:defs.bzl", "lean_library", "lean_test")
+
+package(default_visibility = ["//visibility:public"])
+
+lean_library(
+    name = "Client",
+    srcs = ["Types.lean", "Client.lean"],
+    strip_module_prefix = "lean/Web",
+    deps = ["//lean/Web/Core", "//lean/Web/Remote", "@http_lean//:http_lean", "@http_lean//:primitives"],
+)
+
+lean_library(
+    name = "Protocol",
+    srcs = ["Protocol.lean"],
+    strip_module_prefix = "lean/Web",
+    deps = ["//lean/Web/Codec", "//lean/Web/Remote"],
+)
+
+lean_library(
+    name = "Provider",
+    srcs = ["Provider.lean"],
+    strip_module_prefix = "lean/Web",
+    deps = [":Client", ":Protocol", "//lean/Web/Compiler:CapabilityTypes", "@http_lean//:primitives"],
+)
+
+lean_library(
+    name = "Http",
+    srcs = ["Http.lean"],
+    strip_module_prefix = "lean/Web",
+    deps = [":Client", ":Provider"],
+)
+
+lean_test(
+    name = "model_test",
+    size = "small",
+    srcs = ["ModelTest.lean"],
+    strip_module_prefix = "lean/Web",
+    deps = [":Http", ":Protocol"],
+)
+
+filegroup(
+    name = "sources",
+    srcs = ["BUILD.bazel", "Types.lean", "Client.lean", "Protocol.lean", "Provider.lean", "Http.lean", "ModelTest.lean"],
+)

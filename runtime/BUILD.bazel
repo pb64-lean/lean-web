@@ -26,6 +26,13 @@ node_test(
     data = [":lean"],
 )
 
+node_test(
+    name = "http_client_test",
+    size = "small",
+    src = "http-client.test.mjs",
+    data = [":browser", "http.test.mjs"],
+)
+
 filegroup(
     name = "browser",
     srcs = [
@@ -130,6 +137,7 @@ filegroup(
         "effects.test.mjs",
         "errors.mjs",
         "floats.mjs",
+        "http-client.test.mjs",
         "http-provider.mjs",
         "http.mjs",
         "http.test.mjs",

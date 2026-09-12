@@ -46,6 +46,6 @@ def application : Browser.Application.Description Props (ComponentState Props Mo
     else #[]
   modalBackground := ".sidebar,.workspace-main"
   modalBodyClass := "dialog-open"
-  httpProviders := #["Web.Examples.Workspace.provider"]
+  httpProviders := #["Web.Http.provider"]
 
 end Web.Examples.Workspace

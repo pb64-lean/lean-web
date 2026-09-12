@@ -23,9 +23,19 @@ private def runPlan (workspace : Workspace) (plan : Plan effects Msg) : IO Msg :
   let [.start key start] := plan.directives
     | throw <| IO.userError "Expected one workspace operation"
   assertEqual "operation uses workspace key" key.value "workspace"
-  let result := start.task.run (effects := effects) 1 fun (operation : Operation) => match operation with
-    | .load => .ok (.ok workspace)
-    | .save body => .ok (applyCommand workspace body)
+  let result := start.task.run (effects := effects) 1 fun operation => Id.run do
+    let request := operation.request
+    if request.url != "/api/workspace" then return .error (.policy "Unexpected workspace URL")
+    let outcome := if request.method == "GET" then .ok workspace else
+      if request.method == "POST" then
+        match String.fromUTF8? request.body with
+        | some body => applyCommand workspace body
+        | none => .error "Invalid request bytes"
+      else .error "Unexpected workspace method"
+    let (status, body) := match outcome with
+      | .ok value => (200, (encodeWorkspace value).toOption.getD "")
+      | .error error => (409, (Codec.serialize (.object [("error", .string error)]) workspaceLimits).toOption.getD "")
+    return .ok ⟨status, #[("Content-Type", "application/json")], body.toUTF8⟩
   let some message := result | throw <| IO.userError "Workspace operation did not finish"
   return message
 
@@ -36,8 +46,11 @@ private def settle (workspace : Workspace) (step : Step effects Model Msg String
 private def request (plan : Plan effects Msg) : IO SaveRequest := do
   let [.start _ start] := plan.directives
     | throw <| IO.userError "Expected one save operation"
-  let .request (.save body) _ := start.task
+  let .request operation _ := start.task
     | throw <| IO.userError "Expected a save request"
+  assertEqual "save uses HTTP POST" operation.request.method "POST"
+  let some body := String.fromUTF8? operation.request.body
+    | throw <| IO.userError "Expected UTF-8 request bytes"
   match Codec.decodeText commandCodec body with
   | .ok command => return command
   | .error _ => throw <| IO.userError "Save request did not decode"

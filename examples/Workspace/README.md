@@ -24,8 +24,8 @@ a user identity. Projects and team members are predefined.
 `Model.lean` defines the data format, validation, and revision-checked mutations.
 `App.lean` handles component transitions and typed effects; `View.lean` constructs
 the rendered interface. `Main.lean` selects browser startup settings, shortcuts,
-preferences, page titles, and dialog behavior. `Provider.lean` defines requests
-and error messages using the shared HTTP adapter. The build generates the
+preferences, page titles, and dialog behavior. `Client.lean` defines HTTP requests
+and maps responses to application values using the shared `Web.Http.provider`. The build generates the
 JavaScript entry and emits CSS from the typed declarations in `Styles.lean`.
 
 Both browser and server use the Lean model. `Server/Native.lean` serves requests;
@@ -47,7 +47,7 @@ maps, and server code remain private.
 
 ```sh
 bazel test //examples/Workspace/...
-lake build WorkspaceExample workspace_model_test workspace_app_test workspace_main_test workspace_provider_test
+lake build WorkspaceExample workspace_model_test workspace_app_test workspace_main_test workspace_client_test
 ```
 
 Tests cover the Lean model and transitions, file persistence and concurrent

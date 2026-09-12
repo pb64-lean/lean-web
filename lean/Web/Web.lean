@@ -31,6 +31,8 @@ import Forms.Controls
 import Route.Route
 import Route.Exports
 import Route.Provider
+import Http.Http
+import Http.Provider
 import Remote.Remote
 import Remote.Exports
 import Remote.Provider

@@ -1,5 +1,5 @@
 import Workspace.View
-import Workspace.Provider
+import Workspace.Client
 
 namespace Web.Examples.Workspace
 
@@ -13,12 +13,8 @@ def editorItem (editor : Editor) : WorkItem :=
     description := editingText editor.description
     due := (editingText editor.due).trimAscii.toString }
 
-def responseMessage : Except String Workspace → Msg
-  | .ok workspace => .loaded workspace
-  | .error message => .failed message
-
 def loadPlan : Plan effects Msg :=
-  .single (.start ⟨"workspace"⟩ (TaskStart.ofTask (Task.perform (effects := effects) .load) responseMessage Msg.failed))
+  .single (.start ⟨"workspace"⟩ (TaskStart.ofTask loadWorkspace Msg.loaded Msg.failed))
 
 def submit (model : Model) (kind : String) (item : WorkItem) : Step effects Model Msg String :=
   if model.busy || !model.loaded then .stay model else
@@ -26,7 +22,7 @@ def submit (model : Model) (kind : String) (item : WorkItem) : Step effects Mode
   | .error error => .stay { model with error }
   | .ok body =>
     { state := { model with busy := true, error := "", notice := "", pending := kind, pendingItem := some item }
-      plan := .single (.start ⟨"workspace"⟩ (TaskStart.ofTask (Task.perform (effects := effects) (.save body)) responseMessage Msg.failed)) }
+      plan := .single (.start ⟨"workspace"⟩ (TaskStart.ofTask (saveWorkspace body) Msg.loaded Msg.failed)) }
 
 def changeEditor (model : Model) (f : Editor → Editor) : Step effects Model Msg String :=
   .stay (if model.busy then model else { model with editor := model.editor.map f })

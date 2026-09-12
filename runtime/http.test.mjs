@@ -1,4 +1,5 @@
 import { createHttpInterpreter, HttpPolicyError } from "./http.mjs";
+import { createHttpClientProvider, createHttpProvider } from "./http-provider.mjs";
 import { createVirtualClock, pure, request } from "./effects.mjs";
 import { createScheduler } from "./scheduler.mjs";
 
@@ -59,6 +60,9 @@ export async function runHttpTests() {
   const binaryResult = await binary.run(operation()).promise;
   equal(binaryResult.value.status, 422n, "status retained for Lean classification");
   equal(binaryResult.value.body[0], 0xc0, "bytes retained for strict Lean UTF-8 decoding");
+  const compressed = createHttpInterpreter(api, options({ fetch: async () => new Response(new Uint8Array([65]),
+    { headers: [["Content-Encoding", "gzip"], ["Content-Length", "21"]] }) }));
+  assert((await compressed.run(operation({ limit: 2n })).promise).ok, "encoded transfer size does not exceed the decoded byte limit");
   cases.push("stream bounds precede decoding and preserve raw status and bytes");
 
   const clock = createVirtualClock();
@@ -180,5 +184,182 @@ export async function runHttpTests() {
   scheduler.dispose();
   equal(clock.pending, 0, "scoped completion clears timers");
   cases.push("scheduler replacement ignores stale HTTP completion");
+  return cases;
+}
+
+const clientOperation = changes => ({ format: 2, method: "GET", target: "/resource", headers: [], body: "",
+  permissions: [], timeout: "100", cancellation: "abort", retry: "never", attempts: "1", responseLimit: "1024",
+  targetLimit: "8192", requestLimit: "1024", headerLimit: "1024", ...changes });
+const clientCall = async (provider, changes, context) => {
+  const result = await provider.run(JSON.stringify(clientOperation(changes)), context).promise;
+  return { ok: result.ok, value: JSON.parse(result.ok ? result.value : result.error) };
+};
+
+export async function runHttpClientTests() {
+  const cases = [];
+  let calls = 0;
+  const configuration = options({ fetch: async () => { calls++; return new Response(null); } });
+  const provider = createHttpClientProvider({}, configuration);
+  for (const value of [null, [], {}, clientOperation({ format: 1 }), clientOperation({ extra: true }),
+    clientOperation({ headers: [["accept"]] }), clientOperation({ headers: [["accept", 3]] }),
+    clientOperation({ headers: {} }), clientOperation({ body: "0" }), clientOperation({ body: "FF" }),
+    clientOperation({ timeout: "01" }), clientOperation({ attempts: 1 }), clientOperation({ requestLimit: "-1" }),
+    clientOperation({ headerLimit: null }), clientOperation({ permissions: ["a", "b"] })]) {
+    let rejected = false;
+    try { provider.run(JSON.stringify(value)); } catch (error) { rejected = error instanceof TypeError; }
+    assert(rejected, "invalid encoded HTTP client operation rejected");
+  }
+  let legacyRejected = false;
+  try { createHttpProvider({}, configuration).run(JSON.stringify(clientOperation())); } catch (error) { legacyRejected = error instanceof TypeError; }
+  assert(legacyRejected, "endpoint provider rejects the client wire format");
+  equal(calls, 0, "wire validation precedes HTTP");
+  cases.push("HTTP client wire format remains distinct from endpoint operations");
+
+  const requests = [];
+  const binary = createHttpClientProvider({}, options({ fetch: async (url, init) => {
+    requests.push({ url, ...init });
+    return new Response(new Uint8Array([0, 255, 128]), { status: 201,
+      headers: [["Content-Type", "application/octet-stream"], ["ETag", '"v2"'], ["X-Revision", "2"]] });
+  } }));
+  const result = await clientCall(binary, { headers: [["Accept", "application/octet-stream"], ["X-Version", "2"]] });
+  assert(result.ok, "binary GET succeeds");
+  equal(JSON.stringify(result.value), '["response","201",[["content-type","application/octet-stream"],["etag","\\\"v2\\\""],["x-revision","2"]],"00ff80"]',
+    "HTTP response retains status, exposed headers and bytes");
+  equal(requests[0].body, undefined, "GET omits the request body");
+  equal(requests[0].headers.get("Accept"), "application/octet-stream", "caller Accept retained");
+  equal(requests[0].headers.get("X-Version"), "2", "caller headers need no duplicate configuration");
+  assert((await clientCall(binary, { method: "POST", body: "00ff80", headers: [["Content-Type", "application/octet-stream"]] })).ok,
+    "binary POST succeeds");
+  equal(Array.from(requests[1].body).join(","), "0,255,128", "arbitrary request bytes retained");
+  equal(requests[1].headers.get("Content-Type"), "application/octet-stream", "caller media type retained");
+  assert((await clientCall(binary, { method: "PUT", body: "68656c6c6f", headers: [["Content-Type", "text/plain; charset=utf-8"]] })).ok,
+    "plain-text PUT succeeds");
+  assert((await clientCall(binary, { method: "PATCH", body: "ff" })).ok, "media type can be omitted");
+  equal(requests[3].headers.has("Content-Type"), false, "client does not impose a media type");
+  let headMethod;
+  const head = createHttpClientProvider({}, options({ fetch: async (_url, init) => {
+    headMethod = init.method;
+    equal(init.body, undefined, "HEAD omits the body");
+    return new Response(null, { headers: [["Content-Length", "9999999999999999"]] });
+  } }));
+  const headResult = await clientCall(head, { method: "head" });
+  assert(headResult.ok, "HEAD length describes the selected representation without counting as received bytes");
+  equal(headMethod, "HEAD", "Fetch standard methods are normalized");
+  equal(headResult.value[3], "", "HEAD response body is empty");
+  cases.push("general HTTP methods preserve caller headers and binary request and response bodies");
+
+  const before = calls;
+  for (const changes of [{ method: "GET", body: "01" }, { method: "HEAD", body: "01" }, { method: "TRACE" },
+    { method: "connect" }, { method: "TRACK" }, { method: "GET\r\nPOST" }, { requestLimit: "0" },
+    { headerLimit: "0" }, { method: "POST", body: "0102", requestLimit: "1" },
+    { headers: [["Cookie", "a=b"]] }, { headers: [["Content-Length", "1"]] }, { headers: [["Sec-Fetch-Site", "same-origin"]] },
+    { headers: [["Proxy-Authorization", "fixture"]] }, { headers: [["User-Agent", "fixture"]] },
+    { headers: [["X-HTTP-Method-Override", "GET, TRACE"]] }, { headers: [["Bad Name", "value"]] },
+    { headers: [["X-Test", "one\r\nX-Other: two"]] }, { headers: [["X-Test", "🦀"]] },
+    { headers: [["Idempotency-Key", "one"], ["idempotency-key", "two"]] }]) {
+    const rejected = await clientCall(provider, changes);
+    assert(!rejected.ok && rejected.value[0] === "policy", "invalid request rejected before Fetch");
+  }
+  equal(calls, before, "invalid client requests perform no HTTP");
+  assert((await clientCall(provider, { headers: [["X-U", "é"]], headerLimit: "9" })).ok, "header size uses UTF-8 bytes including field separators");
+  equal((await clientCall(provider, { headers: [["X-U", "é"]], headerLimit: "8" })).value[0], "policy", "request header byte limit");
+  const injected = createHttpClientProvider({}, options({ allowedHeaders: ["authorization"], headers: [["Authorization", "Bearer fixture"]],
+    fetch: async () => new Response(null) }));
+  equal((await clientCall(injected, { headerLimit: "1" })).value[0], "policy", "injected headers count toward the request bound");
+  equal((await clientCall(injected, { headers: [["Authorization", "caller"]] })).value[0], "policy", "injected headers cannot replace caller headers");
+  const disallowed = createHttpClientProvider({}, options({ headers: [["Authorization", "Bearer fixture"]], fetch: async () => new Response(null) }));
+  equal((await clientCall(disallowed)).value[0], "policy", "injected headers require explicit permission");
+  let cancelled = 0;
+  const stream = () => new ReadableStream({ start(controller) { controller.enqueue(new Uint8Array([1, 2])); }, cancel() { cancelled++; } });
+  const largeHeaders = createHttpClientProvider({}, options({ fetch: async () => new Response(stream(), { headers: [["X-Large", "0123456789"]] }) }));
+  equal((await clientCall(largeHeaders, { headerLimit: "8" })).value[0], "policy", "response header byte limit");
+  equal(cancelled, 1, "response exceeding header bound releases the body");
+  const largeBody = createHttpClientProvider({}, options({ fetch: async () => new Response(stream()) }));
+  equal(JSON.stringify((await clientCall(largeBody, { responseLimit: "1" })).value), '["responseLimit","1"]', "response body byte limit");
+  equal(cancelled, 2, "response exceeding body bound releases the body");
+  const compressed = createHttpClientProvider({}, options({ fetch: async () => new Response(new Uint8Array([65]),
+    { headers: [["Content-Encoding", "gzip"], ["Content-Length", "21"]] }) }));
+  const decoded = await clientCall(compressed, { responseLimit: "2" });
+  assert(decoded.ok, "HTTP client limit counts decoded bytes instead of compressed transfer bytes");
+  equal(decoded.value[3], "41", "decoded compressed response bytes retained");
+  const filtered = createHttpClientProvider({}, options({ fetch: async () => ({ type: "cors", status: 200,
+    headers: new Headers([["Content-Length", "21"]]), body: new Response(new Uint8Array([65])).body }) }));
+  assert((await clientCall(filtered, { responseLimit: "2" })).ok, "CORS can hide Content-Encoding while exposing transfer size");
+  cases.push("request and response bounds include caller and configured headers and release oversized streams");
+
+  const urls = [];
+  const crossOrigin = createHttpClientProvider({}, options({ allowedOrigins: ["https://app.example", "https://api.example"],
+    fetch: async (url, init) => {
+      urls.push(url);
+      assert(init.redirect === "error" && init.credentials === "omit" && init.mode === "cors", "browser origin and credential settings retained");
+      return new Response(null);
+    } }));
+  assert((await clientCall(crossOrigin, { target: "https://api.example/items?limit=2" })).ok, "explicitly allowed HTTP origin");
+  assert((await clientCall(crossOrigin, { target: "/items?limit=2" })).ok, "origin-relative request");
+  assert((await clientCall(crossOrigin, { target: "/items?" })).ok, "empty query remains a valid origin-relative target");
+  equal(urls.join(","), "https://api.example/items?limit=2,https://app.example/items?limit=2,https://app.example/items?", "destinations resolved from client configuration");
+  for (const target of ["https://other.example/items", "https://user:secret@api.example/items", "ftp://api.example/items",
+    "//api.example/items", "https://api.example/items#fragment", "/a/../items", "https://api.example\\@other.example/items",
+    "/items\n", "https://api.example:8443/items", "items", "https://"]) {
+    equal((await clientCall(crossOrigin, { target })).value[0], "policy", "unpermitted destination rejected");
+  }
+  const unicodeTarget = "https://api.example/é";
+  equal((await clientCall(crossOrigin, { target: unicodeTarget, targetLimit: String(bytes(unicodeTarget).length) })).value[0],
+    "policy", "absolute target bound includes URL percent encoding");
+  equal(urls.length, 3, "rejected destinations never reach Fetch");
+  cases.push("absolute and relative HTTP targets obey the configured allowed origins");
+
+  const clock = createVirtualClock();
+  let signal;
+  const hanging = createHttpClientProvider({}, options({ fetch: (_url, init) => {
+    signal = init.signal;
+    return new Promise(() => {});
+  } }));
+  const timed = hanging.run(JSON.stringify(clientOperation()), { clock });
+  clock.advance(100);
+  equal((await timed.promise).error, '["timeout"]', "generic client shares the whole-call timeout");
+  assert(signal.aborted, "client timeout aborts Fetch");
+  const cancel = new AbortController();
+  const pending = hanging.run(JSON.stringify(clientOperation()), { clock, signal: cancel.signal });
+  cancel.abort();
+  equal((await pending.promise).error, '["cancelled"]', "generic client shares scoped cancellation");
+  assert(signal.aborted, "client cancellation aborts Fetch");
+  equal(clock.pending, 0, "client completion clears timers");
+  let authenticationDetail;
+  const authenticated = createHttpClientProvider({}, options({ allowedHeaders: ["authorization"], authentication: detail => {
+    authenticationDetail = detail;
+    return [["Authorization", "Bearer fixture"]];
+  }, fetch: async (_url, init) => { equal(init.headers.get("Authorization"), "Bearer fixture", "generic client authentication headers"); return new Response(null); } }));
+  assert((await clientCall(authenticated, { permissions: ["items.read"] }, { owner: { session: 1n } })).ok, "generic client authentication");
+  equal(authenticationDetail.permission, "items.read", "generic client passes permission to authentication provider");
+  equal(authenticationDetail.owner.session, 1n, "generic client passes owner to authentication provider");
+  cases.push("generic HTTP client shares cancellation, timeout and authentication handling");
+
+  for (const method of ["GET", "HEAD", "OPTIONS"]) {
+    let attempts = 0;
+    const retrying = createHttpClientProvider({}, options({ fetch: async () => {
+      if (++attempts === 1) throw new Error("connection lost");
+      return new Response(null);
+    } }));
+    assert((await clientCall(retrying, { method, retry: "read", attempts: "2" })).ok, "safe request can explicitly retry");
+    equal(attempts, 2, "safe request retry count");
+  }
+  const keys = [];
+  const keyed = createHttpClientProvider({}, options({ fetch: async (_url, init) => {
+    keys.push(init.headers.get("Idempotency-Key"));
+    if (keys.length === 1) throw new Error("connection lost");
+    return new Response(null);
+  } }));
+  assert((await clientCall(keyed, { method: "POST", retry: "keyed", attempts: "2", headers: [["Idempotency-Key", "item-42"]] })).ok,
+    "idempotency key from the typed request enables explicit mutation retry");
+  equal(keys.join(","), "item-42,item-42", "key retained across mutation attempts");
+  assert((await clientCall(provider, { method: "POST", headers: [["Idempotency-Key", "item-42"]] })).ok,
+    "caller may supply an idempotency key without requesting retries");
+  for (const changes of [{ retry: "keyed", attempts: "2" }, { method: "POST", retry: "keyed", attempts: "2" },
+    { method: "POST", retry: "read", attempts: "2" }, { retry: "never", attempts: "2" },
+    { method: "POST", retry: "keyed", attempts: "2", headers: [["Idempotency-Key", "bad key"]] }]) {
+    equal((await clientCall(provider, changes)).value[0], "policy", "invalid generic retry policy rejected");
+  }
+  cases.push("safe and keyed retries reuse the HTTP interpreter without retrying mutations implicitly");
   return cases;
 }

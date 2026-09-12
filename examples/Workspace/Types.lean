@@ -1,5 +1,6 @@
 import Workspace.Model
 import Core.Transition
+import Http.Types
 import Forms.Controls
 
 namespace Web.Examples.Workspace
@@ -76,11 +77,7 @@ structure Model where
   pending : String := ""
   pendingItem : Option WorkItem := none
 
-inductive Operation where
-  | load
-  | save (body : String)
-
-def effects : EffectSig := ⟨Operation, fun _ => Except String Workspace, fun _ => String⟩
+abbrev effects := Web.Http.effects
 
 inductive Msg where
   | navigate (path : String)

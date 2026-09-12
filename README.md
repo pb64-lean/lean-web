@@ -287,6 +287,35 @@ actions during the native event callback. Outcomes enter the component queue.
 Custom capabilities use an explicit `immediateRegistry`, typed text decoding,
 owner checks, and scoped cleanup.
 
+`Web.Http.Client` constructs browser HTTP tasks from `HttpLean.Request` and returns
+`HttpLean.Response`, including response headers and arbitrary body bytes:
+
+```lean
+import Http.Client
+
+def fetchText : Web.Task Web.Http.effects
+    (Except Web.Remote.TransportFailure HttpLean.Response) :=
+  ({ timeoutMs := 15000 } : Web.Http.Client).send {
+    url := "/api/status"
+    headers := #[("Accept", "text/plain")] }
+```
+
+Import `Http.Provider` in the JavaScript module and select
+`effect_providers = {"Web.Http.provider": ["//runtime/http-provider.mjs", "createHttpClientProvider"]}`
+with `effect_srcs = ["//runtime:browser"]`. Supply `baseURL`, `allowedOrigins`, and
+`credentials` through `effects["Web.Http.provider"]`; a Lean browser application
+can select `httpProviders := #["Web.Http.provider"]` for same-origin defaults.
+Response decoding into application values belongs in the task continuation, so
+applications using this signature need no custom provider. See
+[Workspace/Client.lean](examples/Workspace/Client.lean).
+
+`Client.sendStd` accepts `Std.Http.Request ByteArray`. Fetch selects the HTTP
+version and exposes only browser-accessible response headers. Authority and
+asterisk request targets, browser-owned request headers, and redirects are
+rejected. HTTP error statuses return responses; network failures, timeouts,
+cancellation, and policy failures return typed transport errors. Client settings
+bound request bytes, response bytes, headers, URLs, timeouts, and retries.
+
 `Web.Remote.Endpoint` defines versioned request, response, and application-error
 schemas. Its HTTP interpreter requires explicit origin and authentication policy.
 Cookie authorization remains a server decision. Request-version failures use the

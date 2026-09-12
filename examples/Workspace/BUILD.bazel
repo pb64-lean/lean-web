@@ -26,14 +26,14 @@ lean_library(
     name = "Types",
     srcs = ["Types.lean"],
     strip_module_prefix = "examples",
-    deps = [":Model", "//lean/Web/Core", "//lean/Web/Forms:Controls"],
+    deps = [":Model", "//lean/Web/Core", "//lean/Web/Forms:Controls", "//lean/Web/Http"],
 )
 
 lean_library(
     name = "App",
     srcs = ["View.lean", "App.lean"],
     strip_module_prefix = "examples",
-    deps = [":Types", ":Provider"],
+    deps = [":Types", ":Client"],
 )
 
 lean_test(
@@ -53,10 +53,10 @@ lean_library(
 )
 
 lean_library(
-    name = "Provider",
-    srcs = ["Provider.lean"],
+    name = "Client",
+    srcs = ["Client.lean"],
     strip_module_prefix = "examples",
-    deps = [":Types", "//lean/Web/Remote:Provider", "//lean/Web/Remote"],
+    deps = [":Types", "//lean/Web/Http:Client", "//lean/Web/Remote"],
 )
 
 lean_library(
@@ -75,25 +75,25 @@ lean_test(
 )
 
 lean_test(
-    name = "provider_test",
+    name = "client_test",
     visibility = ["//:__pkg__"],
-    srcs = ["ProviderTest.lean"],
+    srcs = ["ClientTest.lean"],
     strip_module_prefix = "examples",
-    deps = [":Provider"],
+    deps = [":Client"],
 )
 
 lean_js_module(
     name = "program",
-    imports = ["Workspace.Main", "Browser.Exports", "Browser.Application.Exports"],
+    imports = ["Workspace.Main", "Http.Provider", "Browser.Exports", "Browser.Application.Exports"],
     export_sets = ["Web.Browser.exports", "Web.Browser.Application.exports"],
     exports = {name: "Web.Examples.Workspace." + name for name in [
         "props", "appInit", "appView", "appActivate", "appUpdate", "appReceive",
         "routeSupported", "newTask", "closeEditor", "closeDelete", "setLayout", "taskCount", "application",
     ]},
     runtime_module = "../../runtime/lean.mjs",
-    effect_providers = {"Web.Examples.Workspace.provider": ["//runtime/http-provider.mjs", "createHttpProvider"]},
+    effect_providers = {"Web.Http.provider": ["//runtime/http-provider.mjs", "createHttpClientProvider"]},
     effect_srcs = ["//runtime:browser"],
-    deps = [":Main", "//lean/Web/Browser:Exports", "//lean/Web/Browser/Application:Exports"],
+    deps = [":Main", "//lean/Web/Http:Provider", "//lean/Web/Browser:Exports", "//lean/Web/Browser/Application:Exports"],
 )
 
 lean_js_module(
