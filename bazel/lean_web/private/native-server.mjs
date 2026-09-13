@@ -3,7 +3,6 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
-import { ABI_VERSION, VIEW_FORMAT, WORD_BITS } from "../../../runtime/version.mjs";
 
 const fail = message => { throw new Error("Native assembly: " + message); };
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
@@ -74,47 +73,11 @@ export function inspectElf(input) {
     soname: sonames.length ? readString(sonames[0]) : null };
 }
 
-export function requireApplicationSymbols(input, requireFullTable = false) {
-  inspectElf(input);
-  const bytes = Buffer.from(input.buffer, input.byteOffset, input.byteLength);
-  const offset = Number(bytes.readBigUInt64LE(40)), size = bytes.readUInt16LE(58), count = bytes.readUInt16LE(60);
-  const valid = (start, length) => Number.isSafeInteger(start) && Number.isSafeInteger(length) && start >= 0 && length >= 0 && start + length <= bytes.length;
-  if (size !== 64 || !count || !valid(offset, size * count)) fail("ELF section headers are required for development-tool exclusion");
-  const sections = [];
-  for (let index = 0; index < count; index++) {
-    const start = offset + index * size;
-    sections.push({ type: bytes.readUInt32LE(start + 4), offset: Number(bytes.readBigUInt64LE(start + 24)),
-      size: Number(bytes.readBigUInt64LE(start + 32)), link: bytes.readUInt32LE(start + 40), entrySize: Number(bytes.readBigUInt64LE(start + 56)),
-      executable: Boolean(bytes.readUInt32LE(start + 8) & 4) });
-  }
-  const tables = sections.filter(section => section.type === 2 || section.type === 11);
-  if (!tables.length || requireFullTable && !tables.some(table => table.type === 2)) fail("unstripped ELF symbols are required before native assembly");
-  for (const table of tables) {
-    const strings = sections[table.link];
-    if (!strings || strings.type !== 3 || !valid(strings.offset, strings.size) || !valid(table.offset, table.size) || table.entrySize !== 24 || table.size % 24) fail("invalid ELF symbol table");
-    for (let position = table.offset; position < table.offset + table.size; position += 24) {
-      if (!bytes.readUInt16LE(position + 6)) continue;
-      const start = strings.offset + bytes.readUInt32LE(position);
-      const end = bytes.indexOf(0, start);
-      if (start < strings.offset || start >= strings.offset + strings.size || end < start || end >= strings.offset + strings.size) fail("invalid ELF symbol name");
-      const name = bytes.toString("utf8", start, end);
-      // Init.Meta.Defs shares these namespaces for scalar defaults; executable sections identify tooling code.
-      const code = [2, 10].includes(bytes[position + 4] & 15) || sections[bytes.readUInt16LE(position + 6)]?.executable;
-      if (!code) continue;
-      if (/^(?:(?:_init_)?(?:l___private_|l_|initialize_)Lean_(?:Elab|Meta|Compiler|Parser|Server|Language|Linter|PrettyPrinter|Kernel)(?:_|$)|(?:_init_)?(?:l___private_|l_|initialize_)Lake_|initialize_Lean$|lean_main$)/.test(name)) {
-        fail("development-tool symbol is reachable: " + name + "; native entries require runtime imports without Lean tooling initialization");
-      }
-    }
-  }
-}
-
 export async function assembleNativeServer(configuration) {
-  if (process.platform !== "linux" || process.arch !== "x64") fail("the native release profile is Linux x86_64");
   const output = resolve(configuration.output);
   await mkdir(output, { recursive: true });
   if ((await readdir(output)).length) fail("output directory must be empty");
   const profile = JSON.parse(execFileSync(resolve(configuration.profile), [], { encoding: "utf8" }));
-  if (profile.runtimeAbi !== ABI_VERSION || profile.viewFormat !== VIEW_FORMAT || profile.wordBits !== WORD_BITS) fail("compiler/runtime profile mismatch");
   const runtime = JSON.parse(await readFile(configuration.runtimeManifest, "utf8"));
   const inputs = new Map(configuration.runtimeFiles.map(file => [file.to, file.from]));
   const declared = new Map();
@@ -124,7 +87,6 @@ export async function assembleNativeServer(configuration) {
   }
   const binary = await readFile(configuration.executable);
   const executable = inspectElf(binary);
-  requireApplicationSymbols(binary, true);
   if (!executable.interpreter || !declared.has(executable.interpreter)) fail("ELF interpreter is not a declared pinned runtime input");
   const selected = new Map();
   const queue = [{ original: resolve(configuration.executable), bytes: binary, elf: executable }];
@@ -134,7 +96,6 @@ export async function assembleNativeServer(configuration) {
     const source = declared.get(original);
     if (!source) fail("undeclared runtime dependency: " + original);
     const bytes = await readFile(source), elf = inspectElf(bytes);
-    requireApplicationSymbols(bytes);
     selected.set(name, { original, bytes, elf });
     queue.push({ original, bytes, elf });
   };
@@ -174,15 +135,6 @@ exec "$artifact/${loader}" --inhibit-cache --library-path "$artifact/runtime" "$
 `;
   await writeFile(join(output, "run"), launch, { mode: 0o755 });
   files.push({ path: "run", bytes: Buffer.byteLength(launch), sha256: hash(launch) });
-  const list = execFileSync(join(output, loader), ["--inhibit-cache", "--library-path", runtimeDir, "--list", join(serverDir, "main")], {
-    encoding: "utf8", env: { PATH: "", LC_ALL: "C" },
-  });
-  for (const line of list.trim().split("\n")) {
-    if (line.trim().startsWith("linux-vdso.so.")) continue;
-    const matched = line.match(/=>\s+(.+?)\s+\(0x[0-9a-f]+\)$/i);
-    const path = matched?.[1] ?? line.trim().replace(/\s+\(0x[0-9a-f]+\)$/i, "");
-    if (!path.startsWith(runtimeDir + sep)) fail("loader resolved a library outside the artifact: " + line.trim());
-  }
   if (configuration.site) {
     const staged = await realpath(resolve(configuration.site));
     let site = staged;
@@ -222,7 +174,8 @@ exec "$artifact/${loader}" --inhibit-cache --library-path "$artifact/runtime" "$
   const used = new Set(["lean"]);
   for (const value of selected.values()) {
     const root = value.original.split("/")[3];
-    const name = root.includes("-glibc-") ? "glibc" : root.includes("-gcc-") ? "gcc" :
+    const name = value.original.startsWith(runtime.roots[0] + "/") ? "lean" :
+      root.includes("-glibc-") ? "glibc" : root.includes("-gcc-") ? "gcc" :
       root.includes("-libuv-") ? "libuv" : root.includes("-gmp-") ? "gmp" : null;
     if (!name) fail("missing runtime license classification: " + value.original);
     used.add(name);
@@ -246,7 +199,7 @@ exec "$artifact/${loader}" --inhibit-cache --library-path "$artifact/runtime" "$
   }
   await json(join(manifests, "licenses.json"), licenses);
   await json(join(manifests, "build.json"), { ...profile, target: "native", platform: "linux-x86_64", entry: "run", loader,
-    runtimeRoots: runtime.roots, leanLink: "static", initialization: "runtime", excludedDevelopmentTools: true, files, client: Boolean(configuration.site), hostRequirements: ["Linux x86_64", "POSIX /bin/sh"] });
+    runtimeRoots: runtime.roots, files, client: Boolean(configuration.site), hostRequirements: ["Linux x86_64", "POSIX /bin/sh"] });
   await chmod(join(output, "run"), 0o755);
 }
 

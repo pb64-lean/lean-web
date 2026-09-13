@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import * as api from "./program.mjs";
+import * as bundled from "./bundle.mjs";
 import { createBridge } from "../../runtime/bridge.mjs";
 import { createEffectRegistry } from "../../runtime/capability.mjs";
 import { createScheduler } from "../../runtime/scheduler.mjs";
@@ -10,8 +11,9 @@ import { mountComponent } from "../../runtime/mount.mjs";
 const name = "Web.Integration.CapabilityFixture.provider";
 const bridge = createBridge(api);
 const options = configuration => ({ effects: { [name]: configuration } });
-function run(task, configuration = { offset: 1n }) {
-  const registry = createEffectRegistry(api, options(configuration));
+function run(task, configuration = { offset: 1n }, module = api) {
+  const bridge = createBridge(module);
+  const registry = createEffectRegistry(module, options(configuration));
   for (let remaining = 10; remaining > 0; remaining--) {
     const step = bridge.taskAdapter.inspect(task);
     if (step.kind === "pure") return step.value;
@@ -31,6 +33,10 @@ test("the linked provider executes with checked Lean outcomes", () => {
   const rejected = bridge.taskAdapter.inspect(api.rejected());
   assert.deepEqual(createEffectRegistry(api, options({ offset: 1n }))(rejected.operation).run(rejected.operation, {}),
     { ok: false, error: "denied" });
+});
+
+test("browser bundling includes the provider and its transitive imports", () => {
+  assert.equal(run(bundled.task(3n), { offset: 7n }, bundled), 10n);
 });
 
 test("provider output decoding rejects invalid types and malformed Unicode", () => {

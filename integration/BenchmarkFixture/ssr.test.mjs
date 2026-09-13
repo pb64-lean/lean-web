@@ -14,7 +14,10 @@ const tools = await browserTools();
 
 test("SSR islands startup, interaction paint latency, and scoped disposal", { timeout: 300000 }, async () => {
   assert.equal(cpus()[0].model, profile.cpuModel, "The SSR workload uses the designated release-profile CPU");
-  const executableGzipBytes = manifest.assets.filter(asset => asset.path.endsWith(".mjs")).reduce((sum, asset) => sum + asset.gzipBytes, 0);
+  let executableGzipBytes = 0;
+  for (const asset of manifest.assets) {
+    if (asset.path.endsWith(".mjs")) executableGzipBytes += gzipSync(await readFile(join(publicRoot, asset.path))).length;
+  }
   const html = await readFile(join(publicRoot, "index.html"));
   const result = {
     measuredAt: new Date().toISOString(), profile,

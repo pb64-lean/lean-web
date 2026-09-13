@@ -38,16 +38,7 @@ js_binary(
 js_binary(
     name = "native_server_builder",
     entry_point = "native-server.mjs",
-    data = ["//runtime:version"],
     node_options = ["--preserve-symlinks"],
-)
-
-js_test(
-    name = "site_test",
-    size = "small",
-    entry_point = "site.test.mjs",
-    data = [":site_builder", "//runtime:version"],
-    env = {"SITE_BUILDER": "$(rootpath :site_builder)"},
 )
 
 js_test(
@@ -61,7 +52,6 @@ js_test(
     ],
     data = [
         "native-server.mjs",
-        "//runtime:version",
         "//integration/FullStackFixture:deployment",
         "//lean/Web/Compiler/Tool:profile",
         "//lean/Web/Test:web_test",

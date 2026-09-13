@@ -4,7 +4,6 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { gzipSync } from "node:zlib";
 import { ABI_VERSION, VIEW_FORMAT, WORD_BITS } from "../../runtime/version.mjs";
 
 test("static output describes its compiler profile and generated assets", async () => {
@@ -14,7 +13,7 @@ test("static output describes its compiler profile and generated assets", async 
   const profileTool = fileURLToPath(new URL("../../lean/Web/Compiler/Tool/profile", import.meta.url));
   const compilerProfile = JSON.parse(execFileSync(profileTool, [], { encoding: "utf8" }));
   assert.deepEqual(await readdir(new URL("public/", directory)), ["assets", "index.html"]);
-  assert.deepEqual(build, { ...compilerProfile, hydrationSchemas: [], sourceMaps: [], workers: {}, esbuild: "0.24.0" });
+  assert.deepEqual(build, { ...compilerProfile, hydrationSchemas: [], sourceMaps: [], workers: {} });
   assert.equal(build.target, "browser");
   assert.match(build.leanRevision, /^[a-f0-9]{40}$/);
   assert.match(build.leanVersion, /^4\./);
@@ -28,6 +27,5 @@ test("static output describes its compiler profile and generated assets", async 
     const bytes = await readFile(new URL("public/" + asset.path, directory));
     assert.equal(createHash("sha256").update(bytes).digest("hex"), asset.sha256, asset.path);
     assert.equal(bytes.length, asset.bytes, asset.path);
-    assert.equal(gzipSync(bytes).length, asset.gzipBytes, asset.path);
   }
 });

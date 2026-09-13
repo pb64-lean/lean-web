@@ -47,12 +47,11 @@ private def assetCodec : Codec SiteAsset where
   encode value := .object [("path", .string value.path), ("bytes", .number (toString value.bytes)),
     ("immutable", .bool value.immutable)]
   decode value := do
-    let fields ← Codec.objectFields ["path", "sha256", "bytes", "gzipBytes", "immutable"] value
+    let fields ← Codec.objectFields ["path", "sha256", "bytes", "immutable"] value
     let hash ← Codec.requiredField "sha256" Codec.string fields
     unless hash.length == 64 && hash.toList.all (fun char =>
         ('0' ≤ char && char ≤ '9') || ('a' ≤ char && char ≤ 'f')) do
       invalid "SHA-256 text"
-    let _ ← Codec.requiredField "gzipBytes" natural fields
     return ⟨← Codec.requiredField "path" Codec.string fields,
       ← Codec.requiredField "bytes" natural fields, ← Codec.requiredField "immutable" Codec.bool fields⟩
 

@@ -53,7 +53,10 @@ async function serve() {
 
 test("browser release workloads and resource lifetime", { timeout: 900000 }, async () => {
   assert.equal(cpus()[0].model, profile.cpuModel, "the release profile requires its designated host CPU");
-  const executableGzipBytes = manifest.assets.filter(asset => asset.path.endsWith(".mjs")).reduce((sum, asset) => sum + asset.gzipBytes, 0);
+  let executableGzipBytes = 0;
+  for (const asset of manifest.assets) {
+    if (asset.path.endsWith(".mjs")) executableGzipBytes += gzipSync(await readFile(join(publicRoot, asset.path))).length;
+  }
   const result = {
     measuredAt: new Date().toISOString(), profile,
     environment: { cpu: cpus()[0].model, logicalCpus: cpus().length, os: platform(), kernel: release(),

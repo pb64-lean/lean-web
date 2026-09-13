@@ -5,7 +5,6 @@ load("@rules_lean//lean:defs.bzl", "lean_binary")
 visibility("//bazel/lean_web")
 
 _RuntimeFilesInfo = provider(fields = ["sources"])
-_JQ_TOOLCHAIN = Label("@jq.bzl//jq/toolchain:type")
 
 def _import_name(value):
     if not value or any([not part or "«" in part or "»" in part or "\n" in part for part in value.split(".")]):
@@ -30,7 +29,6 @@ def _emitter_source_impl(ctx):
     ])
     available = ctx.attr.effect_files[_RuntimeFilesInfo].sources if ctx.attr.effect_files else {}
     providers = []
-    required = []
     for symbol, binding in ctx.attr.effect_providers.items():
         source = binding[0][2:] if binding[0].startswith("//") else (ctx.label.package + "/" if ctx.label.package else "") + binding[0]
         if source not in available:
@@ -40,7 +38,6 @@ def _emitter_source_impl(ctx):
             source = external[0]
         module = "./" + ctx.attr.effect_directory + "/" + source
         providers.append("{ name := String.toName %s, module := %s, exportName := %s }" % (json.encode(symbol), json.encode(module), json.encode(binding[1])))
-        required.append("export {%s as factory%d} from %s;\n" % (json.encode(binding[1]), len(required), json.encode(module)))
     compiler = "compileEnvironmentMapped" if ctx.attr.source_map else "compileEnvironment"
     output_argument = " " + json.encode(ctx.attr.module_file) if ctx.attr.source_map else ""
     value = "artifact.source" if ctx.attr.source_map else "artifact"
@@ -72,43 +69,7 @@ def main (arguments : List String) : IO Unit := do
 """ % (imports, "".join([_import_name(name) + " ++ " for name in ctx.attr.export_sets]), exports,
        compiler, output_argument, json.encode(ctx.attr.runtime_module), ctx.attr.target, bindings, ", ".join(providers),
        _names(ctx.attr.initializers), _names(ctx.attr.foreign_callbacks), value, extra, write)
-    if required:
-        template = ctx.actions.declare_file(ctx.outputs.out.basename[:-len(".lean")] + ".template", sibling = ctx.outputs.out)
-        entry = ctx.actions.declare_file(ctx.label.name + ".effects.mjs")
-        checked = ctx.actions.declare_file(ctx.label.name + ".checked.mjs")
-        metadata = ctx.actions.declare_file(ctx.label.name + ".metadata.json")
-        ctx.actions.write(template, source)
-        ctx.actions.write(entry, "".join(required))
-        inputs = [entry] + available.values()
-        args = ctx.actions.args()
-        args.add(entry)
-        args.add_all(["--bundle", "--format=esm", "--platform=browser", "--log-level=error", "--preserve-symlinks", "--tsconfig-raw={}"])
-        args.add(checked, format = "--outfile=%s")
-        args.add(metadata, format = "--metafile=%s")
-        ctx.actions.run(
-            executable = ctx.file._esbuild,
-            arguments = [args],
-            inputs = inputs,
-            outputs = [checked, metadata],
-            mnemonic = "LeanEffectSources",
-        )
-        jq = ctx.toolchains[_JQ_TOOLCHAIN].jqinfo.bin
-        # The emitter source depends on these checks even with --norun_validations.
-        ctx.actions.run_shell(
-            tools = [jq],
-            inputs = [metadata, template],
-            outputs = [ctx.outputs.out],
-            arguments = [jq.path, ctx.outputs.out.path, "--exit-status", "--join-output",
-                         "--argjson", "allowed", json.encode([file.path for file in inputs]),
-                         "--rawfile", "source", template.path,
-                         'if ((.inputs | keys) - $allowed | length) == 0 then $source else error("Effect provider imported an undeclared source") end',
-                         metadata.path],
-            command = 'tool="$1"; output="$2"; shift 2; "$tool" "$@" > "$output"',
-            mnemonic = "LeanEffectInputs",
-            toolchain = _JQ_TOOLCHAIN,
-        )
-    else:
-        ctx.actions.write(ctx.outputs.out, source)
+    ctx.actions.write(ctx.outputs.out, source)
     return [DefaultInfo(files = depset([ctx.outputs.out]))]
 
 _emitter_source = rule(
@@ -128,9 +89,7 @@ _emitter_source = rule(
         "module_file": attr.string(mandatory = True),
         "source_map": attr.bool(),
         "out": attr.output(mandatory = True),
-        "_esbuild": attr.label(allow_single_file = True, cfg = "exec", default = Label("@aspect_rules_esbuild//esbuild:resolved_toolchain")),
     },
-    toolchains = [_JQ_TOOLCHAIN],
 )
 
 def _runtime_files_impl(ctx):

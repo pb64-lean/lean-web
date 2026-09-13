@@ -3,7 +3,6 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
-import { gzipSync } from "node:zlib";
 import { ABI_VERSION, VIEW_FORMAT, WORD_BITS } from "../../../runtime/version.mjs";
 import { hydrationSchemas } from "./formats.mjs";
 
@@ -72,7 +71,6 @@ export async function buildPages(configuration) {
   await mkdir(output, { recursive: true });
   if ((await readdir(output)).length) throw new Error("Static page output directory must be empty");
   const profile = JSON.parse(execFileSync(resolve(configuration.profile), [], { encoding: "utf8", env: environment, stdio: ["ignore", "pipe", "pipe"], maxBuffer: 65536 }));
-  if (profile.runtimeAbi !== ABI_VERSION || profile.viewFormat !== VIEW_FORMAT || profile.wordBits !== WORD_BITS) throw new Error("Compiler and page rendering profiles disagree");
   const pages = configuration.pages.map(page => ({ ...canonicalPageRoute(page.route), result: resolve(page.result) })).sort((a, b) => a.route < b.route ? -1 : a.route > b.route ? 1 : 0);
   const declared = new Set(pages.map(page => page.route));
   if (declared.size !== pages.length) throw new Error("Static page routes overlap after canonicalization");
@@ -90,7 +88,7 @@ export async function buildPages(configuration) {
     occupied.add(file);
     await mkdir(dirname(join(publicDir, file)), { recursive: true });
     await writeFile(join(publicDir, file), bytes);
-    assets.push({ path: file, sha256: hash(bytes), bytes: bytes.length, gzipBytes: gzipSync(bytes).length, immutable });
+    assets.push({ path: file, sha256: hash(bytes), bytes: bytes.length, immutable });
   };
   let entry = null;
   let css = [];

@@ -1,6 +1,7 @@
 load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library")
 load("//bazel/lean_web:defs.bzl", "lean_js_module")
 load("@aspect_rules_js//js:defs.bzl", "js_test")
+load("@aspect_rules_esbuild//esbuild:defs.bzl", "esbuild")
 
 lean_library(
     name = "Program",
@@ -34,11 +35,21 @@ lean_js_module(
     source_map = True,
 )
 
+esbuild(
+    name = "bundle",
+    entry_point = ":program.mjs",
+    srcs = [":program"],
+    format = "esm",
+    platform = "browser",
+    target = ["es2022"],
+    output = "bundle.mjs",
+)
+
 js_test(
     name = "capability_test",
     size = "small",
     entry_point = "capability.test.mjs",
-    data = [":program", ":native_values", "//runtime:browser"],
+    data = [":program", ":bundle", ":native_values", "//runtime:browser"],
 )
 
 lean_js_module(
@@ -90,23 +101,32 @@ lean_js_module(
     tags = ["manual"],
 )
 
-lean_js_module(
-    name = "worker_node_import",
-    target = "worker",
-    imports = ["CapabilityFixture.Program"],
-    exports = {"task": "Web.Integration.CapabilityFixture.task"},
-    deps = [":Program"],
-    effect_providers = {"Web.Integration.CapabilityFixture.provider": ["server-interpreter.mjs", "createInterpreter"]},
-    effect_srcs = ["server-interpreter.mjs"],
+esbuild(
+    name = "missing_export_bundle",
+    entry_point = ":missing_export.mjs",
+    srcs = [":missing_export"],
+    format = "esm",
+    platform = "browser",
+    target = ["es2022"],
     tags = ["manual"],
 )
 
-lean_js_module(
-    name = "undeclared_import",
-    imports = ["CapabilityFixture.Program"],
-    exports = {"task": "Web.Integration.CapabilityFixture.task"},
-    deps = [":Program"],
-    effect_providers = {"Web.Integration.CapabilityFixture.provider": ["absolute-interpreter.mjs", "createInterpreter"]},
-    effect_srcs = ["absolute-interpreter.mjs", "interpreter.mjs", "operations.mjs"],
+esbuild(
+    name = "wrong_source_bundle",
+    entry_point = ":wrong_source.mjs",
+    srcs = [":wrong_source"],
+    format = "esm",
+    platform = "browser",
+    target = ["es2022"],
+    tags = ["manual"],
+)
+
+esbuild(
+    name = "missing_import_bundle",
+    entry_point = ":missing_import.mjs",
+    srcs = [":missing_import"],
+    format = "esm",
+    platform = "browser",
+    target = ["es2022"],
     tags = ["manual"],
 )

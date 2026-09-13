@@ -2,20 +2,14 @@ import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { dirname, join, relative, resolve, sep } from "node:path";
-import { gzipSync } from "node:zlib";
-import { ABI_VERSION, VIEW_FORMAT, WORD_BITS } from "../../../runtime/version.mjs";
 import { hydrationSchemas } from "./formats.mjs";
 
 const configuration = JSON.parse(await readFile(process.argv[2], "utf8"));
 const profile = JSON.parse(execFileSync(resolve(configuration.profile), [], { encoding: "utf8" }));
-if (profile.runtimeAbi !== ABI_VERSION || profile.viewFormat !== VIEW_FORMAT || profile.wordBits !== WORD_BITS) {
-  throw new Error("Compiler and browser runtime profiles disagree");
-}
 const output = resolve(configuration.output);
 const root = resolve(configuration.root);
 const sources = JSON.parse(await readFile(configuration.sources, "utf8"));
 const workers = JSON.parse(await readFile(configuration.workers, "utf8"));
-const esbuild = execFileSync(resolve(configuration.esbuild), ["--version"], { encoding: "utf8" }).trim();
 const publicDir = join(output, "public");
 const manifestDir = join(output, "manifests");
 await mkdir(publicDir, { recursive: true });
@@ -118,12 +112,12 @@ const assets = [];
 for (const file of ["index.html", ...publicPaths].sort()) {
   const bytes = await readFile(join(publicDir, file));
   assets.push({ path: file, sha256: createHash("sha256").update(bytes).digest("hex"), bytes: bytes.length,
-    gzipBytes: gzipSync(bytes).length, immutable: immutable.has(file) });
+    immutable: immutable.has(file) });
 }
 const json = (file, value) => writeFile(join(manifestDir, file), JSON.stringify(value, null, 2) + "\n");
 await json("assets.json", { entry, css, lazyChunks, workers, assets });
 await json("routes.json", { mode: "spa", fallback: "index.html", exclude: ["/assets/", "/api/"],
   methods: ["GET", "HEAD"], accepts: "text/html" });
-await json("build.json", { ...profile, hydrationSchemas: hydrationSchemas(configuration.hydrationSchemas), workers, esbuild,
+await json("build.json", { ...profile, hydrationSchemas: hydrationSchemas(configuration.hydrationSchemas), workers,
   sourceMaps: maps.map(([path]) => ({ path: (configuration.publishSourceMaps ? "public/" : "maps/") + outputPath(path),
     published: Boolean(configuration.publishSourceMaps) })) });

@@ -120,7 +120,6 @@ def _static_site_impl(ctx):
         "publicAssets": public_assets,
         "output": output.path,
         "profile": ctx.executable._profile.path,
-        "esbuild": ctx.file._esbuild.path,
         "sourceMaps": ctx.attr.source_maps,
         "publishSourceMaps": ctx.attr.publish_source_maps,
         "hydrationSchemas": [json.decode(value) for value in ctx.attr.hydration_schemas],
@@ -133,7 +132,7 @@ def _static_site_impl(ctx):
         env = {"JS_BINARY__NO_CD_BINDIR": "1"},
         inputs = [specification, ctx.file.sources_info, ctx.file.workers, ctx.file.worker_module, ctx.file.template] +
             public_files + ctx.files.srcs + ctx.files.browser_bundle + ctx.files.worker_bundle,
-        tools = [ctx.attr._profile[DefaultInfo].files_to_run, ctx.file._esbuild],
+        tools = [ctx.attr._profile[DefaultInfo].files_to_run],
         outputs = [output],
         mnemonic = "LeanWebStaticSite",
     )
@@ -155,7 +154,6 @@ _static_site = rule(
         "hydration_schemas": attr.string_list(),
         "_builder": attr.label(executable = True, cfg = "exec", default = Label("//bazel/lean_web/private:site_builder")),
         "_profile": attr.label(executable = True, cfg = "exec", default = Label("//lean/Web/Compiler/Tool:profile")),
-        "_esbuild": attr.label(allow_single_file = True, cfg = "exec", default = Label("@aspect_rules_esbuild//esbuild:resolved_toolchain")),
     },
 )
 

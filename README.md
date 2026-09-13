@@ -46,9 +46,8 @@ reject unlocked changes.
 ## Using the library
 
 Public Lean declarations use the `Web` namespace. The umbrella `import Web` is
-available through `@lean_web//:lean_web`. Native deployment entry points should
-import the runtime modules they need directly: the umbrella also includes
-compiler tooling that cannot be packaged in an application server.
+available through `@lean_web//:lean_web`. Import runtime modules directly when an
+application does not need the compiler tooling included by the umbrella.
 
 Load public Bazel rules through [defs.bzl](bazel/lean_web/defs.bzl) and module
 extensions through [extensions.bzl](bazel/lean_web/extensions.bzl). Implementation
