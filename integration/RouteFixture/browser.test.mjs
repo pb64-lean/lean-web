@@ -4,7 +4,7 @@ import { cp, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { browserTools, serveFiles } from "../../runtime/Test/browser.mjs";
-import { serveStatic } from "../../bazel/lean_web/private/serve.mjs";
+import { serveStatic } from "../../runtime/Test/preview.mjs";
 
 const tools = await browserTools();
 const native = JSON.parse(await readFile(new URL("./native.json", import.meta.url), "utf8"));
@@ -28,10 +28,11 @@ for (const engine of ["chromium", "firefox", "webkit"]) {
     } finally { await browser.close(); await server.close(); }
   });
 
-  test(`${engine}: compiled routes and navigation tasks in a static deployment`, async () => {
+  test(`${engine}: compiled routes and navigation tasks in a static deployment`, async t => {
     const deployment = await mkdtemp(join(tmpdir(), "lean-web-routes-"));
     await cp(new URL("./dist/", import.meta.url), deployment, { recursive: true, dereference: true });
     const server = await serveStatic(deployment);
+    t.after(() => server.close());
     const browser = await tools[engine].launch({ headless: true });
     try {
       const page = await browser.newPage();

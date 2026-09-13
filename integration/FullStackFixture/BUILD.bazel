@@ -18,19 +18,11 @@ lean_binary(
     deps = [":Program", "//lean/Web/Server/Native", "//lean/Web/Codec"],
 )
 
-lean_binary(
-    name = "site_server",
-    visibility = ["//:__pkg__"],
-    srcs = ["SiteMain.lean"],
-    strip_module_prefix = "integration",
-    deps = ["//lean/Web/Server/Native"],
-)
-
 js_test(
     name = "site_test",
     size = "medium",
     entry_point = "site.test.mjs",
-    data = [":site_server", ":client", "//integration/RenderFixture:interactive", "//integration/RenderFixture:static"],
+    data = ["//runtime/Test:preview", ":client", "//integration/RenderFixture:interactive", "//integration/RenderFixture:static"],
 )
 
 lean_js_module(

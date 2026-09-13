@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { browserTools, serveFiles } from "../../runtime/Test/browser.mjs";
-import { serveStatic } from "../../bazel/lean_web/private/serve.mjs";
+import { serveStatic } from "../../runtime/Test/preview.mjs";
 import { ABI_VERSION, VIEW_FORMAT, WORD_BITS } from "../../runtime/version.mjs";
 
 const tools = await browserTools();
@@ -126,18 +126,20 @@ for (const engine of ["chromium", "firefox", "webkit"]) {
     }
   });
 
-  test(`${engine}: bundled static output`, async () => {
+  test(`${engine}: bundled static output`, async t => {
     const deployment = await mkdtemp(join(tmpdir(), "lean-web-deployment-"));
     await cp(new URL("./dist/", import.meta.url), deployment, { recursive: true, dereference: true });
     await writableDirectories(deployment);
     const requests = [];
-    const server = await serveStatic(deployment, { onRequest: path => requests.push(path) });
+    const server = await serveStatic(deployment);
+    t.after(() => server.close());
     const browser = await tools[engine].launch({ headless: true });
     try {
       const page = await browser.newPage();
       page.setDefaultTimeout(5000);
       const failures = [];
       page.on("pageerror", error => failures.push(error.message));
+      page.on("request", request => requests.push(new URL(request.url()).pathname));
       const navigationResponse = await page.goto(server.url + "/projects/42");
       assert.equal(navigationResponse.status(), 200, await navigationResponse.text());
       await page.locator("#increment").click();
@@ -183,8 +185,8 @@ for (const engine of ["chromium", "firefox", "webkit"]) {
       assert.match(stylesheet.headers()["cache-control"], /immutable/);
       assert.match(stylesheet.headers()["content-type"], /^text\/css/);
       await symlink(join(deployment, "manifests/build.json"), join(deployment, "public/private-link.json"));
-      assert.equal((await page.request.get(server.url + "/private-link.json")).status(), 403);
-      assert.equal((await page.request.get(server.url + "/%2e%2e%2fmanifests/build.json")).status(), 403);
+      assert.equal((await page.request.get(server.url + "/private-link.json")).status(), 404);
+      assert.equal((await page.request.get(server.url + "/%2e%2e%2fmanifests/build.json")).status(), 400);
       for (const asset of manifest.assets) {
         const bytes = await readFile(join(deployment, "public", asset.path));
         assert.equal(createHash("sha256").update(bytes).digest("hex"), asset.sha256);

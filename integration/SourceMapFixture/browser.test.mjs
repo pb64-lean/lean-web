@@ -4,14 +4,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { browserTools } from "../../runtime/Test/browser.mjs";
-import { serveStatic } from "../../bazel/lean_web/private/serve.mjs";
+import { serveStatic } from "../../runtime/Test/preview.mjs";
 
 const tools = await browserTools();
 for (const engine of ["chromium", "firefox", "webkit"]) {
-  test(`${engine}: bundled diagnostics preserve their Lean source span under CSP`, async () => {
+  test(`${engine}: bundled diagnostics preserve their Lean source span under CSP`, async t => {
     const directory = await mkdtemp(join(tmpdir(), "lean-web-mapped-"));
     await cp(new URL("./dist/", import.meta.url), directory, { recursive: true, dereference: true });
     const server = await serveStatic(directory);
+    t.after(() => server.close());
     const browser = await tools[engine].launch({ headless: true });
     try {
       const page = await browser.newPage();

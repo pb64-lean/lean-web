@@ -369,8 +369,12 @@ bazel run //integration/BrowserFixture:preview -- 8080
 [`defs.bzl`](bazel/lean_web/defs.bzl). The site contains `public/` with hashed modules,
 CSS, and assets, plus private build, route, and asset manifests.
 Use `public_assets = {"icon.svg": "assets/icon.svg"}` for template-linked files that need stable public paths; these files use revalidation caching.
-Serve only `public/`; the preview command applies the route manifest, including
-HTML fallback for direct navigation and exclusions for assets and APIs.
+The preview uses the Lean server to serve declared public assets and apply the
+route manifest, including HTML fallback and exclusions for assets and APIs.
+It binds to `127.0.0.1` by default; append `--host 0.0.0.0` to listen on all IPv4
+interfaces. Assets are loaded at startup, so restart the preview after rebuilding
+or use the iBazel workflow below. Optional `--max-assets`, `--max-total-bytes`,
+`--max-manifest-bytes`, and `--max-response-bytes` arguments set resource limits.
 
 Build artifacts and run their tests directly with Bazel. For example:
 
@@ -632,6 +636,7 @@ The Lean library depends on `http-lean` and `lean-process`. Bazel uses
 `rules_lean` for Lean compilation, `rules_cc` for native linking, and
 `rules_nodejs`, `aspect_rules_js`, `aspect_rules_esbuild`, and `bazel_lib` for
 JavaScript tooling and file operations. Versions are pinned in `MODULE.bazel`.
+`bazel_skylib` supplies the native executable wrapper used by `static_preview`.
 Consumers load public rules from `@lean_web//bazel/lean_web:defs.bzl` and module
 extensions from `@lean_web//bazel/lean_web:extensions.bzl`. Implementations and
 tools under `bazel/lean_web/private/` are internal.

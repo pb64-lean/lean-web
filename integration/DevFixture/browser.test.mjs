@@ -4,14 +4,15 @@ import { cp, mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { browserTools, serveFiles } from "../../runtime/Test/browser.mjs";
-import { serveStatic } from "../../bazel/lean_web/private/serve.mjs";
+import { serveStatic } from "../../runtime/Test/preview.mjs";
 
 const tools = await browserTools();
 for (const engine of ["chromium", "firefox", "webkit"]) {
-  test(`${engine}: inspector with a compiled component`, async () => {
+  test(`${engine}: inspector with a compiled component`, async t => {
     const directory = await mkdtemp(join(tmpdir(), "lean-web-inspector-"));
     await cp(new URL("./dist/", import.meta.url), directory, { recursive: true, dereference: true });
     const server = await serveStatic(directory);
+    t.after(() => server.close());
     const files = await serveFiles(new URL("../../", import.meta.url));
     const browser = await tools[engine].launch({ headless: true });
     try {

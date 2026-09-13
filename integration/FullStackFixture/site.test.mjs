@@ -1,14 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { spawn } from "node:child_process";
-import { createInterface } from "node:readline";
 import { request } from "node:http";
 import { chmod, cp, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { fileURLToPath } from "node:url";
+import { serveStatic } from "../../runtime/Test/preview.mjs";
 
-const binary = fileURLToPath(new URL("site_server", import.meta.url));
 const outputs = {
   spa: new URL("client", import.meta.url),
   static: new URL("../RenderFixture/static", import.meta.url),
@@ -32,31 +29,6 @@ async function copy(kind) {
   return { directory, artifact, close: () => rm(directory, { recursive: true, force: true }) };
 }
 
-async function start(artifact, limits = []) {
-  const child = spawn(binary, [artifact, ...limits.map(String)], { stdio: ["pipe", "pipe", "pipe"] });
-  let errors = "";
-  child.stderr.on("data", chunk => errors += chunk);
-  const reader = createInterface({ input: child.stdout });
-  let resolveReady, rejectReady;
-  const ready = new Promise((resolve, reject) => { resolveReady = resolve; rejectReady = reject; });
-  reader.once("line", line => /^\d+$/.test(line) ? resolveReady(Number(line)) : rejectReady(new Error(line)));
-  child.once("error", rejectReady);
-  const exit = new Promise(resolve => child.once("exit", (code, signal) => {
-    rejectReady(new Error(errors || `Native site exited ${code ?? signal}`));
-    resolve({ code, signal });
-  }));
-  let closing;
-  const close = () => closing ??= (async () => {
-    if (child.exitCode === null && child.signalCode === null) child.stdin.end("\n");
-    const timer = setTimeout(() => child.kill("SIGKILL"), 3000);
-    try { return await exit; } finally { clearTimeout(timer); reader.close(); }
-  })();
-  const timer = setTimeout(() => rejectReady(new Error("Native site startup timeout")), 5000);
-  try { return { port: await ready, close }; }
-  catch (error) { await close(); throw error; }
-  finally { clearTimeout(timer); }
-}
-
 function wire(server, path, { method = "GET", accept = "text/html" } = {}) {
   return new Promise((resolve, reject) => {
     const message = request({ host: "127.0.0.1", port: server.port, path, method, headers: { Accept: accept } }, response => {
@@ -71,6 +43,30 @@ function wire(server, path, { method = "GET", accept = "text/html" } = {}) {
   });
 }
 
+test("native preview exits cleanly on SIGTERM and releases its listener", { timeout: 10000 }, async () => {
+  const server = await serveStatic(outputs.static);
+  try {
+    assert.equal((await wire(server, "/")).status, 200);
+    assert.deepEqual(await server.close(), { code: 0, signal: null });
+    assert.deepEqual(await server.close(), { code: 0, signal: null });
+    await assert.rejects(wire(server, "/"));
+  } finally { await server.close(); }
+});
+
+test("native preview rejects invalid command-line options", { timeout: 10000 }, async () => {
+  for (const args of [
+    ["--unknown"],
+    ["--host"],
+    ["--host", "not-an-ip"],
+    ["--max-assets", "-1"],
+    ["--max-assets", "not-a-number"],
+    ["--max-total-bytes"],
+  ]) {
+    await assert.rejects(serveStatic(outputs.static, { args }),
+      /WEB_PREVIEW_|[Uu]sage|[Ii]nvalid|[Ee]xpected|[Uu]nknown/, args.join(" "));
+  }
+});
+
 test("native static-site manifests: declared assets, SPA negotiation, HEAD and private paths", { timeout: 30000 }, async () => {
   const fixture = await copy("spa");
   let server;
@@ -79,7 +75,7 @@ test("native static-site manifests: declared assets, SPA negotiation, HEAD and p
     const assets = JSON.parse(await readFile(join(fixture.artifact, "manifests/assets.json"), "utf8"));
     assets.workers = { compute: "/" + assets.entry };
     await writeFile(join(fixture.artifact, "manifests/assets.json"), JSON.stringify(assets));
-    server = await start(fixture.artifact);
+    server = await serveStatic(fixture.artifact);
     const entry = await wire(server, "/" + assets.entry);
     assert.equal(entry.status, 200);
     assert.equal(entry.headers["content-type"], "text/javascript; charset=utf-8");
@@ -127,7 +123,7 @@ for (const kind of ["static", "interactive"]) {
       await writeFile(join(fixture.artifact, "public/assets/stable.svg"), stable);
       assets.assets.push({ ...assets.assets.find(asset => asset.path === "favicon.svg"), path: "assets/stable.svg" });
       await writeFile(assetPath, JSON.stringify(assets));
-      server = await start(fixture.artifact);
+      server = await serveStatic(fixture.artifact);
       assert.equal((await wire(server, "/guide/")).status, 200);
       for (const path of ["/guide", "/guide/index.html", "/%67uide/", "/else/../guide/"]) {
         const response = await wire(server, path + "?x=a%20b&x=c");
@@ -188,16 +184,16 @@ test("native manifest loader rejects invalid mappings, duplicate JSON, escapes a
       await writeFile(join(directory, "assets.json"), await readFile(path));
       await rm(path); await symlink(join(directory, "assets.json"), path);
     }],
-    ["asset limit", async () => {}, [1, 67108864, 1048576, 8388608]],
-    ["total limit", async () => {}, [4096, 1, 1048576, 8388608]],
-    ["manifest limit", async () => {}, [4096, 67108864, 1, 8388608]],
-    ["response limit", async () => {}, [4096, 67108864, 1048576, 1]],
+    ["asset limit", async () => {}, ["--max-assets", "1"]],
+    ["total limit", async () => {}, ["--max-total-bytes", "1"]],
+    ["manifest limit", async () => {}, ["--max-manifest-bytes", "1"]],
+    ["response limit", async () => {}, ["--max-response-bytes", "1"]],
   ];
-  for (const [label, mutate, limits] of cases) {
+  for (const [label, mutate, args = []] of cases) {
     const fixture = await copy("static");
     try {
       await mutate(fixture);
-      await assert.rejects(start(fixture.artifact, limits), /WEB_SITE_|WEB_PUBLIC_/, label);
+      await assert.rejects(serveStatic(fixture.artifact, { args }), /WEB_SITE_|WEB_PUBLIC_/, label);
     } finally { await fixture.close(); }
   }
 });

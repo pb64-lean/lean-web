@@ -49,5 +49,5 @@ browser_test(
     name = "browser_test",
     size = "medium",
     src = "browser.test.mjs",
-    data = [":dist", "//runtime/Test:browser.mjs", "//bazel/lean_web/private:serve.mjs", "//bazel/lean_web/private:static-handler.mjs"],
+    data = [":dist", "//runtime/Test:browser.mjs", "//runtime/Test:preview"],
 )

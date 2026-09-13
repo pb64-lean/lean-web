@@ -1,7 +1,7 @@
 load("@aspect_rules_esbuild//esbuild:defs.bzl", "esbuild")
-load("@aspect_rules_js//js:defs.bzl", "js_binary")
 load("@aspect_rules_js//js:libs.bzl", "js_binary_lib")
 load("@aspect_rules_js//js:providers.bzl", "JsInfo")
+load("@bazel_skylib//rules:native_binary.bzl", "native_binary")
 load(":css.bzl", "CssInfo")
 
 visibility("//bazel/lean_web")
@@ -226,16 +226,13 @@ def static_site(name, entry, template, srcs = [], worker_entries = {}, source_ma
     )
 
 def _static_preview_impl(name, visibility, site, args, env, **kwargs):
-    js_binary(
+    native_binary(
         name = name,
         visibility = visibility,
-        entry_point = Label("//bazel/lean_web/private:serve.mjs"),
-        data = [site, Label("//bazel/lean_web/private:static-handler.mjs")],
-        fixed_args = ["$(rootpath %s)" % site],
-        args = args,
+        src = Label("//lean/Web/Server/Tool:preview"),
+        data = [site],
+        args = ["$(rootpath %s)" % site] + args,
         env = env,
-        node_options = ["--preserve-symlinks"],
-        copy_data_to_bin = False,
         **kwargs
     )
 
@@ -244,7 +241,7 @@ static_preview = macro(
     inherit_attrs = "common",
     attrs = {
         "site": attr.label(mandatory = True, allow_single_file = True, configurable = False),
-        "args": attr.string_list(),
+        "args": attr.string_list(configurable = False),
         "env": attr.string_dict(),
     },
 )

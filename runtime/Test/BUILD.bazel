@@ -1,6 +1,15 @@
 load("//bazel/lean_web:defs.bzl", "browser_test")
+load("@aspect_rules_js//js:defs.bzl", "js_library")
 
 exports_files(["browser.mjs"])
+
+js_library(
+    name = "preview",
+    testonly = True,
+    srcs = ["preview.mjs"],
+    data = ["//lean/Web/Server/Tool:preview"],
+    visibility = ["//integration:__subpackages__"],
+)
 
 browser_test(
     name = "browser_test",

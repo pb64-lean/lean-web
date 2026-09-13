@@ -241,6 +241,10 @@ lean_exe compiler_profile where
   srcDir := "lean/Web"
   root := `Compiler.Tool.Profile
 
+lean_exe static_preview where
+  srcDir := "lean/Web"
+  root := `Server.Tool.Preview
+
 lean_exe browser_test where
   srcDir := "lean/Web"
   root := `Browser.BrowserTest
@@ -352,10 +356,6 @@ lean_exe ssr_benchmark_native where
 lean_exe full_stack_fixture_server where
   srcDir := "integration"
   root := `FullStackFixture.Main
-
-lean_exe site_fixture_server where
-  srcDir := "integration"
-  root := `FullStackFixture.SiteMain
 
 lean_exe raw_fixture_native where
   srcDir := "integration"

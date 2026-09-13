@@ -73,7 +73,7 @@ browser_test(
     name = "browser_test",
     size = "medium",
     src = "browser.test.mjs",
-    data = [":dist", "inspector.html", "//runtime:browser", "//runtime:inspector.test.mjs", "//bazel/lean_web/private:serve.mjs", "//bazel/lean_web/private:static-handler.mjs", "//runtime/Test:browser.mjs"],
+    data = [":dist", "inspector.html", "//runtime:browser", "//runtime:inspector.test.mjs", "//runtime/Test:preview", "//runtime/Test:browser.mjs"],
 )
 
 lean_library(

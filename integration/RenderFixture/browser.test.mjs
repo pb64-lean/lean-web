@@ -1,16 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { browserTools } from "../../runtime/Test/browser.mjs";
-import { serveStatic } from "../../bazel/lean_web/private/serve.mjs";
+import { serveStatic } from "../../runtime/Test/preview.mjs";
 import { copyArtifact } from "./test-utils.mjs";
 
 const tools = await browserTools();
 for (const engine of ["chromium", "firefox", "webkit"]) {
-  test(`${engine}: static direct navigation and optional hydrated island`, async () => {
+  test(`${engine}: static direct navigation and optional hydrated island`, async t => {
     const staticArtifact = await copyArtifact(new URL("static", import.meta.url));
     const interactiveArtifact = await copyArtifact(new URL("interactive", import.meta.url));
     const staticSite = await serveStatic(staticArtifact.directory);
+    t.after(() => staticSite.close());
     const interactive = await serveStatic(interactiveArtifact.directory);
+    t.after(() => interactive.close());
     const browser = await tools[engine].launch({ headless: true });
     try {
       const page = await browser.newPage();

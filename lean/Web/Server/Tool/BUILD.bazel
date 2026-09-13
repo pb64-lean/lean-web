@@ -1,0 +1,13 @@
+load("@rules_lean//lean:defs.bzl", "lean_binary")
+
+lean_binary(
+    name = "preview",
+    srcs = ["Preview.lean"],
+    strip_module_prefix = "lean/Web",
+    deps = ["//lean/Web/Server/Native"],
+    visibility = [
+        "//:__pkg__",
+        "//bazel/lean_web/private:__pkg__",
+        "//runtime/Test:__pkg__",
+    ],
+)

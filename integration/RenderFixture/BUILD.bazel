@@ -81,12 +81,12 @@ js_test(
     node_options = ["--preserve-symlinks"],
     entry_point = "pages.test.mjs",
     data = [":native", ":program", ":static", ":interactive", ":client", "home.json", "guide.json", "cafe.json", "icon.svg", "test-utils.mjs",
-        "//lean/Web/Compiler/Tool:profile", "//bazel/lean_web/private:pages.mjs", "//bazel/lean_web/private:formats.mjs", "//bazel/lean_web/private:serve.mjs", "//bazel/lean_web/private:static-handler.mjs", "//runtime:lean"],
+        "//lean/Web/Compiler/Tool:profile", "//bazel/lean_web/private:pages.mjs", "//bazel/lean_web/private:formats.mjs", "//runtime/Test:preview", "//runtime:lean"],
 )
 
 browser_test(
     name = "browser_test",
     size = "medium",
     src = "browser.test.mjs",
-    data = [":static", ":interactive", "test-utils.mjs", "//bazel/lean_web/private:serve.mjs", "//bazel/lean_web/private:static-handler.mjs", "//runtime/Test:browser.mjs"],
+    data = [":static", ":interactive", "test-utils.mjs", "//runtime/Test:preview", "//runtime/Test:browser.mjs"],
 )

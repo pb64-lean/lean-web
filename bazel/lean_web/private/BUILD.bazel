@@ -16,17 +16,6 @@ exports_files(
 )
 
 exports_files(
-    ["serve.mjs", "static-handler.mjs"],
-    visibility = [
-        "//integration/BrowserFixture:__pkg__",
-        "//integration/DevFixture:__pkg__",
-        "//integration/RenderFixture:__pkg__",
-        "//integration/RouteFixture:__pkg__",
-        "//integration/SourceMapFixture:__pkg__",
-    ],
-)
-
-exports_files(
     ["formats.mjs"],
     visibility = ["//integration/BrowserFixture:__pkg__", "//integration/RenderFixture:__pkg__"],
 )
