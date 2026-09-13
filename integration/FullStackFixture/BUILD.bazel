@@ -2,7 +2,6 @@ load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library")
 load("//build:javascript.bzl", "lean_js_module")
 load("//build:site.bzl", "static_site")
 load("//build:native-server.bzl", "native_server")
-load("//build:release.bzl", "release")
 load("//build:browser.bzl", "browser_test")
 
 load("@aspect_rules_js//js:defs.bzl", "js_test")
@@ -64,12 +63,6 @@ native_server(
     site = ":client",
 )
 
-release(
-    name = "release",
-    artifact = ":deployment",
-    checks = [":deployment_test", ":assembly_test"],
-)
-
 browser_test(
     name = "browser_test",
     size = "medium",
@@ -92,7 +85,7 @@ js_test(
     entry_point = "//build:native-server.test.mjs",
     data = [
         ":deployment_link", ":deployment", "//build:native-server.mjs", "//runtime:version.mjs",
-        "//lean/Web/Compiler/Tool:profile", "//:assurance_manifest",
+        "//lean/Web/Compiler/Tool:profile",
         "//lean/Web/Test:web_test",
         "@lean_web_native_runtime//:runtime.json", "@lean_web_native_runtime//:files",
         "@lean_web_native_runtime//:notices",

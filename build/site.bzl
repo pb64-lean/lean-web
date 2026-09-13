@@ -122,7 +122,6 @@ def _static_site_impl(ctx):
         "sourceMaps": ctx.attr.source_maps,
         "publishSourceMaps": ctx.attr.publish_source_maps,
         "hydrationSchemas": [json.decode(value) for value in ctx.attr.hydration_schemas],
-        "assurance": [file.path for file in ctx.files.assurance if file.extension == "json"],
     }))
     js_binary_lib.run_binary_action(
         ctx,
@@ -131,7 +130,7 @@ def _static_site_impl(ctx):
         arguments = [specification.path],
         env = {"JS_BINARY__NO_CD_BINDIR": "1"},
         inputs = [specification, ctx.file.sources_info, ctx.file.workers, ctx.file.worker_module, ctx.file.template] +
-            public_files + ctx.files.srcs + ctx.files.browser_bundle + ctx.files.worker_bundle + ctx.files.assurance,
+            public_files + ctx.files.srcs + ctx.files.browser_bundle + ctx.files.worker_bundle,
         tools = [ctx.attr._profile[DefaultInfo].files_to_run, ctx.file._esbuild],
         outputs = [output],
         mnemonic = "LeanWebStaticSite",
@@ -149,7 +148,6 @@ _static_site = rule(
         "workers": attr.label(allow_single_file = True, mandatory = True),
         "worker_module": attr.label(allow_single_file = True, mandatory = True),
         "public_assets": attr.label_keyed_string_dict(allow_files = True),
-        "assurance": attr.label(allow_files = True, default = Label("//:assurance_manifest")),
         "source_maps": attr.bool(),
         "publish_source_maps": attr.bool(),
         "hydration_schemas": attr.string_list(),
@@ -163,8 +161,9 @@ def static_site(name, entry, template, srcs = [], worker_entries = {}, source_ma
                 hydration_schemas = [], **kwargs):
     if publish_source_maps and not source_maps:
         fail("Publishing source maps requires source map generation")
-    kwargs.setdefault("testonly", True)
-    internal = {"testonly": kwargs["testonly"], "tags": kwargs.get("tags", []), "visibility": ["//visibility:private"]}
+    internal = {"tags": kwargs.get("tags", []), "visibility": ["//visibility:private"]}
+    if "testonly" in kwargs:
+        internal["testonly"] = kwargs["testonly"]
     _site_inputs(
         name = name + "_inputs",
         entry = entry,
@@ -225,7 +224,6 @@ def static_site(name, entry, template, srcs = [], worker_entries = {}, source_ma
     )
 
 def static_preview(name, site, **kwargs):
-    kwargs.setdefault("testonly", True)
     js_binary(
         name = name,
         entry_point = Label("//build:serve.mjs"),

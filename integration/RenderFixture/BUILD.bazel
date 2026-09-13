@@ -77,7 +77,7 @@ js_test(
     node_options = ["--preserve-symlinks"],
     entry_point = "pages.test.mjs",
     data = [":native", ":program", ":static", ":interactive", ":client", "home.json", "guide.json", "cafe.json", "icon.svg", "test-utils.mjs",
-        "//lean/Web/Compiler/Tool:profile", "//:assurance_manifest", "//build:pages.mjs", "//build:formats.mjs", "//build:serve.mjs", "//build:static-handler.mjs", "//runtime:lean"],
+        "//lean/Web/Compiler/Tool:profile", "//build:pages.mjs", "//build:formats.mjs", "//build:serve.mjs", "//build:static-handler.mjs", "//runtime:lean"],
 )
 
 browser_test(

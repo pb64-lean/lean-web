@@ -184,7 +184,6 @@ dist/
     assets.json
     routes.json
     build.json
-    assurance.json
 ```
 
 `index.html` is required for an SPA preset; generated routes may have separate
@@ -1146,10 +1145,10 @@ uncovered imported modules.
 
 An assurance output must list checked theorem names/types, transitive axioms,
 runtime-sensitive definitions, foreign boundaries, target/compiler/runtime
-versions, and the selected compatibility profile. The existing
-`//:assurance_manifest` output remains an input to release assembly; a build
-report may add browser/backend information without pretending that the native
-assurance tool inspects generated JavaScript or the DOM.
+versions, and the selected compatibility profile. `//:assurance` checks the
+policy, and `//:assurance_manifest` exposes its reports independently of artifact
+assembly. A build report may add browser/backend information without implying
+that the native assurance tool inspects generated JavaScript or the DOM.
 
 Lean permits execution behavior that deserves separate attention, including
 `partial`, `unsafe`, and panicking operations. Checked termination alone does not

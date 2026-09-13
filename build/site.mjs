@@ -127,5 +127,3 @@ await json("routes.json", { mode: "spa", fallback: "index.html", exclude: ["/ass
 await json("build.json", { ...profile, hydrationSchemas: hydrationSchemas(configuration.hydrationSchemas), workers, esbuild,
   sourceMaps: maps.map(([path]) => ({ path: (configuration.publishSourceMaps ? "public/" : "maps/") + outputPath(path),
     published: Boolean(configuration.publishSourceMaps) })) });
-if (configuration.assurance.length !== 1) throw new Error("site requires one JSON assurance report");
-await copyFile(configuration.assurance[0], join(manifestDir, "assurance.json"));

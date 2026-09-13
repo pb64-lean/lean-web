@@ -18,7 +18,6 @@ const base = {
   profile: file("../../lean/Web/Compiler/Tool/profile"),
   pages: [{ input: file("home.json"), route: "/" }, { input: file("guide.json"), route: "/guide/" }],
   publicAssets: [{ from: file("icon.svg"), to: "favicon.svg" }],
-  assurance: [file("static/manifests/assurance.json")],
 };
 
 async function contents(directory, prefix = "") {

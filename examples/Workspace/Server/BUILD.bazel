@@ -5,7 +5,6 @@ package(default_visibility = ["//visibility:public"])
 
 filegroup(
     name = "site_runtime",
-    testonly = True,
     data = ["//examples/Workspace:dist"],
 )
 
@@ -18,7 +17,6 @@ lean_library(
 
 lean_binary(
     name = "main",
-    testonly = True,
     srcs = ["Main.lean"],
     strip_module_prefix = "examples",
     deps = [":Native"],

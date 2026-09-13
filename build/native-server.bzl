@@ -243,7 +243,6 @@ def _native_server_impl(ctx):
         "runtimeFiles": [{"from": file.path, "to": _source_path(file)} for file in ctx.files._runtime_files],
         "noticeFiles": [{"from": file.path, "to": _source_path(file)} for file in ctx.files._notices],
         "profile": ctx.executable._profile.path,
-        "assurance": [file.path for file in ctx.files.assurance if file.extension == "json"],
     }))
     js_binary_lib.run_binary_action(
         ctx,
@@ -252,7 +251,7 @@ def _native_server_impl(ctx):
         use_default_shell_env = True,
         arguments = [specification.path],
         inputs = depset([specification, ctx.executable.executable,
-            ctx.file._runtime_manifest] + ctx.files._runtime_files + ctx.files._notices + ctx.files.site + ctx.files.assurance),
+            ctx.file._runtime_manifest] + ctx.files._runtime_files + ctx.files._notices + ctx.files.site),
         tools = [ctx.attr._profile[DefaultInfo].files_to_run],
         outputs = [output],
         mnemonic = "LeanWebNativeServer",
@@ -265,7 +264,6 @@ _native_server = rule(
     attrs = {
         "executable": attr.label(executable = True, cfg = "target", mandatory = True),
         "site": attr.label(allow_single_file = True),
-        "assurance": attr.label(allow_files = True, default = Label("//:assurance_manifest")),
         "_runtime_manifest": attr.label(allow_single_file = True, default = Label("@lean_web_native_runtime//:runtime.json")),
         "_runtime_files": attr.label(default = Label("@lean_web_native_runtime//:files")),
         "_notices": attr.label(default = Label("@lean_web_native_runtime//:notices")),
@@ -275,7 +273,6 @@ _native_server = rule(
 )
 
 def native_server(name, executable, **kwargs):
-    if "testonly" not in kwargs:
-        kwargs["testonly"] = True
-    _native_link(name = name + "_link", executable = executable, testonly = kwargs["testonly"])
+    internal = {"testonly": kwargs["testonly"]} if "testonly" in kwargs else {}
+    _native_link(name = name + "_link", executable = executable, **internal)
     _native_server(name = name, executable = ":" + name + "_link", **kwargs)

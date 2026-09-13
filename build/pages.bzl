@@ -30,7 +30,6 @@ def _static_pages_impl(ctx):
         "clientSite": ctx.file.client_site.path if ctx.file.client_site else None,
         "clientRoutes": ctx.attr.client_routes,
         "profile": ctx.executable._profile.path,
-        "assurance": [file.path for file in ctx.files.assurance if file.extension == "json"],
     }))
     js_binary_lib.run_binary_action(
         ctx,
@@ -38,7 +37,7 @@ def _static_pages_impl(ctx):
         env = {"JS_BINARY__NO_CD_BINDIR": "1"},
         use_default_shell_env = True,
         arguments = [specification.path],
-        inputs = depset(inputs + ctx.files.assurance + [specification]),
+        inputs = depset(inputs + [specification]),
         tools = [ctx.attr.renderer[DefaultInfo].files_to_run, ctx.attr._profile[DefaultInfo].files_to_run],
         outputs = [output],
         execution_requirements = {"block-network": "1"},
@@ -46,7 +45,7 @@ def _static_pages_impl(ctx):
     )
     return [DefaultInfo(files = depset([output]), runfiles = ctx.runfiles(files = [output]))]
 
-_static_pages = rule(
+static_pages = rule(
     implementation = _static_pages_impl,
     attrs = {
         "renderer": attr.label(executable = True, cfg = "exec", mandatory = True),
@@ -54,13 +53,7 @@ _static_pages = rule(
         "client_site": attr.label(allow_single_file = True),
         "client_routes": attr.string_list(),
         "public_assets": attr.label_keyed_string_dict(allow_files = True),
-        "assurance": attr.label(allow_files = True, default = Label("//:assurance_manifest")),
         "_builder": attr.label(executable = True, cfg = "exec", default = Label("//build:pages_builder")),
         "_profile": attr.label(executable = True, cfg = "exec", default = Label("//lean/Web/Compiler/Tool:profile")),
     },
 )
-
-def static_pages(name, **kwargs):
-    if "testonly" not in kwargs:
-        kwargs["testonly"] = True
-    _static_pages(name = name, **kwargs)

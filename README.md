@@ -55,7 +55,6 @@ bazel test //...
 | `//integration/FullStackFixture:browser_test` | Native SSR, same-origin typed API calls, hydration, and shutdown |
 | `//integration/FullStackFixture:site_test` | Native hosting of asset and page manifests |
 | `//integration/WorkerFixture:browser_test` | Typed worker calls, transfer ownership, restart, and cancellation |
-| `//integration/ReleaseFixture:release_test` | Artifact-bound checks and rejection of a failing release |
 | `//lean/Web/Render:model_test` | HTML serialization, parser contexts, and typed startup envelopes |
 | `//integration/HydrationFixture:browser_test` | Draft adoption, startup validation, and independent islands |
 | `//integration/RenderFixture:pages_test` | Deterministic native pages, declared inputs, and asset manifests |
@@ -369,24 +368,20 @@ bazel run //integration/BrowserFixture:preview -- 8080
 
 `static_site` and `static_preview` are defined in
 [`build/site.bzl`](build/site.bzl). The site contains `public/` with hashed modules,
-CSS, and assets, plus private build, route, asset, and assurance manifests.
+CSS, and assets, plus private build, route, and asset manifests.
 Use `public_assets = {"icon.svg": "assets/icon.svg"}` for template-linked files that need stable public paths; these files use revalidation caching.
 Serve only `public/`; the preview command applies the route manifest, including
 HTML fallback for direct navigation and exclusions for assets and APIs.
-Assembly targets default to Bazel's `testonly` attribute because the pinned
-assurance report is produced by a test target; their output is deployable.
 
-Use `release` from [`build/release.bzl`](build/release.bzl) for a checked deployment
-directory. Its `artifact` is one assembled site or server, and every `checks`
-target must be a test that depends on that artifact. `bazel run :release -- OUTPUT`
-runs those tests and the exact framework assurance target with strict lockfiles,
-compares the included assurance report, and copies the tested bytes only after
-all checks pass. The private `manifests/release.json` identifies the checks and
-file hashes. Existing output directories are rejected. Deployment must retain
-old referenced hashed assets for its configured cache lifetime.
-Release commands ignore Bazel rc files so build and test settings agree. Select
-shared settings explicitly with `build_options`, such as
-`["--compilation_mode=opt", "--jobs=4"]`; the release manifest includes them.
+Build artifacts and run their tests directly with Bazel. For example:
+
+```sh
+bazel build //integration/FullStackFixture:deployment
+bazel test //integration/FullStackFixture:deployment_test //integration/FullStackFixture:assembly_test //:assurance
+```
+
+Copy the artifact from `bazel-bin/` for deployment. Keep build and test options
+consistent, and retain referenced hashed assets for their configured cache lifetime.
 
 Browser tests use Playwright 1.50.1 with pinned Chromium 133.0.6943.16, Firefox
 134.0, and WebKit 18.2. The validated host is Linux x86-64 using the pinned Nix
@@ -466,8 +461,8 @@ a finite route list. Its native renderer receives `INPUT_JSON CANONICAL_ROUTE`
 and writes JSON `{format: 1, route, title, language, body, client}` to stdout;
 construct `body` with `Web.Render`. Supply time, locale, randomness, and fetched
 data as inputs. Optional `client_site` and `client_routes` attach a `static_site`
-bundle only to declared interactive pages. Publish `public/`; input hashes,
-build metadata, and assurance output remain private. Source maps are private
+bundle only to declared interactive pages. Publish `public/`; input hashes and
+build metadata remain private. Source maps are private
 unless publication is explicitly enabled. See
 [`RenderFixture`](integration/RenderFixture/BUILD.bazel).
 
@@ -520,7 +515,7 @@ loader and libraries require no Lean or Nix installation. `server/`, `runtime/`,
 `licenses/`, and `manifests/` remain private. Build metadata lists hashes, runtime
 dependencies, compatibility fields, and initialization mode; `licenses.json`
 describes the accompanying notices. Assembly rejects executable Lean development
-tooling in the application output. Native release entries must use runtime imports;
+tooling in the application output. Native entry points must use runtime imports;
 entries whose imported initializers require Lean tooling are rejected with the
 reachable symbol, including legacy umbrella `Web` or `Lean.*` tooling imports.
 

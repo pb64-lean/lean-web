@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFile, mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { gzipSync } from "node:zlib";
@@ -161,8 +161,6 @@ export async function buildPages(configuration) {
   await json("build.json", { ...profile, mode: "static", sourceMaps, workers,
     hydrationSchemas: hydrationSchemas([...selectedSchemas.values()]) });
   await json("inputs.json", { format: 1, pages: inputs });
-  if (!Array.isArray(configuration.assurance) || configuration.assurance.length !== 1) throw new Error("Static pages require one JSON assurance report");
-  await copyFile(configuration.assurance[0], join(manifestDir, "assurance.json"));
 }
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {

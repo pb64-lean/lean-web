@@ -215,8 +215,6 @@ exec "$artifact/${loader}" --inhibit-cache --library-path "$artifact/runtime" "$
     await copyFile(join(site, "manifests/routes.json"), join(manifests, "routes.json"));
     await json(join(manifests, "client-build.json"), { ...client, sourceMaps: (client.sourceMaps ?? []).filter(map => map.published) });
   }
-  if (configuration.assurance.length !== 1) fail("one JSON assurance report is required");
-  await copyFile(configuration.assurance[0], join(manifests, "assurance.json"));
   const noticeInputs = new Map((configuration.noticeFiles ?? []).map(file => [file.to, file.from]));
   const packageSource = noticeInputs.get("notices/packages.json");
   if (!packageSource) fail("pinned runtime license metadata is required");

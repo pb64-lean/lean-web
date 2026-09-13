@@ -40,8 +40,7 @@ async function contents(directory, path = "") {
 
 async function fixture() {
   const directory = await mkdtemp(join(tmpdir(), "lean-web-native-assembly-"));
-  const site = join(directory, "site"), assurance = join(directory, "assurance.json");
-  await writeFile(assurance, '{"fixture":true}');
+  const site = join(directory, "site");
   await mkdir(join(site, "manifests"), { recursive: true });
   await mkdir(join(site, "public/assets"), { recursive: true });
   await mkdir(join(site, "maps/assets"), { recursive: true });
@@ -55,7 +54,7 @@ async function fixture() {
     assets: files.map(([path, body, immutable]) => ({ path, bytes: body.length, sha256: sha256(body), gzipBytes: 0, immutable })) }));
   await writeFile(join(site, "manifests/routes.json"), JSON.stringify({ mode: "spa", fallback: "index.html", exclude: ["/assets/", "/api/"], methods: ["GET", "HEAD"], accepts: "text/html" }));
   await writeFile(join(site, "manifests/build.json"), JSON.stringify({ ...profile, sourceMaps: [{ path: "maps/assets/app.ABC.mjs.map", published: false }] }));
-  return { directory, site, config: { executable: binary, runtimeManifest, runtimeFiles, noticeFiles, profile: profileTool, site, assurance: [assurance] },
+  return { directory, site, config: { executable: binary, runtimeManifest, runtimeFiles, noticeFiles, profile: profileTool, site },
     close: () => rm(directory, { recursive: true, force: true }) };
 }
 
@@ -85,7 +84,7 @@ test("native assembly is reproducible and includes only declared public files an
     const list = execFileSync(join(first, manifest.loader), ["--inhibit-cache", "--library-path", join(first, "runtime"), "--list", join(first, "server/main")], { encoding: "utf8", env: { PATH: "" } });
     assert.ok(!list.includes("=> /nix/"), list);
     assert.deepEqual((await contents(join(first, "public"))).map(([path]) => path), ["assets/app.ABC.mjs", "index.html"]);
-    for (const path of ["maps", "public/unlisted-private.txt", "server/config.json", "bin/lean"]) await assert.rejects(access(join(first, path)));
+    for (const path of ["maps", "public/unlisted-private.txt", "server/config.json", "bin/lean", "manifests/assurance.json"]) await assert.rejects(access(join(first, path)));
     assert.deepEqual(JSON.parse(await readFile(join(first, "manifests/client-build.json"), "utf8")).sourceMaps, []);
     const licenses = JSON.parse(await readFile(join(first, "manifests/licenses.json"), "utf8"));
     assert.deepEqual(Object.keys(licenses).sort(), ["gcc", "glibc", "gmp", "lean", "libuv"]);
