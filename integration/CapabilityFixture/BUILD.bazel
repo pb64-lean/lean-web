@@ -28,7 +28,7 @@ lean_js_module(
     ]},
     deps = [":Program", "//lean/Web/Browser:Exports"],
     effect_providers = {"Web.Integration.CapabilityFixture.provider": ["interpreter.mjs", "createInterpreter"]},
-    effect_srcs = ["interpreter.mjs"],
+    effect_srcs = ["interpreter.mjs", "operations.mjs"],
     runtime_module = "../../runtime/lean.mjs",
     js_deps = ["//runtime:lean"],
     source_map = True,
@@ -56,7 +56,7 @@ lean_js_module(
     exports = {"task": "Web.Integration.CapabilityFixture.task"},
     deps = [":Program"],
     effect_providers = {"Web.Integration.CapabilityFixture.provider": ["interpreter.mjs", "createInterpreter"]},
-    effect_srcs = ["interpreter.mjs"],
+    effect_srcs = ["interpreter.mjs", "operations.mjs"],
     tags = ["manual"],
 )
 
@@ -66,7 +66,7 @@ lean_js_module(
     exports = {"task": "Web.Integration.CapabilityFixture.task"},
     deps = [":Program"],
     effect_providers = {"Web.Integration.CapabilityFixture.provider": ["interpreter.mjs", "absent"]},
-    effect_srcs = ["interpreter.mjs"],
+    effect_srcs = ["interpreter.mjs", "operations.mjs"],
     tags = ["manual"],
 )
 
@@ -77,5 +77,36 @@ lean_js_module(
     deps = [":Program"],
     effect_providers = {"Web.Integration.CapabilityFixture.provider": ["server-interpreter.mjs", "createInterpreter"]},
     effect_srcs = ["server-interpreter.mjs"],
+    tags = ["manual"],
+)
+
+lean_js_module(
+    name = "missing_import",
+    imports = ["CapabilityFixture.Program"],
+    exports = {"task": "Web.Integration.CapabilityFixture.task"},
+    deps = [":Program"],
+    effect_providers = {"Web.Integration.CapabilityFixture.provider": ["interpreter.mjs", "createInterpreter"]},
+    effect_srcs = ["interpreter.mjs"],
+    tags = ["manual"],
+)
+
+lean_js_module(
+    name = "worker_node_import",
+    target = "worker",
+    imports = ["CapabilityFixture.Program"],
+    exports = {"task": "Web.Integration.CapabilityFixture.task"},
+    deps = [":Program"],
+    effect_providers = {"Web.Integration.CapabilityFixture.provider": ["server-interpreter.mjs", "createInterpreter"]},
+    effect_srcs = ["server-interpreter.mjs"],
+    tags = ["manual"],
+)
+
+lean_js_module(
+    name = "undeclared_import",
+    imports = ["CapabilityFixture.Program"],
+    exports = {"task": "Web.Integration.CapabilityFixture.task"},
+    deps = [":Program"],
+    effect_providers = {"Web.Integration.CapabilityFixture.provider": ["absolute-interpreter.mjs", "createInterpreter"]},
+    effect_srcs = ["absolute-interpreter.mjs", "interpreter.mjs", "operations.mjs"],
     tags = ["manual"],
 )

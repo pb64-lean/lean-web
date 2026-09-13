@@ -1,9 +1,11 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library")
-load("@aspect_rules_js//js:libs.bzl", "js_binary_lib")
 load("@bazel_lib//lib:copy_file.bzl", "COPY_FILE_TOOLCHAINS", "copy_file_action")
 load("@rules_lean//lean:defs.bzl", "lean_binary")
 
 visibility("//bazel/lean_web")
+
+_RuntimeFilesInfo = provider(fields = ["sources"])
+_JQ_TOOLCHAIN = Label("@jq.bzl//jq/toolchain:type")
 
 def _import_name(value):
     if not value or any([not part or "«" in part or "»" in part or "\n" in part for part in value.split(".")]):
@@ -26,7 +28,7 @@ def _emitter_source_impl(ctx):
         "{ name := String.toName %s, runtimeSymbol := %s, domain := .%s }" % (json.encode(symbol), json.encode(binding[0]), binding[1])
         for symbol, binding in ctx.attr.foreign_bindings.items()
     ])
-    available = {_source_path(file): file for file in ctx.files.effect_srcs}
+    available = ctx.attr.effect_files[_RuntimeFilesInfo].sources if ctx.attr.effect_files else {}
     providers = []
     required = []
     for symbol, binding in ctx.attr.effect_providers.items():
@@ -38,7 +40,7 @@ def _emitter_source_impl(ctx):
             source = external[0]
         module = "./" + ctx.attr.effect_directory + "/" + source
         providers.append("{ name := String.toName %s, module := %s, exportName := %s }" % (json.encode(symbol), json.encode(module), json.encode(binding[1])))
-        required.append({"source": source, "export": binding[1]})
+        required.append("export {%s as factory%d} from %s;\n" % (json.encode(binding[1]), len(required), json.encode(module)))
     compiler = "compileEnvironmentMapped" if ctx.attr.source_map else "compileEnvironment"
     output_argument = " " + json.encode(ctx.attr.module_file) if ctx.attr.source_map else ""
     value = "artifact.source" if ctx.attr.source_map else "artifact"
@@ -70,23 +72,40 @@ def main (arguments : List String) : IO Unit := do
 """ % (imports, "".join([_import_name(name) + " ++ " for name in ctx.attr.export_sets]), exports,
        compiler, output_argument, json.encode(ctx.attr.runtime_module), ctx.attr.target, bindings, ", ".join(providers),
        _names(ctx.attr.initializers), _names(ctx.attr.foreign_callbacks), value, extra, write)
-    if ctx.outputs.effects:
+    if required:
         template = ctx.actions.declare_file(ctx.outputs.out.basename[:-len(".lean")] + ".template", sibling = ctx.outputs.out)
+        entry = ctx.actions.declare_file(ctx.label.name + ".effects.mjs")
+        checked = ctx.actions.declare_file(ctx.label.name + ".checked.mjs")
+        metadata = ctx.actions.declare_file(ctx.label.name + ".metadata.json")
         ctx.actions.write(template, source)
-        ctx.actions.write(ctx.outputs.effects, json.encode({
-            "target": ctx.attr.target,
-            "required": required,
-            "files": [{"source": file.path, "path": path} for path, file in available.items()],
-        }))
-        js_binary_lib.run_binary_action(
-            ctx,
-            executable = ctx.attr._checker[DefaultInfo].files_to_run,
-            env = {"JS_BINARY__NO_CD_BINDIR": "1"},
-            use_default_shell_env = True,
-            arguments = [ctx.outputs.effects.path, ctx.file._esbuild.path, template.path, ctx.outputs.out.path],
-            inputs = [ctx.outputs.effects, ctx.file._esbuild, template] + ctx.files.effect_srcs,
-            outputs = [ctx.outputs.out],
+        ctx.actions.write(entry, "".join(required))
+        inputs = [entry] + available.values()
+        args = ctx.actions.args()
+        args.add(entry)
+        args.add_all(["--bundle", "--format=esm", "--platform=browser", "--log-level=error", "--preserve-symlinks", "--tsconfig-raw={}"])
+        args.add(checked, format = "--outfile=%s")
+        args.add(metadata, format = "--metafile=%s")
+        ctx.actions.run(
+            executable = ctx.file._esbuild,
+            arguments = [args],
+            inputs = inputs,
+            outputs = [checked, metadata],
             mnemonic = "LeanEffectSources",
+        )
+        jq = ctx.toolchains[_JQ_TOOLCHAIN].jqinfo.bin
+        # The emitter source depends on these checks even with --norun_validations.
+        ctx.actions.run_shell(
+            tools = [jq],
+            inputs = [metadata, template],
+            outputs = [ctx.outputs.out],
+            arguments = [jq.path, ctx.outputs.out.path, "--exit-status", "--join-output",
+                         "--argjson", "allowed", json.encode([file.path for file in inputs]),
+                         "--rawfile", "source", template.path,
+                         'if ((.inputs | keys) - $allowed | length) == 0 then $source else error("Effect provider imported an undeclared source") end',
+                         metadata.path],
+            command = 'tool="$1"; output="$2"; shift 2; "$tool" "$@" > "$output"',
+            mnemonic = "LeanEffectInputs",
+            toolchain = _JQ_TOOLCHAIN,
         )
     else:
         ctx.actions.write(ctx.outputs.out, source)
@@ -102,27 +121,28 @@ _emitter_source = rule(
         "target": attr.string(mandatory = True, values = ["browser", "worker"]),
         "foreign_bindings": attr.string_list_dict(),
         "effect_providers": attr.string_list_dict(),
-        "effect_srcs": attr.label_list(allow_files = True),
+        "effect_files": attr.label(providers = [_RuntimeFilesInfo]),
         "effect_directory": attr.string(),
         "initializers": attr.string_list(),
         "foreign_callbacks": attr.string_list(),
         "module_file": attr.string(mandatory = True),
         "source_map": attr.bool(),
         "out": attr.output(mandatory = True),
-        "effects": attr.output(),
-        "_checker": attr.label(executable = True, cfg = "exec", default = Label("//bazel/lean_web/private:javascript_check")),
         "_esbuild": attr.label(allow_single_file = True, cfg = "exec", default = Label("@aspect_rules_esbuild//esbuild:resolved_toolchain")),
     },
+    toolchains = [_JQ_TOOLCHAIN],
 )
 
 def _runtime_files_impl(ctx):
-    outputs = []
+    outputs = {}
     sources = {_source_path(source): source for source in ctx.files.srcs}
-    for source in sources.values():
-        output = ctx.actions.declare_file(ctx.attr.directory + "/" + (_source_path(source) if ctx.attr.preserve_paths else source.basename))
+    for path, source in sources.items():
+        if source.is_directory or path.startswith("/") or any([part in ["", ".", ".."] for part in path.split("/")]):
+            fail("Runtime source must be a file with a workspace relative path: " + path)
+        output = ctx.actions.declare_file(ctx.attr.directory + "/" + (path if ctx.attr.preserve_paths else source.basename))
         copy_file_action(ctx, source, output)
-        outputs.append(output)
-    return [DefaultInfo(files = depset(outputs))]
+        outputs[path] = output
+    return [DefaultInfo(files = depset(outputs.values())), _RuntimeFilesInfo(sources = outputs)]
 
 _runtime_files = rule(
     implementation = _runtime_files_impl,
@@ -181,14 +201,13 @@ def lean_js_module(name, imports, exports, deps, export_sets = [], runtime_modul
         target = target,
         foreign_bindings = foreign_bindings,
         effect_providers = effect_providers,
-        effect_srcs = effect_srcs,
+        effect_files = ":" + effect_directory if effect_srcs else None,
         effect_directory = effect_directory,
         initializers = initializers,
         foreign_callbacks = foreign_callbacks,
         module_file = name + ".mjs",
         source_map = source_map,
         out = name + "_Emit.lean",
-        effects = name + "_effects.json" if effect_providers else None,
         visibility = ["//visibility:private"],
         tags = tags,
     )

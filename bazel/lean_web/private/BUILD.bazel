@@ -16,12 +16,6 @@ exports_files(
 )
 
 js_binary(
-    name = "javascript_check",
-    entry_point = "javascript-check.mjs",
-    node_options = ["--preserve-symlinks"],
-)
-
-js_binary(
     name = "site_builder",
     entry_point = "site.mjs",
     data = ["formats.mjs", "//runtime:version"],
@@ -46,18 +40,6 @@ js_binary(
     entry_point = "native-server.mjs",
     data = ["//runtime:version"],
     node_options = ["--preserve-symlinks"],
-)
-
-js_test(
-    name = "javascript_check_test",
-    size = "small",
-    entry_point = "javascript-check.test.mjs",
-    data = [":javascript_check", "@aspect_rules_esbuild//esbuild:resolved_toolchain"],
-    no_copy_to_bin = ["@aspect_rules_esbuild//esbuild:resolved_toolchain"],
-    env = {
-        "CHECKER": "$(rootpath :javascript_check)",
-        "ESBUILD_BINARY": "$(rootpath @aspect_rules_esbuild//esbuild:resolved_toolchain)",
-    },
 )
 
 js_test(
