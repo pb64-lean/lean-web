@@ -1,6 +1,7 @@
+load("@aspect_rules_js//js:defs.bzl", "js_test")
+load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
 load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library")
 load("//bazel/lean_web:defs.bzl", "browser_test", "lean_js_module")
-load("@aspect_rules_js//js:defs.bzl", "js_test")
 
 lean_library(
     name = "Program",
@@ -26,8 +27,9 @@ genrule(
 
 lean_js_module(
     name = "program",
-    imports = ["SyntaxFixture.Program", "Browser.Exports"],
     export_sets = ["Web.Browser.exports"],
+    imports = ["SyntaxFixture.Program", "Browser.Exports"],
+    runtime_module = "../../runtime/lean.mjs",
     exports = {
         "appInit": "Web.Integration.SyntaxFixture.appInit",
         "appView": "Web.Integration.SyntaxFixture.appView",
@@ -41,25 +43,82 @@ lean_js_module(
         "actionName": "Web.Integration.SyntaxFixture.actionName",
         "resultValues": "Web.Integration.SyntaxFixture.resultValues",
     },
-    runtime_module = "../../runtime/lean.mjs",
     deps = [":Program", "//lean/Web/Browser:Exports"],
 )
 
 js_test(
     name = "roundtrip_test",
     size = "small",
+    data = [
+        ":native_values",
+        ":program",
+        ":roundtrip_test_ts",
+        "//runtime:browser",
+    ],
     entry_point = "roundtrip.test.mjs",
-    data = [":native_values", ":program", "//runtime:browser"],
 )
 
 filegroup(
     name = "site",
-    srcs = ["index.html", "main.mjs", ":program", "//runtime:browser"],
+    srcs = [
+        "index.html",
+        "main.mjs",
+        ":program",
+        "//runtime:browser",
+    ],
 )
 
 browser_test(
     name = "browser_test",
     size = "medium",
     src = "browser.test.mjs",
-    data = [":site", "//runtime/Test:browser.mjs"],
+    data = [
+        ":browser_test_ts",
+        ":site",
+        "//runtime/Test:browser.mjs",
+    ],
+)
+
+ts_project(
+    name = "browser_test_ts",
+    testonly = True,
+    srcs = ["browser.test.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":main_ts",
+        "//:node_modules/@types/node",
+        "//runtime/Test:browser",
+    ],
+)
+
+ts_project(
+    name = "main_ts",
+    srcs = ["main.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":program",
+        "//runtime:browser",
+    ],
+)
+
+ts_project(
+    name = "roundtrip_test_ts",
+    testonly = True,
+    srcs = ["roundtrip.test.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":program",
+        "//:node_modules/@types/node",
+        "//runtime:browser",
+        "//runtime:lean",
+    ],
 )

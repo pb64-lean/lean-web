@@ -1,19 +1,50 @@
+load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
 load("//bazel/lean_web:defs.bzl", "browser_test")
-load("@aspect_rules_js//js:defs.bzl", "js_library")
 
-exports_files(["browser.mjs"])
+ts_project(
+    name = "browser",
+    srcs = ["browser.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    visibility = ["//visibility:public"],
+    deps = [
+        "//:node_modules/@types/node",
+        "//:node_modules/playwright-core",
+    ],
+)
 
-js_library(
+ts_project(
     name = "preview",
     testonly = True,
-    srcs = ["preview.mjs"],
+    srcs = ["preview.mts"],
     data = ["//lean/Web/Server/Tool:preview"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
     visibility = ["//integration:__subpackages__"],
+    deps = ["//:node_modules/@types/node"],
+)
+
+ts_project(
+    name = "browser_test_ts",
+    testonly = True,
+    srcs = ["browser.test.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":browser",
+        "//:node_modules/@types/node",
+    ],
 )
 
 browser_test(
     name = "browser_test",
     size = "medium",
     src = "browser.test.mjs",
-    data = ["browser.mjs"],
+    data = [":browser_test_ts"],
 )

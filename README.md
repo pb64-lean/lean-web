@@ -22,6 +22,9 @@ toolchain. Bazel is the authoritative build and supplies the Lean, JavaScript,
 and browser tooling through pinned dependencies in [MODULE.bazel](MODULE.bazel).
 No separate Lean or Node installation is needed for Bazel builds.
 
+TypeScript ES module sources use `.mts`; Bazel checks them and emits `.mjs`,
+which is also the extension used in imports.
+
 ```sh
 bazel build //...
 bazel test //...

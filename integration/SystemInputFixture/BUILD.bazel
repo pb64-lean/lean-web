@@ -1,3 +1,4 @@
+load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
 load("@rules_lean//lean:defs.bzl", "lean_library")
 load("//bazel/lean_web:defs.bzl", "browser_test", "lean_js_module")
 
@@ -11,12 +12,16 @@ lean_library(
 
 lean_js_module(
     name = "program",
-    imports = ["SystemInputFixture.Program", "Browser.Exports"],
     export_sets = ["Web.Browser.exports"],
-    exports = {name: "Web.Integration.SystemInputFixture." + name for name in [
-        "appInit", "appView", "appActivate", "appUpdate", "appReceive",
-    ]},
+    imports = ["SystemInputFixture.Program", "Browser.Exports"],
     runtime_module = "../../runtime/lean.mjs",
+    exports = {name: "Web.Integration.SystemInputFixture." + name for name in [
+        "appInit",
+        "appView",
+        "appActivate",
+        "appUpdate",
+        "appReceive",
+    ]},
     deps = [":Program", "//lean/Web/Browser:Exports"],
 )
 
@@ -25,19 +30,82 @@ exports_files(["tools.bzl"])
 browser_test(
     name = "system_test",
     size = "large",
-    tags = ["manual", "local", "no-sandbox"],
     src = "system.test.mjs",
     data = [
-        ":program",
+        "atspi.py",
+        "checks.mjs",
         "index.html",
         "main.mjs",
         "session.mjs",
-        "checks.mjs",
-        "atspi.py",
-        "@lean_web_system_input//:tools.json",
-        "//integration/TreeBrowserFixture:system_input_data",
+        ":program",
+        ":system_test_ts",
         "//integration/HydrationFixture:system_input_data",
+        "//integration/TreeBrowserFixture:system_input_data",
         "//runtime:browser",
         "//runtime/Test:browser.mjs",
+        "@lean_web_system_input//:tools.json",
+    ],
+    tags = [
+        "local",
+        "manual",
+        "no-sandbox",
+    ],
+)
+
+ts_project(
+    name = "checks_ts",
+    srcs = ["checks.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":main_ts",
+        "//:node_modules/@types/node",
+        "//:node_modules/playwright-core",
+        "//integration/HydrationFixture:main_ts",
+        "//integration/TreeBrowserFixture:main_ts",
+        "//runtime:browser",
+        "//runtime/Test:browser",
+    ],
+)
+
+ts_project(
+    name = "main_ts",
+    srcs = ["main.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":program",
+        "//runtime:browser",
+    ],
+)
+
+ts_project(
+    name = "session_ts",
+    srcs = ["session.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":checks_ts",
+        "//:node_modules/@types/node",
+    ],
+)
+
+ts_project(
+    name = "system_test_ts",
+    testonly = True,
+    srcs = ["system.test.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":checks_ts",
+        "//:node_modules/@types/node",
     ],
 )

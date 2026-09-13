@@ -1,6 +1,7 @@
+load("@aspect_rules_js//js:defs.bzl", "js_test")
+load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
 load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library")
 load("//bazel/lean_web:defs.bzl", "lean_js_module")
-load("@aspect_rules_js//js:defs.bzl", "js_test")
 
 lean_library(
     name = "Program",
@@ -26,6 +27,7 @@ genrule(
 lean_js_module(
     name = "program",
     imports = ["StringFixture.Program"],
+    runtime_module = "../../runtime/lean.mjs",
     exports = {
         "hashText": "Web.Integration.StringFixture.hashText",
         "hashResults": "Web.Integration.StringFixture.hashResults",
@@ -36,13 +38,32 @@ lean_js_module(
         "byteResults": "Web.Integration.StringFixture.byteResults",
         "sliceResults": "Web.Integration.StringFixture.sliceResults",
     },
-    runtime_module = "../../runtime/lean.mjs",
     deps = [":Program"],
 )
 
 js_test(
     name = "roundtrip_test",
     size = "small",
+    data = [
+        ":native_values",
+        ":program",
+        ":roundtrip_test_ts",
+        "//runtime:lean",
+    ],
     entry_point = "roundtrip.test.mjs",
-    data = [":native_values", ":program", "//runtime:lean"],
+)
+
+ts_project(
+    name = "roundtrip_test_ts",
+    testonly = True,
+    srcs = ["roundtrip.test.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":program",
+        "//:node_modules/@types/node",
+        "//runtime:lean",
+    ],
 )

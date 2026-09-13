@@ -1,3 +1,4 @@
+load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
 load("@rules_lean//lean:defs.bzl", "lean_library")
 load(
     "//bazel/lean_web:defs.bzl",
@@ -33,28 +34,33 @@ lean_library(
 
 lean_stylesheet(
     name = "styles",
-    imports = ["CssFixture.Styles"],
-    declaration = "Web.Integration.CssFixture.styles",
-    deps = [":Styles"],
     assets = {"mark#shape.svg": "mark"},
+    declaration = "Web.Integration.CssFixture.styles",
+    imports = ["CssFixture.Styles"],
+    deps = [":Styles"],
 )
 
 lean_stylesheet(
     name = "nested/styles",
-    imports = ["CssFixture.Styles"],
-    declaration = "Web.Integration.CssFixture.styles",
-    deps = [":Styles"],
     assets = {"mark#shape.svg": "mark"},
+    declaration = "Web.Integration.CssFixture.styles",
+    imports = ["CssFixture.Styles"],
+    deps = [":Styles"],
 )
 
 lean_js_module(
     name = "program",
-    imports = ["CssFixture.Program", "Browser.Exports", "Browser.Application.Exports"],
     export_sets = ["Web.Browser.exports", "Web.Browser.Application.exports"],
-    exports = {name: "Web.Integration.CssFixture." + name for name in [
-        "appInit", "appView", "appActivate", "appUpdate", "appReceive", "application",
-    ]},
+    imports = ["CssFixture.Program", "Browser.Exports", "Browser.Application.Exports"],
     runtime_module = "../../runtime/lean.mjs",
+    exports = {name: "Web.Integration.CssFixture." + name for name in [
+        "appInit",
+        "appView",
+        "appActivate",
+        "appUpdate",
+        "appReceive",
+        "application",
+    ]},
     deps = [":Program", "//lean/Web/Browser:Exports", "//lean/Web/Browser/Application:Exports"],
 )
 
@@ -70,9 +76,29 @@ static_site(
     template = "page.html",
 )
 
+ts_project(
+    name = "browser_test_ts",
+    testonly = True,
+    srcs = ["browser.test.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        "//:node_modules/@types/node",
+        "//runtime/Test:browser",
+    ],
+)
+
 browser_test(
     name = "browser_test",
     size = "medium",
     src = "browser.test.mjs",
-    data = [":dist", ":styles", ":nested/styles", "//runtime/Test:browser.mjs"],
+    data = [
+        ":browser_test_ts",
+        ":dist",
+        ":nested/styles",
+        ":styles",
+        "//runtime/Test:browser",
+    ],
 )

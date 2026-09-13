@@ -1,3 +1,4 @@
+load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
 load("@rules_lean//lean:defs.bzl", "lean_library", "lean_test")
 load(
     "//bazel/lean_web:defs.bzl",
@@ -78,15 +79,29 @@ lean_test(
 
 lean_js_module(
     name = "program",
-    imports = ["Workspace.Main", "Http.Provider", "Browser.Exports", "Browser.Application.Exports"],
-    export_sets = ["Web.Browser.exports", "Web.Browser.Application.exports"],
-    exports = {name: "Web.Examples.Workspace." + name for name in [
-        "props", "appInit", "appView", "appActivate", "appUpdate", "appReceive",
-        "routeSupported", "newTask", "closeEditor", "closeDelete", "setLayout", "taskCount", "application",
+    effect_providers = {"Web.Http.provider": [
+        "//runtime/http-provider.mjs",
+        "createHttpClientProvider",
     ]},
-    runtime_module = "../../runtime/lean.mjs",
-    effect_providers = {"Web.Http.provider": ["//runtime/http-provider.mjs", "createHttpClientProvider"]},
     effect_srcs = ["//runtime:browser"],
+    export_sets = ["Web.Browser.exports", "Web.Browser.Application.exports"],
+    imports = ["Workspace.Main", "Http.Provider", "Browser.Exports", "Browser.Application.Exports"],
+    runtime_module = "../../runtime/lean.mjs",
+    exports = {name: "Web.Examples.Workspace." + name for name in [
+        "props",
+        "appInit",
+        "appView",
+        "appActivate",
+        "appUpdate",
+        "appReceive",
+        "routeSupported",
+        "newTask",
+        "closeEditor",
+        "closeDelete",
+        "setLayout",
+        "taskCount",
+        "application",
+    ]},
     deps = [":Main", "//lean/Web/Http:Provider", "//lean/Web/Browser:Exports", "//lean/Web/Browser/Application:Exports"],
 )
 
@@ -100,8 +115,8 @@ lean_library(
 
 lean_stylesheet(
     name = "styles",
-    imports = ["Workspace.Styles"],
     declaration = "Web.Examples.Workspace.styles",
+    imports = ["Workspace.Styles"],
     deps = [":Styles"],
 )
 
@@ -113,10 +128,10 @@ browser_entry(
 
 static_site(
     name = "dist",
-    visibility = ["//examples/Workspace/Server:__subpackages__"],
     entry = ":main",
-    template = "page.html",
     source_maps = True,
+    template = "page.html",
+    visibility = ["//examples/Workspace/Server:__subpackages__"],
 )
 
 alias(
@@ -134,9 +149,29 @@ test_suite(
     tests = ["//examples/Workspace/Server/Test:server_test"],
 )
 
+ts_project(
+    name = "browser_test_ts",
+    testonly = True,
+    srcs = ["browser.test.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        "//:node_modules/@types/node",
+        "//:node_modules/playwright-core",
+        "//runtime/Test:browser",
+    ],
+)
+
 browser_test(
     name = "browser_test",
     size = "large",
     src = "browser.test.mjs",
-    data = [":server_artifact", "//runtime/Test:browser.mjs", "//examples/Workspace/Test:reference.css"],
+    data = [
+        ":browser_test_ts",
+        ":server_artifact",
+        "//examples/Workspace/Test:reference.css",
+        "//runtime/Test:browser",
+    ],
 )

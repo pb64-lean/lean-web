@@ -1,7 +1,7 @@
+load("@aspect_rules_js//js:defs.bzl", "js_test")
+load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
 load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library")
 load("//bazel/lean_web:defs.bzl", "browser_test", "lean_js_module", "native_server", "static_site")
-
-load("@aspect_rules_js//js:defs.bzl", "js_test")
 
 lean_library(
     name = "Program",
@@ -21,48 +21,118 @@ lean_binary(
 js_test(
     name = "site_test",
     size = "medium",
+    data = [
+        ":client",
+        ":tests_ts",
+        "//integration/RenderFixture:interactive",
+        "//integration/RenderFixture:static",
+        "//runtime/Test:preview",
+    ],
     entry_point = "site.test.mjs",
-    data = ["//runtime/Test:preview", ":client", "//integration/RenderFixture:interactive", "//integration/RenderFixture:static"],
 )
 
 lean_js_module(
     name = "program",
-    imports = ["FullStackFixture.Program", "Browser.Exports", "Render.Exports", "Remote.Exports", "Remote.Provider"],
-    export_sets = ["Web.Browser.exports", "Web.Render.exports", "Web.Remote.exports"],
-    exports = {name: "Web.Integration.FullStackFixture." + name for name in [
-        "appInit", "appRestore", "appView", "appActivate", "appUpdate", "appReceive", "decodeEnvelope", "pageHref", "pageCount",
+    effect_providers = {"Web.Remote.provider": [
+        "//runtime/http-provider.mjs",
+        "createHttpProvider",
     ]},
-    runtime_module = "../../runtime/lean.mjs",
-    effect_providers = {"Web.Remote.provider": ["//runtime/http-provider.mjs", "createHttpProvider"]},
     effect_srcs = ["//runtime:browser"],
+    export_sets = ["Web.Browser.exports", "Web.Render.exports", "Web.Remote.exports"],
+    imports = ["FullStackFixture.Program", "Browser.Exports", "Render.Exports", "Remote.Exports", "Remote.Provider"],
+    runtime_module = "../../runtime/lean.mjs",
+    exports = {name: "Web.Integration.FullStackFixture." + name for name in [
+        "appInit",
+        "appRestore",
+        "appView",
+        "appActivate",
+        "appUpdate",
+        "appReceive",
+        "decodeEnvelope",
+        "pageHref",
+        "pageCount",
+    ]},
     deps = [":Program", "//lean/Web/Browser:Exports", "//lean/Web/Render:Exports", "//lean/Web/Remote:Exports", "//lean/Web/Remote:Provider"],
+)
+
+ts_project(
+    name = "client_ts",
+    srcs = ["main.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":program",
+        "//runtime:browser",
+    ],
+)
+
+ts_project(
+    name = "tests_ts",
+    testonly = True,
+    srcs = [
+        "browser.test.mts",
+        "deployment.test.mts",
+        "site.test.mts",
+        "suite.mts",
+    ],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":client_ts",
+        "//:node_modules/@types/node",
+        "//runtime/Test:browser",
+        "//runtime/Test:preview",
+    ],
 )
 
 static_site(
     name = "client",
+    srcs = [
+        "style.css",
+        ":client_ts",
+        ":program",
+        "//runtime:browser",
+    ],
     entry = "main.mjs",
+    hydration_schemas = [{
+        "build": "full-stack-fixture",
+        "template": "counter-v1",
+        "schema": 1,
+    }],
     template = "client.html",
-    srcs = ["style.css", ":program", "//runtime:browser"],
-    hydration_schemas = [{"build": "full-stack-fixture", "template": "counter-v1", "schema": 1}],
 )
 
 native_server(
     name = "deployment",
-    visibility = ["//bazel/lean_web/private:__pkg__"],
     executable = ":server",
     site = ":client",
+    visibility = ["//bazel/lean_web/private:__pkg__"],
 )
 
 browser_test(
     name = "browser_test",
     size = "medium",
     src = "browser.test.mjs",
-    data = ["suite.mjs", ":server", ":client", "//runtime/Test:browser.mjs"],
+    data = [
+        ":client",
+        ":server",
+        ":tests_ts",
+        "//runtime/Test:browser",
+    ],
 )
 
 browser_test(
     name = "deployment_test",
     size = "medium",
     src = "deployment.test.mjs",
-    data = ["suite.mjs", ":deployment", ":client", "//runtime/Test:browser.mjs"],
+    data = [
+        ":client",
+        ":deployment",
+        ":tests_ts",
+        "//runtime/Test:browser",
+    ],
 )

@@ -1,6 +1,7 @@
+load("@aspect_rules_js//js:defs.bzl", "js_test")
+load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
 load("@rules_lean//lean:defs.bzl", "lean_library")
 load("//bazel/lean_web:defs.bzl", "browser_test", "lean_js_module", "static_site")
-load("@aspect_rules_js//js:defs.bzl", "js_test")
 
 lean_library(
     name = "Program",
@@ -12,42 +13,103 @@ lean_library(
 lean_js_module(
     name = "program",
     imports = ["SourceMapFixture.Program"],
+    runtime_module = "../../runtime/lean.mjs",
+    source_map = True,
     exports = {
         "selectValue": "Web.Integration.SourceMapFixture.selectValue",
         "panicDefault": "Web.Integration.SourceMapFixture.panicDefault",
     },
-    source_map = True,
-    runtime_module = "../../runtime/lean.mjs",
     deps = [":Program"],
 )
 
 js_test(
     name = "source_map_test",
     size = "small",
+    data = [
+        ":dist",
+        ":private_maps",
+        ":program",
+        ":source_map_test_ts",
+        "//runtime:lean",
+    ],
     entry_point = "source-map.test.mjs",
-    data = [":program", ":dist", ":private_maps", "//runtime:lean"],
 )
 
 static_site(
     name = "dist",
+    srcs = [
+        ":main_ts",
+        ":program",
+        "//runtime:lean",
+    ],
     entry = "main.mjs",
-    template = "page.html",
-    source_maps = True,
     publish_source_maps = True,
-    srcs = [":program", "//runtime:lean"],
+    source_maps = True,
+    template = "page.html",
 )
 
 static_site(
     name = "private_maps",
+    srcs = [
+        ":main_ts",
+        ":program",
+        "//runtime:lean",
+    ],
     entry = "main.mjs",
-    template = "page.html",
     source_maps = True,
-    srcs = [":program", "//runtime:lean"],
+    template = "page.html",
 )
 
 browser_test(
     name = "browser_test",
     size = "medium",
     src = "browser.test.mjs",
-    data = [":dist", "//runtime/Test:browser.mjs", "//runtime/Test:preview"],
+    data = [
+        ":browser_test_ts",
+        ":dist",
+        "//runtime/Test:browser.mjs",
+        "//runtime/Test:preview",
+    ],
+)
+
+ts_project(
+    name = "browser_test_ts",
+    testonly = True,
+    srcs = ["browser.test.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":main_ts",
+        "//:node_modules/@types/node",
+        "//runtime:lean",
+        "//runtime/Test:browser",
+        "//runtime/Test:preview",
+    ],
+)
+
+ts_project(
+    name = "main_ts",
+    srcs = ["main.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [":program"],
+)
+
+ts_project(
+    name = "source_map_test_ts",
+    testonly = True,
+    srcs = ["source-map.test.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":program",
+        "//:node_modules/@types/node",
+        "//runtime:lean",
+    ],
 )

@@ -1,111 +1,468 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
+load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
+load("@bazel_lib//lib:copy_to_bin.bzl", "copy_to_bin")
 
 package(default_visibility = ["//visibility:public"])
 
-exports_files(["application.mjs", "dom.test.mjs", "http.test.mjs", "immediate.test.mjs", "inspector.test.mjs", "mount.test.mjs", "router.test.mjs", "version.mjs"])
+copy_to_bin(
+    name = "worker_assets_types",
+    srcs = ["worker-assets.d.ts"],
+)
+
+ts_project(
+    name = "version_ts",
+    srcs = [
+        "version.mts",
+    ],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    visibility = ["//visibility:private"],
+)
 
 js_library(
     name = "version",
-    srcs = ["version.mjs"],
+    srcs = [":version_ts"],
+)
+
+ts_project(
+    name = "lean_ts",
+    srcs = [
+        "arrays.mts",
+        "errors.mts",
+        "floats.mts",
+        "integers.mts",
+        "lean.mts",
+        "net.mts",
+        "strings.mts",
+        "values.mts",
+    ],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    visibility = ["//visibility:private"],
+    deps = [
+        ":version",
+    ],
 )
 
 js_library(
     name = "lean",
     srcs = [
-        "arrays.mjs",
-        "errors.mjs",
-        "floats.mjs",
-        "integers.mjs",
-        "lean.mjs",
-        "net.mjs",
-        "strings.mjs",
-        "values.mjs",
+        ":lean_ts",
         ":version",
+    ],
+)
+
+ts_project(
+    name = "effects_ts",
+    srcs = [
+        "effects.mts",
+    ],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    visibility = ["//visibility:private"],
+)
+
+ts_project(
+    name = "inspector_ts",
+    srcs = [
+        "inspector.mts",
+    ],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    visibility = ["//visibility:private"],
+    deps = [
+        ":effects_ts",
+        ":lean",
+    ],
+)
+
+ts_project(
+    name = "http_ts",
+    srcs = [
+        "http.mts",
+        "http-provider.mts",
+    ],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    visibility = ["//visibility:private"],
+    deps = [
+        ":effects_ts",
+        ":lean",
+    ],
+)
+
+ts_project(
+    name = "scheduler_ts",
+    srcs = [
+        "capability.mts",
+        "scheduler.mts",
+    ],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    visibility = ["//visibility:private"],
+    deps = [
+        ":effects_ts",
+        ":inspector_ts",
+        ":lean",
+    ],
+)
+
+ts_project(
+    name = "browser_ts",
+    srcs = [
+        "application.mts",
+        "bridge.mts",
+        "dom.mts",
+        "dom-internal.mts",
+        "dom-types.mts",
+        "hydrate.mts",
+        "hydration-dom.mts",
+        "immediate.mts",
+        "islands.mts",
+        "mount.mts",
+        "patch.mts",
+        "raw-html.mts",
+        "router.mts",
+        "router-provider.mts",
+        "timer-provider.mts",
+        "tree.mts",
+    ],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    visibility = ["//bazel/lean_web/private:__pkg__"],
+    deps = [
+        ":effects_ts",
+        ":http_ts",
+        ":inspector_ts",
+        ":lean",
+        ":scheduler_ts",
+        "//:node_modules/@types/trusted-types",
+    ],
+)
+
+js_library(
+    name = "browser",
+    srcs = [
+        ":browser_ts",
+        ":effects_ts",
+        ":http_ts",
+        ":inspector_ts",
+        ":lean",
+        ":scheduler_ts",
+    ],
+)
+
+ts_project(
+    name = "reload_ts",
+    srcs = ["reload.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    visibility = ["//visibility:private"],
+)
+
+ts_project(
+    name = "development_ts",
+    srcs = [
+        "replay.mts",
+    ],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    visibility = ["//visibility:private"],
+    deps = [
+        ":effects_ts",
+        ":inspector_ts",
+    ],
+)
+
+js_library(
+    name = "development",
+    srcs = [
+        ":development_ts",
+        ":effects_ts",
+        ":inspector_ts",
+        ":reload_ts",
+    ],
+)
+
+ts_project(
+    name = "worker_ts",
+    srcs = [
+        "worker.mts",
+        "worker-host.mts",
+        "worker-protocol.mts",
+        "worker-provider.mts",
+        "worker-transfer.mts",
+    ],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    visibility = ["//visibility:private"],
+    deps = [
+        ":effects_ts",
+        ":version",
+    ],
+)
+
+js_library(
+    name = "worker",
+    srcs = [
+        "worker-assets.d.ts",
+        ":effects_ts",
+        ":version",
+        ":worker_ts",
+    ],
+)
+
+ts_project(
+    name = "lean_test_ts",
+    testonly = True,
+    srcs = ["lean.test.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":lean",
+        "//:node_modules/@types/node",
+    ],
+)
+
+ts_project(
+    name = "dom_test_ts",
+    testonly = True,
+    srcs = ["dom.test.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":browser",
+        "//:node_modules/@types/node",
+    ],
+)
+
+ts_project(
+    name = "effects_test_ts",
+    testonly = True,
+    srcs = ["effects.test.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":effects_ts",
+        "//:node_modules/@types/node",
+    ],
+)
+
+ts_project(
+    name = "http_client_test_ts",
+    testonly = True,
+    srcs = ["http-client.test.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":http_test_ts",
+        ":http_ts",
+        "//:node_modules/@types/node",
+    ],
+)
+
+ts_project(
+    name = "http_test_ts",
+    testonly = True,
+    srcs = ["http.test.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":http_ts",
+        ":scheduler_ts",
+        "//:node_modules/@types/node",
+    ],
+)
+
+ts_project(
+    name = "immediate_test_ts",
+    testonly = True,
+    srcs = ["immediate.test.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":browser",
+        "//:node_modules/@types/node",
+    ],
+)
+
+ts_project(
+    name = "inspector_test_ts",
+    testonly = True,
+    srcs = ["inspector.test.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":inspector_ts",
+        ":scheduler_ts",
+        "//:node_modules/@types/node",
+    ],
+)
+
+ts_project(
+    name = "mount_test_ts",
+    testonly = True,
+    srcs = ["mount.test.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":browser",
+        "//:node_modules/@types/node",
+    ],
+)
+
+ts_project(
+    name = "reload_test_ts",
+    testonly = True,
+    srcs = ["reload.test.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":reload_ts",
+        "//:node_modules/@types/node",
+    ],
+)
+
+ts_project(
+    name = "replay_test_ts",
+    testonly = True,
+    srcs = ["replay.test.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":development",
+        ":scheduler_ts",
+        "//:node_modules/@types/node",
+    ],
+)
+
+ts_project(
+    name = "router_test_ts",
+    testonly = True,
+    srcs = ["router.test.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":browser",
+        "//:node_modules/@types/node",
+    ],
+)
+
+ts_project(
+    name = "scheduler_test_ts",
+    testonly = True,
+    srcs = ["scheduler.test.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":scheduler_ts",
+        "//:node_modules/@types/node",
+    ],
+)
+
+ts_project(
+    name = "worker_test_ts",
+    testonly = True,
+    srcs = ["worker.test.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":worker",
+        "//:node_modules/@types/node",
     ],
 )
 
 js_test(
     name = "lean_test",
     size = "small",
+    data = [":lean_test_ts"],
     entry_point = "lean.test.mjs",
-    data = [":lean"],
 )
 
 js_test(
     name = "http_client_test",
     size = "small",
+    data = [":http_client_test_ts"],
     entry_point = "http-client.test.mjs",
-    data = [":browser", "http.test.mjs"],
-)
-
-js_library(
-    name = "browser",
-    srcs = [
-        "application.mjs",
-        "bridge.mjs",
-        "capability.mjs",
-        "dom.mjs",
-        "effects.mjs",
-        "http.mjs",
-        "http-provider.mjs",
-        "hydration-dom.mjs",
-        "hydrate.mjs",
-        "immediate.mjs",
-        "inspector.mjs",
-        "islands.mjs",
-        "mount.mjs",
-        "patch.mjs",
-        "raw-html.mjs",
-        "router.mjs",
-        "router-provider.mjs",
-        "scheduler.mjs",
-        "tree.mjs",
-        "timer-provider.mjs",
-        ":lean",
-    ],
-)
-
-js_library(
-    name = "development",
-    srcs = ["replay.mjs", "reload.mjs", "inspector.mjs", "effects.mjs"],
 )
 
 js_test(
     name = "replay_test",
     size = "small",
+    data = [":replay_test_ts"],
     entry_point = "replay.test.mjs",
-    data = [":development", "scheduler.mjs", "capability.mjs", ":lean"],
 )
 
 js_test(
     name = "reload_test",
     size = "small",
+    data = [":reload_test_ts"],
     entry_point = "reload.test.mjs",
-    data = ["reload.mjs"],
-)
-
-js_library(
-    name = "worker",
-    srcs = ["worker-provider.mjs", "worker.mjs", "worker-host.mjs", "worker-protocol.mjs", "worker-transfer.mjs", "effects.mjs", ":version"],
 )
 
 js_test(
     name = "worker_test",
     size = "small",
+    data = [":worker_test_ts"],
     entry_point = "worker.test.mjs",
-    data = [":worker"],
 )
 
 js_test(
     name = "scheduler_test",
     size = "small",
+    data = [":scheduler_test_ts"],
     entry_point = "scheduler.test.mjs",
-    data = ["effects.mjs", "scheduler.mjs", "capability.mjs", ":lean"],
 )
 
 js_test(
     name = "effects_test",
     size = "small",
+    data = [":effects_test_ts"],
     entry_point = "effects.test.mjs",
-    data = ["effects.mjs"],
 )

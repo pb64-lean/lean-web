@@ -1,4 +1,5 @@
 load("@aspect_rules_js//js:defs.bzl", "js_binary", "js_test")
+load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
 
 package(default_visibility = ["//visibility:private"])
 
@@ -15,28 +16,116 @@ exports_files(
     visibility = ["//bazel/lean_web:__pkg__"],
 )
 
+ts_project(
+    name = "formats_ts",
+    srcs = ["formats.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = ["//runtime:version"],
+)
+
+ts_project(
+    name = "site_ts",
+    srcs = ["site.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":formats_ts",
+        "//:node_modules/@types/node",
+    ],
+)
+
+ts_project(
+    name = "site_workers_ts",
+    srcs = ["site-workers.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = ["//:node_modules/@types/node"],
+)
+
+ts_project(
+    name = "pages_ts",
+    srcs = ["pages.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":formats_ts",
+        "//:node_modules/@types/node",
+        "//runtime:version",
+    ],
+)
+
+ts_project(
+    name = "native_server_ts",
+    srcs = ["native-server.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = ["//:node_modules/@types/node"],
+)
+
+ts_project(
+    name = "native_server_test_ts",
+    testonly = True,
+    srcs = ["native-server.test.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":native_server_ts",
+        "//:node_modules/@types/node",
+    ],
+)
+
+ts_project(
+    name = "pages_test_ts",
+    testonly = True,
+    srcs = ["pages.test.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":formats_ts",
+        ":pages_ts",
+        "//:node_modules/@types/node",
+    ],
+)
+
 js_binary(
     name = "site_builder",
+    data = [":site_ts"],
     entry_point = "site.mjs",
-    data = ["formats.mjs", "//runtime:version"],
     node_options = ["--preserve-symlinks"],
 )
 
 js_binary(
     name = "site_workers",
+    data = [":site_workers_ts"],
     entry_point = "site-workers.mjs",
     node_options = ["--preserve-symlinks"],
 )
 
 js_binary(
     name = "pages_builder",
+    data = [":pages_ts"],
     entry_point = "pages.mjs",
-    data = ["formats.mjs", "//runtime:version"],
     node_options = ["--preserve-symlinks"],
 )
 
 js_binary(
     name = "native_server_builder",
+    data = [":native_server_ts"],
     entry_point = "native-server.mjs",
     node_options = ["--preserve-symlinks"],
 )
@@ -44,42 +133,40 @@ js_binary(
 js_test(
     name = "native_server_test",
     size = "medium",
-    entry_point = "native-server.test.mjs",
-    no_copy_to_bin = [
-        "@lean_web_native_runtime//:runtime.json",
-        "@lean_web_native_runtime//:files",
-        "@lean_web_native_runtime//:notices",
-    ],
     data = [
-        "native-server.mjs",
+        ":native_server_test_ts",
         "//integration/FullStackFixture:deployment",
         "//lean/Web/Compiler/Tool:profile",
         "//lean/Web/Test:web_test",
-        "@lean_web_native_runtime//:runtime.json",
         "@lean_web_native_runtime//:files",
         "@lean_web_native_runtime//:notices",
+        "@lean_web_native_runtime//:runtime.json",
     ],
+    entry_point = "native-server.test.mjs",
     env = {
         "PROFILE": "$(rootpath //lean/Web/Compiler/Tool:profile)",
         "DEPLOYMENT": "$(rootpath //integration/FullStackFixture:deployment)",
         "TOOLING_BINARY": "$(rootpath //lean/Web/Test:web_test)",
         "RUNTIME_MANIFEST": "$(rootpath @lean_web_native_runtime//:runtime.json)",
     },
+    no_copy_to_bin = [
+        "@lean_web_native_runtime//:runtime.json",
+        "@lean_web_native_runtime//:files",
+        "@lean_web_native_runtime//:notices",
+    ],
 )
 
 js_test(
     name = "pages_test",
     size = "small",
-    entry_point = "pages.test.mjs",
     data = [
-        "pages.mjs",
-        "formats.mjs",
-        "//runtime:version",
-        "//integration/RenderFixture:native",
+        ":pages_test_ts",
         "//integration/RenderFixture:client",
+        "//integration/RenderFixture:native",
         "//integration/RenderFixture:pages_test_inputs",
         "//lean/Web/Compiler/Tool:profile",
     ],
+    entry_point = "pages.test.mjs",
     env = {
         "RENDERER": "$(rootpath //integration/RenderFixture:native)",
         "CLIENT_SITE": "$(rootpath //integration/RenderFixture:client)",

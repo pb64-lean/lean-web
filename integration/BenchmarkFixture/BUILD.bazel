@@ -1,5 +1,57 @@
+load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
 load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library")
 load("//bazel/lean_web:defs.bzl", "browser_test", "lean_js_module", "static_site")
+
+ts_project(
+    name = "client_ts",
+    srcs = [
+        "lifetime.mts",
+        "main.mts",
+    ],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":program",
+        "//runtime:browser",
+    ],
+)
+
+ts_project(
+    name = "ssr_client_ts",
+    srcs = ["ssr-main.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":ssr_program",
+        "//runtime:browser",
+    ],
+)
+
+ts_project(
+    name = "tests_ts",
+    testonly = True,
+    srcs = [
+        "browser.test.mts",
+        "measurements.d.mts",
+        "ssr.test.mts",
+        "ssr-smoke.test.mts",
+        "ssr-support.mts",
+    ],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":client_ts",
+        ":ssr_client_ts",
+        "//:node_modules/@types/node",
+        "//runtime/Test:browser",
+    ],
+)
 
 lean_library(
     name = "Program",
@@ -11,8 +63,14 @@ lean_library(
 
 lean_js_module(
     name = "program",
-    imports = ["BenchmarkFixture.Program", "Policy.TimerProvider", "Browser.Exports", "Browser.IRExports"],
+    effect_providers = {"Web.Policy.Timer.provider": [
+        "//runtime/timer-provider.mjs",
+        "createTimerProvider",
+    ]},
+    effect_srcs = ["//runtime:browser"],
     export_sets = ["Web.Browser.exports", "Web.Browser.irExports"],
+    imports = ["BenchmarkFixture.Program", "Policy.TimerProvider", "Browser.Exports", "Browser.IRExports"],
+    runtime_module = "../../runtime/lean.mjs",
     exports = {
         "appInit": "Web.Integration.BenchmarkFixture.appInit",
         "appActivate": "Web.Integration.BenchmarkFixture.appActivate",
@@ -29,26 +87,36 @@ lean_js_module(
         "mode": "Web.Integration.BenchmarkFixture.mode",
         "rowValue": "Web.Integration.BenchmarkFixture.rowValue",
     },
-    runtime_module = "../../runtime/lean.mjs",
     deps = [":Program", "//lean/Web/Policy:TimerProvider", "//lean/Web/Browser:Exports", "//lean/Web/Browser:IRExports"],
-    effect_providers = {"Web.Policy.Timer.provider": ["//runtime/timer-provider.mjs", "createTimerProvider"]},
-    effect_srcs = ["//runtime:browser"],
 )
 
 static_site(
     name = "dist",
+    srcs = [
+        ":client_ts",
+        ":program",
+        "//runtime:browser",
+    ],
     entry = "main.mjs",
     template = "page.html",
-    srcs = ["lifetime.mjs", ":program", "//runtime:browser"],
 )
 
 browser_test(
     name = "benchmark_test",
     size = "enormous",
     timeout = "eternal",
-    tags = ["manual", "local"],
     src = "browser.test.mjs",
-    data = [":dist", "profile.json", "results/lifetime-qualification.json", "//runtime/Test:browser.mjs"],
+    data = [
+        "profile.json",
+        "results/lifetime-qualification.json",
+        ":dist",
+        ":tests_ts",
+        "//runtime/Test:browser",
+    ],
+    tags = [
+        "local",
+        "manual",
+    ],
 )
 
 lean_binary(
@@ -63,43 +131,73 @@ genrule(
     name = "ssr_page",
     srcs = ["ssr.html"],
     outs = ["ssr-generated.html"],
-    tools = [":ssr_native"],
     cmd = "$(location :ssr_native) $(location ssr.html) $@",
+    tools = [":ssr_native"],
 )
 
 lean_js_module(
     name = "ssr_program",
-    imports = ["HydrationFixture.Program", "HydrationFixture.Provider", "Browser.Exports", "Render.Exports"],
-    export_sets = ["Web.Browser.exports", "Web.Render.exports"],
-    exports = {name: "Web.Integration.HydrationFixture." + name for name in [
-        "appInit", "appRestore", "appView", "appActivate", "appUpdate", "appReceive",
-        "decodeEnvelope", "operationRoot", "draftText",
+    effect_providers = {"Web.Integration.HydrationFixture.provider": [
+        "//integration/HydrationFixture/provider.mjs",
+        "createProvider",
     ]},
-    runtime_module = "../../runtime/lean.mjs",
-    effect_providers = {"Web.Integration.HydrationFixture.provider": ["//integration/HydrationFixture/provider.mjs", "createProvider"]},
     effect_srcs = ["//integration/HydrationFixture:provider.mjs"],
+    export_sets = ["Web.Browser.exports", "Web.Render.exports"],
+    imports = ["HydrationFixture.Program", "HydrationFixture.Provider", "Browser.Exports", "Render.Exports"],
+    runtime_module = "../../runtime/lean.mjs",
+    exports = {name: "Web.Integration.HydrationFixture." + name for name in [
+        "appInit",
+        "appRestore",
+        "appView",
+        "appActivate",
+        "appUpdate",
+        "appReceive",
+        "decodeEnvelope",
+        "operationRoot",
+        "draftText",
+    ]},
     deps = ["//integration/HydrationFixture:Program", "//integration/HydrationFixture:Provider", "//lean/Web/Browser:Exports", "//lean/Web/Render:Exports"],
 )
 
 static_site(
     name = "ssr_dist",
-    hydration_schemas = [{"build": "fixture-build", "template": "editor-v1", "schema": 1}],
+    srcs = [
+        ":ssr_client_ts",
+        ":ssr_program",
+        "//runtime:browser",
+    ],
     entry = "ssr-main.mjs",
+    hydration_schemas = [{
+        "build": "fixture-build",
+        "template": "editor-v1",
+        "schema": 1,
+    }],
     template = ":ssr_page",
-    srcs = [":ssr_program", "//runtime:browser"],
 )
 
 browser_test(
     name = "ssr_smoke_test",
     size = "small",
     src = "ssr-smoke.test.mjs",
-    data = [":ssr_dist", "ssr-support.mjs", "//runtime/Test:browser.mjs"],
+    data = [
+        ":ssr_dist",
+        ":tests_ts",
+        "//runtime/Test:browser",
+    ],
 )
 
 browser_test(
     name = "ssr_benchmark_test",
     size = "large",
-    tags = ["manual", "local"],
     src = "ssr.test.mjs",
-    data = [":ssr_dist", "ssr-support.mjs", "profile.json", "//runtime/Test:browser.mjs"],
+    data = [
+        "profile.json",
+        ":ssr_dist",
+        ":tests_ts",
+        "//runtime/Test:browser",
+    ],
+    tags = [
+        "local",
+        "manual",
+    ],
 )

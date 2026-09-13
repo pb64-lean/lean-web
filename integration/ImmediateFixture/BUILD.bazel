@@ -1,3 +1,4 @@
+load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
 load("@rules_lean//lean:defs.bzl", "lean_library")
 load("//bazel/lean_web:defs.bzl", "browser_test", "lean_js_module")
 
@@ -11,8 +12,9 @@ lean_library(
 
 lean_js_module(
     name = "program",
-    imports = ["ImmediateFixture.Program", "Browser.Exports"],
     export_sets = ["Web.Browser.exports"],
+    imports = ["ImmediateFixture.Program", "Browser.Exports"],
+    runtime_module = "../../runtime/lean.mjs",
     exports = {
         "appInit": "Web.Integration.ImmediateFixture.appInit",
         "appView": "Web.Integration.ImmediateFixture.appView",
@@ -20,7 +22,6 @@ lean_js_module(
         "appUpdate": "Web.Integration.ImmediateFixture.appUpdate",
         "appReceive": "Web.Integration.ImmediateFixture.appReceive",
     },
-    runtime_module = "../../runtime/lean.mjs",
     deps = [":Program", "//lean/Web/Browser:Exports"],
 )
 
@@ -28,5 +29,43 @@ browser_test(
     name = "browser_test",
     size = "medium",
     src = "browser.test.mjs",
-    data = ["index.html", "opened.html", "main.mjs", ":program", "//runtime:browser", "//runtime:immediate.test.mjs", "//runtime/Test:browser.mjs"],
+    data = [
+        "index.html",
+        "main.mjs",
+        "opened.html",
+        ":browser_test_ts",
+        ":program",
+        "//runtime:browser",
+        "//runtime:immediate.test.mjs",
+        "//runtime/Test:browser.mjs",
+    ],
+)
+
+ts_project(
+    name = "browser_test_ts",
+    testonly = True,
+    srcs = ["browser.test.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":main_ts",
+        "//:node_modules/@types/node",
+        "//runtime:immediate_test_ts",
+        "//runtime/Test:browser",
+    ],
+)
+
+ts_project(
+    name = "main_ts",
+    srcs = ["main.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":program",
+        "//runtime:browser",
+    ],
 )

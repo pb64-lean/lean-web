@@ -1,4 +1,5 @@
 load("@aspect_rules_js//js:defs.bzl", "js_test")
+load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
 load("@rules_lean//lean:defs.bzl", "lean_library")
 load("//bazel/lean_web:defs.bzl", "browser_test", "lean_js_module", "static_preview", "static_site")
 
@@ -11,8 +12,14 @@ lean_library(
 
 lean_js_module(
     name = "program",
-    imports = ["BrowserFixture.Program", "BrowserFixture.Provider", "Browser.Exports"],
+    effect_providers = {"Web.Integration.BrowserFixture.provider": [
+        "provider.mjs",
+        "createProvider",
+    ]},
+    effect_srcs = [":provider_ts"],
     export_sets = ["Web.Browser.exports"],
+    imports = ["BrowserFixture.Program", "BrowserFixture.Provider", "Browser.Exports"],
+    runtime_module = "../../runtime/lean.mjs",
     exports = {
         "appInit": "Web.Integration.BrowserFixture.appInit",
         "appView": "Web.Integration.BrowserFixture.appView",
@@ -23,9 +30,6 @@ lean_js_module(
         "operationQuery": "Web.Integration.BrowserFixture.operationQuery",
         "operationOutcome": "Web.Integration.BrowserFixture.operationOutcome",
     },
-    runtime_module = "../../runtime/lean.mjs",
-    effect_providers = {"Web.Integration.BrowserFixture.provider": ["provider.mjs", "createProvider"]},
-    effect_srcs = ["provider.mjs"],
     deps = [":Program", ":Provider", "//lean/Web/Browser:Exports"],
 )
 
@@ -37,17 +41,77 @@ lean_library(
     deps = [":Program", "//lean/Web/Compiler:CapabilityTypes"],
 )
 
+ts_project(
+    name = "provider_ts",
+    srcs = ["provider.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+)
+
+ts_project(
+    name = "client_ts",
+    srcs = [
+        "bundle.mts",
+        "lazy.mts",
+        "main.mts",
+    ],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":program",
+        ":provider_ts",
+        "//runtime:browser",
+    ],
+)
+
+ts_project(
+    name = "tests_ts",
+    testonly = True,
+    srcs = [
+        "artifact.test.mts",
+        "browser.test.mts",
+    ],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":client_ts",
+        "//:node_modules/@types/node",
+        "//runtime:browser",
+        "//runtime:dom_test_ts",
+        "//runtime:mount_test_ts",
+        "//runtime/Test:browser",
+        "//runtime/Test:preview",
+    ],
+)
+
 filegroup(
     name = "site",
-    srcs = ["index.html", "main.mjs", ":program", "//runtime:browser"],
+    srcs = [
+        "index.html",
+        ":client_ts",
+        ":program",
+        "//runtime:browser",
+    ],
 )
 
 static_site(
     name = "dist",
+    srcs = [
+        "TestMark.svg",
+        "style.css",
+        ":client_ts",
+        ":program",
+        "//runtime:browser",
+    ],
     entry = "bundle.mjs",
-    template = "page.html",
-    srcs = ["main.mjs", "lazy.mjs", "style.css", "TestMark.svg", ":program", "//runtime:browser"],
     public_assets = {"TestMark.svg": "assets/favicon.svg"},
+    template = "page.html",
 )
 
 browser_test(
@@ -55,18 +119,27 @@ browser_test(
     size = "medium",
     src = "browser.test.mjs",
     data = [
-        ":site", ":dist", "dom.html",
+        "dom.html",
+        ":dist",
+        ":site",
+        ":tests_ts",
+        "//runtime:dom.test.mjs",
+        "//runtime:mount.test.mjs",
+        "//runtime/Test:browser",
         "//runtime/Test:preview",
-        "//runtime:dom.test.mjs", "//runtime:mount.test.mjs",
-        "//runtime/Test:browser.mjs",
     ],
 )
 
 js_test(
     name = "artifact_test",
     size = "small",
+    data = [
+        ":dist",
+        ":tests_ts",
+        "//lean/Web/Compiler/Tool:profile",
+        "//runtime:version",
+    ],
     entry_point = "artifact.test.mjs",
-    data = [":dist", "//lean/Web/Compiler/Tool:profile", "//runtime:version"],
 )
 
 static_preview(

@@ -1,6 +1,7 @@
+load("@aspect_rules_js//js:defs.bzl", "js_test")
+load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
 load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library")
 load("//bazel/lean_web:defs.bzl", "lean_js_module")
-load("@aspect_rules_js//js:defs.bzl", "js_test")
 
 lean_library(
     name = "Program",
@@ -44,22 +45,45 @@ EXPORTS = {
 
 [lean_js_module(
     name = "program" if target == "browser" else "program_" + target,
-    target = target,
+    foreign_bindings = {"Nat.add": [
+        "lean_nat_add",
+        target,
+    ]},
     imports = ["CompilerFixture.Program"],
-    exports = EXPORTS,
-    foreign_bindings = {"Nat.add": ["lean_nat_add", target]},
     runtime_module = "../../runtime/lean.mjs",
+    target = target,
+    exports = EXPORTS,
     deps = [":Program"],
-) for target in ["browser", "worker"]]
+) for target in [
+    "browser",
+    "worker",
+]]
+
+ts_project(
+    name = "tests_ts",
+    testonly = True,
+    srcs = ["roundtrip.test.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":program",
+        ":program_worker",
+        "//:node_modules/@types/node",
+        "//runtime:lean",
+    ],
+)
 
 js_test(
     name = "roundtrip_test",
     size = "small",
-    entry_point = "roundtrip.test.mjs",
     data = [
         ":native_values",
         ":program",
         ":program_worker",
+        ":tests_ts",
         "//runtime:lean",
     ],
+    entry_point = "roundtrip.test.mjs",
 )

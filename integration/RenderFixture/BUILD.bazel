@@ -1,3 +1,5 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
+load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
 load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library")
 load(
     "//bazel/lean_web:defs.bzl",
@@ -7,7 +9,6 @@ load(
     "static_preview",
     "static_site",
 )
-load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
 
 lean_library(
     name = "Program",
@@ -34,71 +35,172 @@ lean_library(
 
 lean_js_module(
     name = "program",
-    imports = ["RenderFixture.Provider", "Browser.Exports", "Render.Exports"],
-    export_sets = ["Web.Browser.exports", "Web.Render.exports"],
-    exports = {name: "Web.Integration.RenderFixture." + name for name in [
-        "appInit", "appRestore", "appView", "appActivate", "appUpdate", "appReceive", "decodeEnvelope", "renderResults",
+    effect_providers = {"Web.Integration.RenderFixture.provider": [
+        "provider.mjs",
+        "createActivationProvider",
     ]},
-    runtime_module = "../../runtime/lean.mjs",
-    effect_providers = {"Web.Integration.RenderFixture.provider": ["provider.mjs", "createActivationProvider"]},
     effect_srcs = ["provider.mjs"],
+    export_sets = ["Web.Browser.exports", "Web.Render.exports"],
+    imports = ["RenderFixture.Provider", "Browser.Exports", "Render.Exports"],
+    runtime_module = "../../runtime/lean.mjs",
+    exports = {name: "Web.Integration.RenderFixture." + name for name in [
+        "appInit",
+        "appRestore",
+        "appView",
+        "appActivate",
+        "appUpdate",
+        "appReceive",
+        "decodeEnvelope",
+        "renderResults",
+    ]},
     deps = [":Provider", "//lean/Web/Browser:Exports", "//lean/Web/Render:Exports"],
 )
 
 static_site(
     name = "client",
-    visibility = ["//bazel/lean_web/private:__pkg__"],
-    hydration_schemas = [{"build": "static-fixture", "template": "counter-v1", "schema": 1}],
+    srcs = [
+        "style.css",
+        ":main_ts",
+        ":program",
+        "//runtime:browser",
+    ],
     entry = "main.mjs",
-    template = "client.html",
+    hydration_schemas = [{
+        "build": "static-fixture",
+        "template": "counter-v1",
+        "schema": 1,
+    }],
     source_maps = True,
-    srcs = ["style.css", ":program", "//runtime:browser"],
+    template = "client.html",
+    visibility = ["//bazel/lean_web/private:__pkg__"],
 )
 
 static_pages(
     name = "static",
-    visibility = ["//integration/FullStackFixture:__pkg__"],
-    renderer = ":native",
-    pages = {"home.json": "/", "guide.json": "/guide/"},
+    pages = {
+        "home.json": "/",
+        "guide.json": "/guide/",
+    },
     public_assets = {"icon.svg": "favicon.svg"},
+    renderer = ":native",
+    visibility = ["//integration/FullStackFixture:__pkg__"],
 )
 
 static_pages(
     name = "interactive",
-    visibility = ["//integration/FullStackFixture:__pkg__"],
-    renderer = ":native",
-    pages = {"home.json": "/", "guide.json": "/guide/", "cafe.json": "/caf%C3%A9/"},
-    client_site = ":client",
     client_routes = ["/caf%C3%A9/"],
+    client_site = ":client",
+    pages = {
+        "home.json": "/",
+        "guide.json": "/guide/",
+        "cafe.json": "/caf%C3%A9/",
+    },
     public_assets = {"icon.svg": "favicon.svg"},
+    renderer = ":native",
+    visibility = ["//integration/FullStackFixture:__pkg__"],
 )
 
-static_preview(name = "preview", site = ":interactive")
+static_preview(
+    name = "preview",
+    site = ":interactive",
+)
 
 static_pages(
     name = "escaped_fragment",
     testonly = True,
-    renderer = ":native",
     pages = {"home.json": "/a%23b/"},
+    renderer = ":native",
 )
 
 js_library(
     name = "pages_test_inputs",
     testonly = True,
-    srcs = ["home.json", "guide.json", "cafe.json", "icon.svg"],
+    srcs = [
+        "cafe.json",
+        "guide.json",
+        "home.json",
+        "icon.svg",
+    ],
     visibility = ["//bazel/lean_web/private:__pkg__"],
 )
 
 js_test(
     name = "renderer_test",
     size = "small",
+    data = [
+        "cafe.json",
+        "guide.json",
+        "home.json",
+        ":native",
+        ":program",
+        ":renderer_test_ts",
+        "//runtime:lean",
+    ],
     entry_point = "renderer.test.mjs",
-    data = [":native", ":program", "home.json", "guide.json", "cafe.json", "//runtime:lean"],
 )
 
 browser_test(
     name = "browser_test",
     size = "medium",
     src = "browser.test.mjs",
-    data = [":static", ":interactive", ":escaped_fragment", "//runtime/Test:preview", "//runtime/Test:browser.mjs"],
+    data = [
+        ":browser_test_ts",
+        ":escaped_fragment",
+        ":interactive",
+        ":static",
+        "//runtime/Test:browser.mjs",
+        "//runtime/Test:preview",
+    ],
+)
+
+ts_project(
+    name = "browser_test_ts",
+    testonly = True,
+    srcs = ["browser.test.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":main_ts",
+        "//:node_modules/@types/node",
+        "//runtime/Test:browser",
+        "//runtime/Test:preview",
+    ],
+)
+
+ts_project(
+    name = "main_ts",
+    srcs = ["main.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":program",
+        "//runtime:browser",
+    ],
+)
+
+ts_project(
+    name = "provider_ts",
+    srcs = ["provider.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+)
+
+ts_project(
+    name = "renderer_test_ts",
+    testonly = True,
+    srcs = ["renderer.test.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":program",
+        "//:node_modules/@types/node",
+    ],
 )

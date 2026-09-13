@@ -1,6 +1,77 @@
+load("@aspect_rules_js//js:defs.bzl", "js_test")
+load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
 load("@rules_lean//lean:defs.bzl", "lean_library", "lean_test")
 load("//bazel/lean_web:defs.bzl", "browser_test", "lean_js_module", "static_preview", "static_site")
-load("@aspect_rules_js//js:defs.bzl", "js_test")
+
+ts_project(
+    name = "providers_ts",
+    srcs = [
+        "provider.mts",
+        "state-provider.mts",
+    ],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = ["//runtime:browser"],
+)
+
+ts_project(
+    name = "client_ts",
+    srcs = ["main.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":program",
+        "//runtime:browser",
+    ],
+)
+
+ts_project(
+    name = "state_ts",
+    srcs = [
+        "state-cases.mts",
+        "state-client.mts",
+        "state-main.mts",
+    ],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":providers_ts",
+        ":state",
+        "//runtime:browser",
+        "//runtime:development",
+    ],
+)
+
+ts_project(
+    name = "tests_ts",
+    testonly = True,
+    srcs = [
+        "browser.test.mts",
+        "inspector.test.mts",
+        "state.test.mts",
+        "state-browser.test.mts",
+    ],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":client_ts",
+        ":state_ts",
+        "//:node_modules/@types/node",
+        "//runtime:browser",
+        "//runtime:development",
+        "//runtime:inspector_test_ts",
+        "//runtime/Test:browser",
+        "//runtime/Test:preview",
+    ],
+)
 
 lean_library(
     name = "Program",
@@ -19,8 +90,14 @@ lean_library(
 
 lean_js_module(
     name = "program",
-    imports = ["DevFixture.Provider", "Browser.Exports"],
+    effect_providers = {"Web.Integration.DevFixture.provider": [
+        "provider.mjs",
+        "createInterpreter",
+    ]},
+    effect_srcs = ["provider.mjs"],
     export_sets = ["Web.Browser.exports"],
+    imports = ["DevFixture.Provider", "Browser.Exports"],
+    runtime_module = "../../runtime/lean.mjs",
     source_map = True,
     exports = {
         "appInit": "Web.Integration.DevFixture.appInit",
@@ -32,27 +109,34 @@ lean_js_module(
         "messageName": "Web.Integration.DevFixture.messageName",
         "label": "Web.Integration.DevFixture.label",
     },
-    runtime_module = "../../runtime/lean.mjs",
     deps = [":Provider", "//lean/Web/Browser:Exports"],
-    effect_providers = {"Web.Integration.DevFixture.provider": ["provider.mjs", "createInterpreter"]},
-    effect_srcs = ["provider.mjs"],
 )
 
 static_site(
     name = "dist",
+    srcs = [
+        "style.css",
+        ":client_ts",
+        ":program",
+        "//runtime:browser",
+    ],
     entry = "main.mjs",
-    template = "page.html",
     source_maps = True,
-    srcs = ["style.css", ":program", "//runtime:browser"],
+    template = "page.html",
 )
 
 static_site(
     name = "development_dist",
+    srcs = [
+        "style.css",
+        ":client_ts",
+        ":program",
+        "//runtime:browser",
+    ],
     entry = "main.mjs",
-    template = "page.html",
-    source_maps = True,
     publish_source_maps = True,
-    srcs = ["style.css", ":program", "//runtime:browser"],
+    source_maps = True,
+    template = "page.html",
 )
 
 static_preview(
@@ -64,16 +148,28 @@ js_test(
     name = "inspector_test",
     size = "small",
     copy_data_to_bin = False,
-    node_options = ["--preserve-symlinks"],
+    data = [
+        ":tests_ts",
+        "//runtime:browser",
+        "//runtime:inspector.test.mjs",
+    ],
     entry_point = "inspector.test.mjs",
-    data = ["//runtime:browser", "//runtime:inspector.test.mjs"],
+    node_options = ["--preserve-symlinks"],
 )
 
 browser_test(
     name = "browser_test",
     size = "medium",
     src = "browser.test.mjs",
-    data = [":dist", "inspector.html", "//runtime:browser", "//runtime:inspector.test.mjs", "//runtime/Test:preview", "//runtime/Test:browser.mjs"],
+    data = [
+        "inspector.html",
+        ":dist",
+        ":tests_ts",
+        "//runtime:browser",
+        "//runtime:inspector.test.mjs",
+        "//runtime/Test:browser",
+        "//runtime/Test:preview",
+    ],
 )
 
 lean_library(
@@ -102,28 +198,64 @@ lean_library(
 
 lean_js_module(
     name = "state",
-    imports = ["DevFixture.StateProvider", "Browser.Exports"],
-    export_sets = ["Web.Browser.exports"],
-    exports = {name: "Web.Integration.DevStateFixture." + name for name in [
-        "initial", "stateCount", "stateLimit", "invariant", "encodeState", "encodeOld", "encodeDraft", "decodeState", "migrateState",
-        "add", "write", "encodeInput", "decodeInput", "encodeOperation", "encodeOutcome", "decodeOutcome", "outcomeValues", "outcomeErrors", "activate", "update", "view",
+    effect_providers = {"Web.Integration.DevStateFixture.provider": [
+        "state-provider.mjs",
+        "createInterpreter",
     ]},
-    runtime_module = "../../runtime/lean.mjs",
-    deps = [":StateProvider", "//lean/Web/Browser:Exports"],
-    effect_providers = {"Web.Integration.DevStateFixture.provider": ["state-provider.mjs", "createInterpreter"]},
     effect_srcs = ["state-provider.mjs"],
+    export_sets = ["Web.Browser.exports"],
+    imports = ["DevFixture.StateProvider", "Browser.Exports"],
+    runtime_module = "../../runtime/lean.mjs",
+    exports = {name: "Web.Integration.DevStateFixture." + name for name in [
+        "initial",
+        "stateCount",
+        "stateLimit",
+        "invariant",
+        "encodeState",
+        "encodeOld",
+        "encodeDraft",
+        "decodeState",
+        "migrateState",
+        "add",
+        "write",
+        "encodeInput",
+        "decodeInput",
+        "encodeOperation",
+        "encodeOutcome",
+        "decodeOutcome",
+        "outcomeValues",
+        "outcomeErrors",
+        "activate",
+        "update",
+        "view",
+    ]},
+    deps = [":StateProvider", "//lean/Web/Browser:Exports"],
 )
 
 js_test(
     name = "state_test",
     size = "small",
+    data = [
+        ":state",
+        ":state_ts",
+        ":tests_ts",
+        "//runtime:browser",
+        "//runtime:development",
+    ],
     entry_point = "state.test.mjs",
-    data = [":state", "state-client.mjs", "state-cases.mjs", "//runtime:browser", "//runtime:development"],
 )
 
 browser_test(
     name = "state_browser_test",
     size = "medium",
     src = "state-browser.test.mjs",
-    data = [":state", "state.html", "state-main.mjs", "state-client.mjs", "state-cases.mjs", "//runtime:browser", "//runtime:development", "//runtime/Test:browser.mjs"],
+    data = [
+        "state.html",
+        ":state",
+        ":state_ts",
+        ":tests_ts",
+        "//runtime:browser",
+        "//runtime:development",
+        "//runtime/Test:browser",
+    ],
 )

@@ -1,7 +1,22 @@
+load("@aspect_rules_esbuild//esbuild:defs.bzl", "esbuild")
+load("@aspect_rules_js//js:defs.bzl", "js_test")
+load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
 load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library")
 load("//bazel/lean_web:defs.bzl", "lean_js_module")
-load("@aspect_rules_js//js:defs.bzl", "js_test")
-load("@aspect_rules_esbuild//esbuild:defs.bzl", "esbuild")
+
+ts_project(
+    name = "providers_ts",
+    srcs = [
+        "interpreter.mts",
+        "operations.mts",
+        "server-interpreter.mts",
+    ],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = ["//:node_modules/@types/node"],
+)
 
 lean_library(
     name = "Program",
@@ -18,115 +33,177 @@ lean_binary(
     deps = [":Program"],
 )
 
-genrule(name = "native_values", outs = ["native.json"], tools = [":native"], cmd = "$(location :native) $@")
+genrule(
+    name = "native_values",
+    outs = ["native.json"],
+    cmd = "$(location :native) $@",
+    tools = [":native"],
+)
 
 lean_js_module(
     name = "program",
-    imports = ["CapabilityFixture.Program", "Browser.Exports"],
+    effect_providers = {"Web.Integration.CapabilityFixture.provider": [
+        "interpreter.mjs",
+        "createInterpreter",
+    ]},
+    effect_srcs = [
+        "interpreter.mjs",
+        "operations.mjs",
+    ],
     export_sets = ["Web.Browser.exports"],
+    imports = ["CapabilityFixture.Program", "Browser.Exports"],
+    js_deps = ["//runtime:lean"],
+    runtime_module = "../../runtime/lean.mjs",
+    source_map = True,
     exports = {name: "Web.Integration.CapabilityFixture." + name for name in [
-        "task", "rejected", "invalid", "appInit", "appView", "appActivate", "appUpdate", "appReceive", "nativeValues",
+        "task",
+        "rejected",
+        "invalid",
+        "appInit",
+        "appView",
+        "appActivate",
+        "appUpdate",
+        "appReceive",
+        "nativeValues",
     ]},
     deps = [":Program", "//lean/Web/Browser:Exports"],
-    effect_providers = {"Web.Integration.CapabilityFixture.provider": ["interpreter.mjs", "createInterpreter"]},
-    effect_srcs = ["interpreter.mjs", "operations.mjs"],
-    runtime_module = "../../runtime/lean.mjs",
-    js_deps = ["//runtime:lean"],
-    source_map = True,
 )
 
 esbuild(
     name = "bundle",
-    entry_point = ":program.mjs",
     srcs = [":program"],
+    entry_point = ":program.mjs",
     format = "esm",
+    output = "bundle.mjs",
     platform = "browser",
     target = ["es2022"],
-    output = "bundle.mjs",
+)
+
+ts_project(
+    name = "tests_ts",
+    testonly = True,
+    srcs = [
+        "bundle.d.mts",
+        "capability.test.mts",
+    ],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":program",
+        ":providers_ts",
+        "//:node_modules/@types/node",
+        "//runtime:browser",
+    ],
 )
 
 js_test(
     name = "capability_test",
     size = "small",
+    data = [
+        ":bundle",
+        ":native_values",
+        ":program",
+        ":tests_ts",
+        "//runtime:browser",
+    ],
     entry_point = "capability.test.mjs",
-    data = [":program", ":bundle", ":native_values", "//runtime:browser"],
 )
 
 lean_js_module(
     name = "missing",
     imports = ["CapabilityFixture.Program"],
+    tags = ["manual"],
     exports = {"task": "Web.Integration.CapabilityFixture.task"},
     deps = [":Program"],
-    tags = ["manual"],
 )
 
 lean_js_module(
     name = "wrong_target",
-    target = "worker",
+    effect_providers = {"Web.Integration.CapabilityFixture.provider": [
+        "interpreter.mjs",
+        "createInterpreter",
+    ]},
+    effect_srcs = [
+        "interpreter.mjs",
+        "operations.mjs",
+    ],
     imports = ["CapabilityFixture.Program"],
+    tags = ["manual"],
+    target = "worker",
     exports = {"task": "Web.Integration.CapabilityFixture.task"},
     deps = [":Program"],
-    effect_providers = {"Web.Integration.CapabilityFixture.provider": ["interpreter.mjs", "createInterpreter"]},
-    effect_srcs = ["interpreter.mjs", "operations.mjs"],
-    tags = ["manual"],
 )
 
 lean_js_module(
     name = "missing_export",
+    effect_providers = {"Web.Integration.CapabilityFixture.provider": [
+        "interpreter.mjs",
+        "absent",
+    ]},
+    effect_srcs = [
+        "interpreter.mjs",
+        "operations.mjs",
+    ],
     imports = ["CapabilityFixture.Program"],
+    tags = ["manual"],
     exports = {"task": "Web.Integration.CapabilityFixture.task"},
     deps = [":Program"],
-    effect_providers = {"Web.Integration.CapabilityFixture.provider": ["interpreter.mjs", "absent"]},
-    effect_srcs = ["interpreter.mjs", "operations.mjs"],
-    tags = ["manual"],
 )
 
 lean_js_module(
     name = "wrong_source",
+    effect_providers = {"Web.Integration.CapabilityFixture.provider": [
+        "server-interpreter.mjs",
+        "createInterpreter",
+    ]},
+    effect_srcs = ["server-interpreter.mjs"],
     imports = ["CapabilityFixture.Program"],
+    tags = ["manual"],
     exports = {"task": "Web.Integration.CapabilityFixture.task"},
     deps = [":Program"],
-    effect_providers = {"Web.Integration.CapabilityFixture.provider": ["server-interpreter.mjs", "createInterpreter"]},
-    effect_srcs = ["server-interpreter.mjs"],
-    tags = ["manual"],
 )
 
 lean_js_module(
     name = "missing_import",
+    effect_providers = {"Web.Integration.CapabilityFixture.provider": [
+        "interpreter.mjs",
+        "createInterpreter",
+    ]},
+    effect_srcs = ["interpreter.mjs"],
     imports = ["CapabilityFixture.Program"],
+    tags = ["manual"],
     exports = {"task": "Web.Integration.CapabilityFixture.task"},
     deps = [":Program"],
-    effect_providers = {"Web.Integration.CapabilityFixture.provider": ["interpreter.mjs", "createInterpreter"]},
-    effect_srcs = ["interpreter.mjs"],
-    tags = ["manual"],
 )
 
 esbuild(
     name = "missing_export_bundle",
-    entry_point = ":missing_export.mjs",
     srcs = [":missing_export"],
+    entry_point = ":missing_export.mjs",
     format = "esm",
     platform = "browser",
-    target = ["es2022"],
     tags = ["manual"],
+    target = ["es2022"],
 )
 
 esbuild(
     name = "wrong_source_bundle",
-    entry_point = ":wrong_source.mjs",
     srcs = [":wrong_source"],
+    entry_point = ":wrong_source.mjs",
     format = "esm",
     platform = "browser",
-    target = ["es2022"],
     tags = ["manual"],
+    target = ["es2022"],
 )
 
 esbuild(
     name = "missing_import_bundle",
-    entry_point = ":missing_import.mjs",
     srcs = [":missing_import"],
+    entry_point = ":missing_import.mjs",
     format = "esm",
     platform = "browser",
-    target = ["es2022"],
     tags = ["manual"],
+    target = ["es2022"],
 )

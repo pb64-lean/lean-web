@@ -1,5 +1,6 @@
-load("@rules_lean//lean:defs.bzl", "lean_library", "lean_binary")
 load("@aspect_rules_js//js:defs.bzl", "js_test")
+load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
+load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library")
 
 lean_library(
     name = "Program",
@@ -19,6 +20,20 @@ lean_binary(
 js_test(
     name = "http_test",
     size = "medium",
+    data = [
+        ":http_test_ts",
+        ":server",
+    ],
     entry_point = "http.test.mjs",
-    data = [":server"],
+)
+
+ts_project(
+    name = "http_test_ts",
+    testonly = True,
+    srcs = ["http.test.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = ["//:node_modules/@types/node"],
 )

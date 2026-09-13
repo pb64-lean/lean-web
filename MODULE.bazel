@@ -3,11 +3,12 @@
 module(
     name = "lean-web",
     version = "0.1.0",
-    compatibility_level = 1,
     bazel_compatibility = [">=8.0.0"],
+    compatibility_level = 1,
 )
 
 http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_file")
+
 http_file(
     name = "ibazel",
     dev_dependency = True,
@@ -20,35 +21,38 @@ http_file(
 bazel_dep(name = "http-lean", version = "0.1.0", repo_name = "http_lean")
 git_override(
     module_name = "http-lean",
-    remote = "https://github.com/pb64-lean/http-lean.git",
     commit = "ef0930c6450e831770edae79796fcba2fd427822",
+    remote = "https://github.com/pb64-lean/http-lean.git",
 )
 
 bazel_dep(name = "lean-process", version = "0.1.0", repo_name = "lean_process")
 git_override(
     module_name = "lean-process",
-    remote = "https://github.com/pb64-lean/lean-process.git",
     commit = "58552baaf63760c521214291584be2b218b3b439",
+    remote = "https://github.com/pb64-lean/lean-process.git",
 )
 
 git_override(
     module_name = "http2-lean",
-    remote = "https://github.com/pb64-lean/http2-lean.git",
     commit = "4dfaa5686ccdc3e90251d7146496a9708d2752d1",
+    remote = "https://github.com/pb64-lean/http2-lean.git",
 )
+
 git_override(
     module_name = "tls13-lean",
-    remote = "https://github.com/pb64-lean/tls13-lean.git",
     commit = "4fa14fe068d9ea17c85294a6a27c224b2de5cddb",
+    remote = "https://github.com/pb64-lean/tls13-lean.git",
 )
 
 bazel_dep(name = "rules_lean", version = "0.1.0")
 bazel_dep(name = "rules_cc", version = "0.2.17")
 bazel_dep(name = "aspect_rules_js", version = "3.4.1")
+bazel_dep(name = "aspect_rules_ts", version = "3.10.1")
 bazel_dep(name = "rules_nodejs", version = "6.7.5")
 bazel_dep(name = "aspect_rules_esbuild", version = "0.27.0")
 bazel_dep(name = "bazel_lib", version = "3.7.2")
 bazel_dep(name = "bazel_skylib", version = "1.8.2")
+
 archive_override(
     module_name = "rules_lean",
     integrity = "sha256-uOKwWzQTFRRrLlL70Vl/LYGln6g+Kx7in5bGr01GkV8=",
@@ -65,16 +69,38 @@ lean.nix_toolchain(
     nix_file_deps = ["@rules_lean//:nixpkgs.json"],
 )
 use_repo(lean, "lean4_toolchain")
-register_toolchains("@lean4_toolchain//:all", dev_dependency = True)
+
+register_toolchains(
+    "@lean4_toolchain//:all",
+    dev_dependency = True,
+)
 
 node = use_extension("@rules_nodejs//nodejs:extensions.bzl", "node")
 node.toolchain(node_version = "22.16.0")
 use_repo(node, "nodejs_toolchains")
+
 register_toolchains("@nodejs_toolchains//:all")
+
+typescript = use_extension("@aspect_rules_ts//ts:extensions.bzl", "typescript")
+typescript.deps(version_from = "//:package.json")
+use_repo(typescript, "npm_typescript")
+
+pnpm = use_extension("@aspect_rules_js//npm:extensions.bzl", "pnpm")
+pnpm.pnpm(pnpm_version_from = "//:package.json")
+use_repo(pnpm, "pnpm")
+
+npm = use_extension("@aspect_rules_js//npm:extensions.bzl", "npm")
+npm.npm_translate_lock(
+    name = "lean_web_npm",
+    pnpm_lock = "//:pnpm-lock.yaml",
+    verify_node_modules_ignored = "//:.bazelignore",
+)
+use_repo(npm, "lean_web_npm")
 
 esbuild = use_extension("@aspect_rules_esbuild//esbuild:extensions.bzl", "esbuild")
 esbuild.toolchain(esbuild_version = "0.24.0")
 use_repo(esbuild, "esbuild_toolchains")
+
 register_toolchains("@esbuild_toolchains//:all")
 
 browsers = use_extension("//bazel/lean_web:extensions.bzl", "browsers")
@@ -83,15 +109,15 @@ use_repo(browsers, "lean_web_browsers")
 native = use_extension("//bazel/lean_web:extensions.bzl", "native_runtime")
 native.runtime(
     name = "lean_web_native_runtime",
-    roots = [
-        "/nix/store/q90jvi1qrjxp0frar5wrxravml64aq8m-lean4-4.31.0-pre-24bef91",
-        "/nix/store/vr7ds8vwbl2fz7pr221d5y0f8n9a5wda-glibc-2.40-218",
-    ],
     link_libraries = [
         "/nix/store/zpwp6k2kldm84ql88sj1q0i8iyivi7ms-gmp-with-cxx-6.3.0/lib/libgmp.so",
         "/nix/store/bspid4d0m3ck87zg12idz44bd4klh21c-libuv-1.48.0/lib/libuv.so",
         "/nix/store/hh698a2nnpqr47lh52n26wi8fiah3hid-gcc-13.3.0-lib/lib/libstdc++.so.6",
         "/nix/store/hh698a2nnpqr47lh52n26wi8fiah3hid-gcc-13.3.0-lib/lib/libgcc_s.so.1",
+    ],
+    roots = [
+        "/nix/store/q90jvi1qrjxp0frar5wrxravml64aq8m-lean4-4.31.0-pre-24bef91",
+        "/nix/store/vr7ds8vwbl2fz7pr221d5y0f8n9a5wda-glibc-2.40-218",
     ],
 )
 use_repo(native, "lean_web_native_runtime")

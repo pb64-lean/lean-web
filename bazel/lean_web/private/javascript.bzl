@@ -1,4 +1,5 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
 load("@bazel_lib//lib:copy_file.bzl", "COPY_FILE_TOOLCHAINS", "copy_file_action")
 load("@rules_lean//lean:defs.bzl", "lean_binary")
 
@@ -66,9 +67,22 @@ def main (arguments : List String) : IO Unit := do
   match arguments with
 %s
   | _ => throw (IO.userError "expected the declared JavaScript output paths")
-""" % (imports, "".join([_import_name(name) + " ++ " for name in ctx.attr.export_sets]), exports,
-       compiler, output_argument, json.encode(ctx.attr.runtime_module), ctx.attr.target, bindings, ", ".join(providers),
-       _names(ctx.attr.initializers), _names(ctx.attr.foreign_callbacks), value, extra, write)
+""" % (
+        imports,
+        "".join([_import_name(name) + " ++ " for name in ctx.attr.export_sets]),
+        exports,
+        compiler,
+        output_argument,
+        json.encode(ctx.attr.runtime_module),
+        ctx.attr.target,
+        bindings,
+        ", ".join(providers),
+        _names(ctx.attr.initializers),
+        _names(ctx.attr.foreign_callbacks),
+        value,
+        extra,
+        write,
+    )
     ctx.actions.write(ctx.outputs.out, source)
     return [DefaultInfo(files = depset([ctx.outputs.out]))]
 
@@ -113,9 +127,23 @@ _runtime_files = rule(
     },
 )
 
-def lean_js_module(name, imports, exports, deps, export_sets = [], runtime_module = None, source_map = False, visibility = None,
-                   target = "browser", foreign_bindings = {}, initializers = [], foreign_callbacks = [],
-                   effect_providers = {}, effect_srcs = [], js_deps = [], tags = []):
+def lean_js_module(
+        name,
+        imports,
+        exports,
+        deps,
+        export_sets = [],
+        runtime_module = None,
+        source_map = False,
+        visibility = None,
+        target = "browser",
+        foreign_bindings = {},
+        initializers = [],
+        foreign_callbacks = [],
+        effect_providers = {},
+        effect_srcs = [],
+        js_deps = [],
+        tags = []):
     if not exports and not export_sets:
         fail("lean_js_module requires at least one export")
     if target not in ["browser", "worker"]:
@@ -181,15 +209,41 @@ def lean_js_module(name, imports, exports, deps, export_sets = [], runtime_modul
         name = name + "_module",
         outs = [name + ".mjs"] + ([name + ".mjs.map"] if source_map else []),
         cmd = "$(location :%s) $(location %s.mjs)%s" % (
-            emitter_name, name, " $(location %s.mjs.map)" % name if source_map else ""),
+            emitter_name,
+            name,
+            " $(location %s.mjs.map)" % name if source_map else "",
+        ),
         tools = [":" + emitter_name],
+        visibility = ["//visibility:private"],
+        tags = tags,
+    )
+
+    # Infer the exported surface from lowered JavaScript without re-emitting its imports.
+    ts_project(
+        name = name + "_types",
+        srcs = [name + ".mjs"],
+        tsconfig = {"compilerOptions": {
+            "target": "ES2022",
+            "module": "NodeNext",
+            "strict": True,
+            "noEmitOnError": True,
+            "noResolve": True,
+            "types": [],
+        }},
+        allow_js = True,
+        declaration = True,
+        emit_declaration_only = True,
+        transpiler = "tsc",
+        tsc = Label("@npm_typescript//:tsc"),
+        tsc_worker = Label("@npm_typescript//:tsc_worker"),
+        validator = Label("@npm_typescript//:validator"),
         visibility = ["//visibility:private"],
         tags = tags,
     )
     js_library(
         name = name,
         srcs = [":" + name + "_module"] + output_deps,
-        deps = js_deps,
+        deps = js_deps + [":" + name + "_types"],
         visibility = visibility,
         tags = tags,
     )

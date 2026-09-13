@@ -1,3 +1,4 @@
+load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
 load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library")
 load("//bazel/lean_web:defs.bzl", "browser_test", "lean_js_module")
 
@@ -19,19 +20,28 @@ lean_binary(
 genrule(
     name = "page",
     outs = ["index.html"],
-    tools = [":native"],
     cmd = "$(location :native) $@",
+    tools = [":native"],
 )
 
 lean_js_module(
     name = "program",
-    imports = ["RawHtmlFixture.Program", "Browser.Exports", "Browser.IRExports", "Render.Exports"],
     export_sets = ["Web.Browser.exports", "Web.Browser.irExports", "Web.Render.exports"],
-    exports = {name: "Web.Integration.RawHtmlFixture." + name for name in [
-        "appInit", "appView", "appViewIR", "appPatch", "appActivate", "appUpdate", "appReceive",
-        "appRestore", "decodeEnvelope", "replaceMessage", "modelValue",
-    ]},
+    imports = ["RawHtmlFixture.Program", "Browser.Exports", "Browser.IRExports", "Render.Exports"],
     runtime_module = "../../runtime/lean.mjs",
+    exports = {name: "Web.Integration.RawHtmlFixture." + name for name in [
+        "appInit",
+        "appView",
+        "appViewIR",
+        "appPatch",
+        "appActivate",
+        "appUpdate",
+        "appReceive",
+        "appRestore",
+        "decodeEnvelope",
+        "replaceMessage",
+        "modelValue",
+    ]},
     deps = [":Program", "//lean/Web/Browser:Exports", "//lean/Web/Browser:IRExports", "//lean/Web/Render:Exports"],
 )
 
@@ -39,5 +49,57 @@ browser_test(
     name = "browser_test",
     size = "medium",
     src = "browser.test.mjs",
-    data = [":page", ":program", "main.mjs", "cases.mjs", "//runtime:browser", "//runtime/Test:browser.mjs"],
+    data = [
+        "cases.mjs",
+        "main.mjs",
+        ":browser_test_ts",
+        ":page",
+        ":program",
+        "//runtime:browser",
+        "//runtime/Test:browser.mjs",
+    ],
+)
+
+ts_project(
+    name = "browser_test_ts",
+    testonly = True,
+    srcs = ["browser.test.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":main_ts",
+        "//:node_modules/@types/node",
+        "//:node_modules/@types/trusted-types",
+        "//runtime/Test:browser",
+    ],
+)
+
+ts_project(
+    name = "cases_ts",
+    srcs = ["cases.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        "//:node_modules/@types/trusted-types",
+        "//runtime:browser",
+    ],
+)
+
+ts_project(
+    name = "main_ts",
+    srcs = ["main.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":cases_ts",
+        ":program",
+        "//:node_modules/@types/trusted-types",
+        "//runtime:browser",
+    ],
 )

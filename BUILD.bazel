@@ -1,5 +1,7 @@
 """Public library, editor, and assurance targets."""
 
+load("@aspect_rules_ts//ts:defs.bzl", "ts_config")
+load("@lean_web_npm//:defs.bzl", "npm_link_all_packages")
 load("@rules_lean//lean:defs.bzl", "lean_assurance_test", "lean_lsp_server")
 
 package(default_visibility = ["//visibility:public"])
@@ -10,7 +12,18 @@ exports_files([
     "MODULE.bazel.lock",
     "README.md",
     "lean-toolchain",
+    "package.json",
+    "pnpm-lock.yaml",
+    "pnpm-workspace.yaml",
+    "tsconfig.json",
 ])
+
+npm_link_all_packages(name = "node_modules")
+
+ts_config(
+    name = "tsconfig",
+    src = "tsconfig.json",
+)
 
 alias(
     name = "lean_web",

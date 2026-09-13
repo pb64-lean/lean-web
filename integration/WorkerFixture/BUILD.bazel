@@ -1,6 +1,7 @@
+load("@aspect_rules_js//js:defs.bzl", "js_test")
+load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
 load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library")
 load("//bazel/lean_web:defs.bzl", "browser_test", "lean_js_module", "static_site")
-load("@aspect_rules_js//js:defs.bzl", "js_test")
 
 lean_library(
     name = "Program",
@@ -17,47 +18,199 @@ lean_binary(
     deps = [":Program"],
 )
 
-genrule(name = "native_values", outs = ["native.json"], tools = [":native"], cmd = "$(location :native) $@")
+genrule(
+    name = "native_values",
+    outs = ["native.json"],
+    cmd = "$(location :native) $@",
+    tools = [":native"],
+)
 
 lean_js_module(
     name = "program",
-    imports = ["WorkerFixture.Program", "Worker.Exports", "Browser.Exports", "Worker.Provider"],
+    effect_providers = {"Web.Worker.provider": [
+        "//runtime/worker-provider.mjs",
+        "createWorkerProvider",
+    ]},
+    effect_srcs = [
+        "//runtime:browser",
+        "//runtime:worker",
+    ],
     export_sets = ["Web.Worker.exports", "Web.Browser.exports"],
-    exports = {"task": "Web.Integration.WorkerFixture.task", "referenceValues": "Web.Integration.WorkerFixture.referenceValues"},
-    deps = [":Program", "//lean/Web/Worker:Exports", "//lean/Web/Worker:Provider", "//lean/Web/Browser:Exports"],
+    imports = ["WorkerFixture.Program", "Worker.Exports", "Browser.Exports", "Worker.Provider"],
     runtime_module = "../../runtime/lean.mjs",
-    effect_providers = {"Web.Worker.provider": ["//runtime/worker-provider.mjs", "createWorkerProvider"]},
-    effect_srcs = ["//runtime:browser", "//runtime:worker"],
+    exports = {
+        "task": "Web.Integration.WorkerFixture.task",
+        "referenceValues": "Web.Integration.WorkerFixture.referenceValues",
+    },
+    deps = [":Program", "//lean/Web/Worker:Exports", "//lean/Web/Worker:Provider", "//lean/Web/Browser:Exports"],
 )
 
 lean_js_module(
     name = "worker",
-    target = "worker",
-    imports = ["WorkerFixture.Program", "Worker.Exports"],
     export_sets = ["Web.Worker.exports"],
+    imports = ["WorkerFixture.Program", "Worker.Exports"],
+    runtime_module = "../../runtime/lean.mjs",
+    target = "worker",
     exports = {"services": "Web.Integration.WorkerFixture.services"},
     deps = [":Program", "//lean/Web/Worker:Exports"],
-    runtime_module = "../../runtime/lean.mjs",
 )
 
 static_site(
     name = "dist",
+    srcs = [
+        "client.mjs",
+        ":constructor_entry_ts",
+        ":main_ts",
+        ":program",
+        ":prototype_entry_ts",
+        ":worker",
+        ":worker_entry_ts",
+        "//runtime:browser",
+        "//runtime:worker",
+    ],
     entry = "main.mjs",
     template = "page.html",
-    worker_entries = {"worker-entry.mjs": "compute", "prototype-entry.mjs": "__proto__", "constructor-entry.mjs": "constructor"},
-    srcs = [":program", ":worker", "client.mjs", "//runtime:browser", "//runtime:worker"],
+    worker_entries = {
+        "worker-entry.mjs": "compute",
+        "prototype-entry.mjs": "__proto__",
+        "constructor-entry.mjs": "constructor",
+    },
 )
 
 js_test(
     name = "worker_test",
     size = "small",
+    data = [
+        "client.mjs",
+        "worker-node.mjs",
+        ":native_values",
+        ":program",
+        ":worker",
+        ":worker_test_ts",
+        "//runtime:browser",
+        "//runtime:worker",
+    ],
     entry_point = "worker.test.mjs",
-    data = [":program", ":worker", ":native_values", "worker-node.mjs", "client.mjs", "//runtime:browser", "//runtime:worker"],
 )
 
 browser_test(
     name = "browser_test",
     size = "medium",
     src = "browser.test.mjs",
-    data = [":dist", ":native_values", "//runtime/Test:browser.mjs"],
+    data = [
+        ":browser_test_ts",
+        ":dist",
+        ":native_values",
+        "//runtime/Test:browser.mjs",
+    ],
+)
+
+ts_project(
+    name = "browser_test_ts",
+    testonly = True,
+    srcs = ["browser.test.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":main_ts",
+        "//:node_modules/@types/node",
+        "//:node_modules/playwright-core",
+        "//runtime/Test:browser",
+    ],
+)
+
+ts_project(
+    name = "client_ts",
+    srcs = ["client.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":program",
+        "//runtime:browser",
+        "//runtime:worker",
+    ],
+)
+
+ts_project(
+    name = "constructor_entry_ts",
+    srcs = ["constructor-entry.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [":worker_entry_ts"],
+)
+
+ts_project(
+    name = "main_ts",
+    srcs = [
+        "main.mts",
+        "//runtime:worker_assets_types",
+    ],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":client_ts",
+        "//runtime:worker",
+    ],
+)
+
+ts_project(
+    name = "prototype_entry_ts",
+    srcs = ["prototype-entry.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [":worker_entry_ts"],
+)
+
+ts_project(
+    name = "worker_entry_ts",
+    srcs = ["worker-entry.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":worker",
+        "//runtime:worker",
+    ],
+)
+
+ts_project(
+    name = "worker_node_ts",
+    srcs = ["worker-node.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":worker",
+        "//:node_modules/@types/node",
+        "//runtime:worker",
+    ],
+)
+
+ts_project(
+    name = "worker_test_ts",
+    testonly = True,
+    srcs = ["worker.test.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":client_ts",
+        "//:node_modules/@types/node",
+        "//runtime:browser",
+        "//runtime:lean",
+        "//runtime:worker",
+    ],
 )

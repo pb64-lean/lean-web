@@ -1,6 +1,7 @@
+load("@aspect_rules_js//js:defs.bzl", "js_test")
+load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
 load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library")
 load("//bazel/lean_web:defs.bzl", "browser_test", "lean_js_module")
-load("@aspect_rules_js//js:defs.bzl", "js_test")
 
 lean_library(
     name = "Program",
@@ -27,6 +28,7 @@ genrule(
 lean_js_module(
     name = "program",
     imports = ["CodecFixture.Program"],
+    runtime_module = "../../runtime/lean.mjs",
     exports = {
         "inspect": "Web.Integration.CodecFixture.inspect",
         "inspectUtf8": "Web.Integration.CodecFixture.inspectUtf8",
@@ -35,20 +37,49 @@ lean_js_module(
         "decodeInteger": "Web.Integration.CodecFixture.decodeInteger",
         "validateCount": "Web.Integration.CodecFixture.validateCount",
     },
-    runtime_module = "../../runtime/lean.mjs",
     deps = [":Program"],
+)
+
+ts_project(
+    name = "tests_ts",
+    testonly = True,
+    srcs = [
+        "browser.test.mts",
+        "roundtrip.test.mts",
+    ],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":program",
+        "//:node_modules/@types/node",
+        "//runtime/Test:browser",
+    ],
 )
 
 js_test(
     name = "roundtrip_test",
     size = "small",
+    data = [
+        ":native_values",
+        ":program",
+        ":tests_ts",
+        "//runtime:lean",
+    ],
     entry_point = "roundtrip.test.mjs",
-    data = [":native_values", ":program", "//runtime:lean"],
 )
 
 browser_test(
     name = "browser_test",
     size = "medium",
     src = "browser.test.mjs",
-    data = ["index.html", ":native_values", ":program", "//runtime:lean", "//runtime/Test:browser.mjs"],
+    data = [
+        "index.html",
+        ":native_values",
+        ":program",
+        ":tests_ts",
+        "//runtime:lean",
+        "//runtime/Test:browser",
+    ],
 )

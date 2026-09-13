@@ -1,4 +1,5 @@
 load("@aspect_rules_js//js:defs.bzl", "js_test")
+load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
 load("@rules_lean//lean:defs.bzl", "lean_library")
 load("//bazel/lean_web:defs.bzl", "lean_js_module")
 
@@ -11,8 +12,14 @@ lean_library(
 
 lean_js_module(
     name = "fixture",
-    imports = ["Browser.Test.Provider", "Browser.Exports"],
+    effect_providers = {"Web.Browser.TestFixture.provider": [
+        "provider.mjs",
+        "createEchoProvider",
+    ]},
+    effect_srcs = ["provider.mjs"],
     export_sets = ["Web.Browser.exports"],
+    imports = ["Browser.Test.Provider", "Browser.Exports"],
+    runtime_module = "../../../../runtime/lean.mjs",
     exports = {
         "fixtureView": "Web.Browser.TestFixture.view",
         "fixtureTask": "Web.Browser.TestFixture.task",
@@ -27,9 +34,6 @@ lean_js_module(
         "fixtureError": "Web.Browser.TestFixture.error",
         "fixtureOwners": "Web.Browser.TestFixture.owners",
     },
-    runtime_module = "../../../../runtime/lean.mjs",
-    effect_providers = {"Web.Browser.TestFixture.provider": ["provider.mjs", "createEchoProvider"]},
-    effect_srcs = ["provider.mjs"],
     deps = [":Provider", "//lean/Web/Browser:Exports"],
 )
 
@@ -44,6 +48,35 @@ lean_library(
 js_test(
     name = "bridge_test",
     size = "small",
+    data = [
+        ":bridge_test_ts",
+        ":fixture",
+        "//runtime:browser",
+    ],
     entry_point = "bridge.test.mjs",
-    data = [":fixture", "//runtime:browser"],
+)
+
+ts_project(
+    name = "bridge_test_ts",
+    testonly = True,
+    srcs = ["bridge.test.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":fixture",
+        "//:node_modules/@types/node",
+        "//runtime:browser",
+        "//runtime:lean",
+    ],
+)
+
+ts_project(
+    name = "provider_ts",
+    srcs = ["provider.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
 )

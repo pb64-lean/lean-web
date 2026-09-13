@@ -1,6 +1,7 @@
+load("@aspect_rules_js//js:defs.bzl", "js_test")
+load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
 load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library")
 load("//bazel/lean_web:defs.bzl", "browser_test", "lean_js_module", "static_site")
-load("@aspect_rules_js//js:defs.bzl", "js_test")
 
 lean_library(
     name = "Program",
@@ -26,8 +27,14 @@ genrule(
 
 lean_js_module(
     name = "program",
-    imports = ["RouteFixture.Program", "Route.Exports", "Browser.Exports", "Route.Provider"],
+    effect_providers = {"Web.Route.navigationProvider": [
+        "//runtime/router-provider.mjs",
+        "createNavigationProvider",
+    ]},
+    effect_srcs = ["//runtime:browser"],
     export_sets = ["Web.Route.exports", "Web.Browser.exports"],
+    imports = ["RouteFixture.Program", "Route.Exports", "Browser.Exports", "Route.Provider"],
+    runtime_module = "../../runtime/lean.mjs",
     exports = {
         "parseRoute": "Web.Integration.RouteFixture.parseRoute",
         "routeStatus": "Web.Integration.RouteFixture.routeStatus",
@@ -42,29 +49,92 @@ lean_js_module(
         "appUpdate": "Web.Integration.RouteFixture.appUpdate",
         "appReceive": "Web.Integration.RouteFixture.appReceive",
     },
-    runtime_module = "../../runtime/lean.mjs",
-    effect_providers = {"Web.Route.navigationProvider": ["//runtime/router-provider.mjs", "createNavigationProvider"]},
-    effect_srcs = ["//runtime:browser"],
     deps = [":Program", "//lean/Web/Route:Exports", "//lean/Web/Route:Provider", "//lean/Web/Browser:Exports"],
 )
 
 js_test(
     name = "roundtrip_test",
     size = "small",
+    data = [
+        ":native_values",
+        ":program",
+        ":roundtrip_test_ts",
+        "//runtime:lean",
+    ],
     entry_point = "roundtrip.test.mjs",
-    data = [":native_values", ":program", "//runtime:lean"],
 )
 
 static_site(
     name = "dist",
+    srcs = [
+        "style.css",
+        ":main_ts",
+        ":program",
+        "//runtime:browser",
+    ],
     entry = "main.mjs",
     template = "page.html",
-    srcs = ["style.css", ":program", "//runtime:browser"],
 )
 
 browser_test(
     name = "browser_test",
     size = "medium",
     src = "browser.test.mjs",
-    data = [":dist", ":program", ":native_values", "router.html", "style.css", "//runtime/Test:preview", "//runtime:browser", "//runtime:router.test.mjs", "//runtime/Test:browser.mjs"],
+    data = [
+        "router.html",
+        "style.css",
+        ":browser_test_ts",
+        ":dist",
+        ":native_values",
+        ":program",
+        "//runtime:browser",
+        "//runtime:router.test.mjs",
+        "//runtime/Test:browser.mjs",
+        "//runtime/Test:preview",
+    ],
+)
+
+ts_project(
+    name = "browser_test_ts",
+    testonly = True,
+    srcs = ["browser.test.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":main_ts",
+        ":program",
+        "//:node_modules/@types/node",
+        "//runtime:router_test_ts",
+        "//runtime/Test:browser",
+        "//runtime/Test:preview",
+    ],
+)
+
+ts_project(
+    name = "main_ts",
+    srcs = ["main.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":program",
+        "//runtime:browser",
+    ],
+)
+
+ts_project(
+    name = "roundtrip_test_ts",
+    testonly = True,
+    srcs = ["roundtrip.test.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":program",
+        "//:node_modules/@types/node",
+    ],
 )

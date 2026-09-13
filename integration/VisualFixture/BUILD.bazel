@@ -1,3 +1,4 @@
+load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
 load("@rules_lean//lean:defs.bzl", "lean_library")
 load("//bazel/lean_web:defs.bzl", "browser_test", "lean_js_module")
 
@@ -11,10 +12,10 @@ lean_library(
 
 lean_js_module(
     name = "program",
-    imports = ["VisualFixture.Program", "Browser.Exports", "Browser.IRExports"],
     export_sets = ["Web.Browser.exports", "Web.Browser.irExports"],
-    exports = {"view": "Web.Integration.VisualFixture.view"},
+    imports = ["VisualFixture.Program", "Browser.Exports", "Browser.IRExports"],
     runtime_module = "../../runtime/lean.mjs",
+    exports = {"view": "Web.Integration.VisualFixture.view"},
     deps = [":Program", "//lean/Web/Browser:Exports", "//lean/Web/Browser:IRExports"],
 )
 
@@ -22,5 +23,41 @@ browser_test(
     name = "browser_test",
     size = "medium",
     src = "browser.test.mjs",
-    data = ["index.html", "main.mjs", ":program", "//runtime:browser", "//runtime/Test:browser.mjs"],
+    data = [
+        "index.html",
+        "main.mjs",
+        ":browser_test_ts",
+        ":program",
+        "//runtime:browser",
+        "//runtime/Test:browser.mjs",
+    ],
+)
+
+ts_project(
+    name = "browser_test_ts",
+    testonly = True,
+    srcs = ["browser.test.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":main_ts",
+        "//:node_modules/@types/node",
+        "//:node_modules/playwright-core",
+        "//runtime/Test:browser",
+    ],
+)
+
+ts_project(
+    name = "main_ts",
+    srcs = ["main.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":program",
+        "//runtime:browser",
+    ],
 )

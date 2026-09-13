@@ -1,6 +1,7 @@
+load("@aspect_rules_js//js:defs.bzl", "js_test")
+load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
 load("@rules_lean//lean:defs.bzl", "lean_library")
 load("//bazel/lean_web:defs.bzl", "lean_js_module")
-load("@aspect_rules_js//js:defs.bzl", "js_test")
 
 lean_library(
     name = "Provider",
@@ -19,8 +20,17 @@ lean_library(
 
 lean_js_module(
     name = "program",
-    imports = ["PolicyFixture.Program", "Browser.Exports", "PolicyFixture.Provider"],
+    effect_providers = {"Web.Integration.PolicyFixture.provider": [
+        "provider.mjs",
+        "createProvider",
+    ]},
+    effect_srcs = [
+        "provider.mjs",
+        "//runtime:browser",
+    ],
     export_sets = ["Web.Browser.exports"],
+    imports = ["PolicyFixture.Program", "Browser.Exports", "PolicyFixture.Provider"],
+    runtime_module = "../../runtime/lean.mjs",
     exports = {
         "appInit": "Web.Integration.PolicyFixture.appInit",
         "appActivate": "Web.Integration.PolicyFixture.appActivate",
@@ -44,15 +54,42 @@ lean_js_module(
         "operationKey": "Web.Integration.PolicyFixture.operationKey",
         "operationUnit": "Web.Integration.PolicyFixture.operationUnit",
     },
-    runtime_module = "../../runtime/lean.mjs",
-    effect_providers = {"Web.Integration.PolicyFixture.provider": ["provider.mjs", "createProvider"]},
-    effect_srcs = ["provider.mjs", "//runtime:browser"],
     deps = [":Program", ":Provider", "//lean/Web/Browser:Exports"],
 )
 
 js_test(
     name = "policy_test",
     size = "small",
+    data = [
+        ":policy_test_ts",
+        ":program",
+        "//runtime:browser",
+    ],
     entry_point = "policy.test.mjs",
-    data = [":program", "//runtime:browser"],
+)
+
+ts_project(
+    name = "policy_test_ts",
+    testonly = True,
+    srcs = ["policy.test.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":program",
+        ":provider_ts",
+        "//:node_modules/@types/node",
+        "//runtime:browser",
+    ],
+)
+
+ts_project(
+    name = "provider_ts",
+    srcs = ["provider.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = ["//runtime:browser"],
 )

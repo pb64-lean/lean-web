@@ -3,3 +3,4 @@ bazel-*
 .bazelbsp/
 .bazelrc.user
 .bazelrc.local
+node_modules/

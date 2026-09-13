@@ -1,2 +1,3 @@
 integration/downstream
 .lake
+node_modules

@@ -1,11 +1,14 @@
+load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
 load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library")
 load("//bazel/lean_web:defs.bzl", "browser_test", "lean_js_module")
 
-exports_files(["provider.mjs"], visibility = ["//integration/BenchmarkFixture:__pkg__"])
-
 filegroup(
     name = "system_input_data",
-    srcs = [":program", "main.mjs", ":page"],
+    srcs = [
+        "main.mjs",
+        ":page",
+        ":program",
+    ],
     visibility = ["//integration/SystemInputFixture:__pkg__"],
 )
 
@@ -28,21 +31,33 @@ lean_binary(
 genrule(
     name = "page",
     outs = ["index.html"],
-    tools = [":native"],
     cmd = "$(location :native) $@",
+    tools = [":native"],
 )
 
 lean_js_module(
     name = "program",
-    imports = ["HydrationFixture.Program", "HydrationFixture.Provider", "Browser.Exports", "Render.Exports"],
-    export_sets = ["Web.Browser.exports", "Web.Render.exports"],
-    exports = {name: "Web.Integration.HydrationFixture." + name for name in [
-        "appInit", "appRestore", "appView", "appActivate", "appUpdate", "appReceive", "decodeEnvelope",
-        "operationRoot", "draftText", "composition", "renderValues",
+    effect_providers = {"Web.Integration.HydrationFixture.provider": [
+        "provider.mjs",
+        "createProvider",
     ]},
-    runtime_module = "../../runtime/lean.mjs",
-    effect_providers = {"Web.Integration.HydrationFixture.provider": ["provider.mjs", "createProvider"]},
     effect_srcs = ["provider.mjs"],
+    export_sets = ["Web.Browser.exports", "Web.Render.exports"],
+    imports = ["HydrationFixture.Program", "HydrationFixture.Provider", "Browser.Exports", "Render.Exports"],
+    runtime_module = "../../runtime/lean.mjs",
+    exports = {name: "Web.Integration.HydrationFixture." + name for name in [
+        "appInit",
+        "appRestore",
+        "appView",
+        "appActivate",
+        "appUpdate",
+        "appReceive",
+        "decodeEnvelope",
+        "operationRoot",
+        "draftText",
+        "composition",
+        "renderValues",
+    ]},
     deps = [":Program", ":Provider", "//lean/Web/Browser:Exports", "//lean/Web/Render:Exports"],
 )
 
@@ -58,5 +73,52 @@ browser_test(
     name = "browser_test",
     size = "medium",
     src = "browser.test.mjs",
-    data = [":page", ":program", "main.mjs", "//runtime:browser", "//runtime/Test:browser.mjs"],
+    data = [
+        "main.mjs",
+        ":browser_test_ts",
+        ":page",
+        ":program",
+        "//runtime:browser",
+        "//runtime/Test:browser.mjs",
+    ],
+)
+
+ts_project(
+    name = "browser_test_ts",
+    testonly = True,
+    srcs = ["browser.test.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":main_ts",
+        "//:node_modules/@types/node",
+        "//runtime:browser",
+        "//runtime/Test:browser",
+    ],
+)
+
+ts_project(
+    name = "main_ts",
+    srcs = ["main.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    visibility = ["//integration/SystemInputFixture:__pkg__"],
+    deps = [
+        ":program",
+        "//runtime:browser",
+    ],
+)
+
+ts_project(
+    name = "provider_ts",
+    srcs = ["provider.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    visibility = ["//integration/BenchmarkFixture:__pkg__"],
 )

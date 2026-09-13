@@ -1,6 +1,7 @@
+load("@aspect_rules_js//js:defs.bzl", "js_test")
+load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
 load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library")
 load("//bazel/lean_web:defs.bzl", "browser_test", "lean_js_module")
-load("@aspect_rules_js//js:defs.bzl", "js_test")
 
 lean_library(
     name = "Program",
@@ -26,8 +27,14 @@ genrule(
 
 lean_js_module(
     name = "program",
-    imports = ["RemoteFixture.Program", "Remote.Exports", "Browser.Exports", "Remote.Provider"],
+    effect_providers = {"Web.Remote.provider": [
+        "//runtime/http-provider.mjs",
+        "createHttpProvider",
+    ]},
+    effect_srcs = ["//runtime:browser"],
     export_sets = ["Web.Remote.exports", "Web.Browser.exports"],
+    imports = ["RemoteFixture.Program", "Remote.Exports", "Browser.Exports", "Remote.Provider"],
+    runtime_module = "../../runtime/lean.mjs",
     exports = {
         "task": "Web.Integration.RemoteFixture.task",
         "serverAccept": "Web.Integration.RemoteFixture.serverAccept",
@@ -37,9 +44,6 @@ lean_js_module(
         "corpusResults": "Web.Integration.RemoteFixture.corpusResults",
         "versionFailureText": "Web.Integration.RemoteFixture.versionFailureText",
     },
-    runtime_module = "../../runtime/lean.mjs",
-    effect_providers = {"Web.Remote.provider": ["//runtime/http-provider.mjs", "createHttpProvider"]},
-    effect_srcs = ["//runtime:browser"],
     deps = [":Program", "//lean/Web/Remote:Exports", "//lean/Web/Remote:Provider", "//lean/Web/Browser:Exports"],
 )
 
@@ -47,14 +51,93 @@ js_test(
     name = "remote_test",
     size = "small",
     copy_data_to_bin = False,
-    node_options = ["--preserve-symlinks"],
+    data = [
+        "client.mjs",
+        "server.mjs",
+        ":native_values",
+        ":program",
+        ":remote_test_ts",
+        "//runtime:browser",
+        "//runtime:http.test.mjs",
+    ],
     entry_point = "remote.test.mjs",
-    data = [":native_values", ":program", "server.mjs", "client.mjs", "//runtime:browser", "//runtime:http.test.mjs"],
+    node_options = ["--preserve-symlinks"],
 )
 
 browser_test(
     name = "browser_test",
     size = "small",
     src = "browser.test.mjs",
-    data = [":native_values", ":program", "server.mjs", "client.mjs", "index.html", "//runtime:browser", "//runtime:http.test.mjs", "//runtime/Test:browser.mjs"],
+    data = [
+        "client.mjs",
+        "index.html",
+        "server.mjs",
+        ":browser_test_ts",
+        ":native_values",
+        ":program",
+        "//runtime:browser",
+        "//runtime:http.test.mjs",
+        "//runtime/Test:browser.mjs",
+    ],
+)
+
+ts_project(
+    name = "browser_test_ts",
+    testonly = True,
+    srcs = ["browser.test.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":client_ts",
+        ":program",
+        ":server_ts",
+        "//:node_modules/@types/node",
+        "//runtime:http_test_ts",
+        "//runtime/Test:browser",
+    ],
+)
+
+ts_project(
+    name = "client_ts",
+    srcs = ["client.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":program",
+        "//runtime:browser",
+    ],
+)
+
+ts_project(
+    name = "remote_test_ts",
+    testonly = True,
+    srcs = ["remote.test.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":client_ts",
+        ":server_ts",
+        "//:node_modules/@types/node",
+        "//runtime:browser",
+        "//runtime:http_test_ts",
+    ],
+)
+
+ts_project(
+    name = "server_ts",
+    srcs = ["server.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":program",
+        "//:node_modules/@types/node",
+    ],
 )

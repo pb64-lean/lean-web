@@ -1,6 +1,7 @@
+load("@aspect_rules_js//js:defs.bzl", "js_test")
+load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
 load("@rules_lean//lean:defs.bzl", "lean_library")
 load("//bazel/lean_web:defs.bzl", "browser_test", "lean_js_module")
-load("@aspect_rules_js//js:defs.bzl", "js_test")
 
 lean_library(
     name = "Program",
@@ -12,28 +13,61 @@ lean_library(
 
 lean_js_module(
     name = "program",
-    imports = ["HttpClientFixture.Program", "Http.Provider", "Browser.Exports"],
+    effect_providers = {"Web.Http.provider": [
+        "//runtime/http-provider.mjs",
+        "createHttpClientProvider",
+    ]},
+    effect_srcs = ["//runtime:browser"],
     export_sets = ["Web.Browser.exports"],
+    imports = ["HttpClientFixture.Program", "Http.Provider", "Browser.Exports"],
+    runtime_module = "../../runtime/lean.mjs",
     exports = {
         "task": "Web.Integration.HttpClientFixture.task",
         "stdTask": "Web.Integration.HttpClientFixture.stdTask",
     },
-    runtime_module = "../../runtime/lean.mjs",
-    effect_providers = {"Web.Http.provider": ["//runtime/http-provider.mjs", "createHttpClientProvider"]},
-    effect_srcs = ["//runtime:browser"],
     deps = [":Program", "//lean/Web/Http:Provider", "//lean/Web/Browser:Exports"],
+)
+
+ts_project(
+    name = "tests_ts",
+    testonly = True,
+    srcs = [
+        "browser.test.mts",
+        "cases.mts",
+        "client.test.mts",
+    ],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":program",
+        "//:node_modules/@types/node",
+        "//runtime:browser",
+        "//runtime/Test:browser",
+    ],
 )
 
 js_test(
     name = "client_test",
     size = "small",
+    data = [
+        ":program",
+        ":tests_ts",
+        "//runtime:browser",
+    ],
     entry_point = "client.test.mjs",
-    data = [":program", "cases.mjs", "//runtime:browser"],
 )
 
 browser_test(
     name = "browser_test",
     size = "small",
     src = "browser.test.mjs",
-    data = [":program", "cases.mjs", "index.html", "//runtime:browser", "//runtime/Test:browser.mjs"],
+    data = [
+        "index.html",
+        ":program",
+        ":tests_ts",
+        "//runtime:browser",
+        "//runtime/Test:browser",
+    ],
 )
