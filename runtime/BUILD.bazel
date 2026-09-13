@@ -138,6 +138,7 @@ ts_project(
         "router-provider.mts",
         "timer-provider.mts",
         "tree.mts",
+        "wasm-view.mts",
     ],
     declaration = True,
     extends = "//:tsconfig",
@@ -402,6 +403,27 @@ ts_project(
         ":scheduler_ts",
         "//:node_modules/@types/node",
     ],
+)
+
+ts_project(
+    name = "wasm_view_test_ts",
+    testonly = True,
+    srcs = ["wasm-view.test.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":browser",
+        "//:node_modules/@types/node",
+    ],
+)
+
+js_test(
+    name = "wasm_view_test",
+    size = "small",
+    data = [":wasm_view_test_ts"],
+    entry_point = "wasm-view.test.mjs",
 )
 
 ts_project(
