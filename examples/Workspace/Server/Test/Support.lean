@@ -141,21 +141,27 @@ private def receive (socket : TCP.Socket.Client) (deadline : Nat) :
     (Selectable.one #[
       .case (socket.recvSelector 16384) (fun bytes => pure (.ok bytes)),
       .case timer (fun _ => pure (.error .timeout))]).block
-  catch _ => return .error .transport
+  catch error =>
+    IO.eprintln s!"Test HTTP receive failed: {error}"
+    return .error .transport
 
 private def connector : HttpLean.Connector := fun url _ => do
   try
     let socket ← connect url
     return .ok {
       send := fun bytes deadline => do
-        for offset in [: (bytes.size + 16383) / 16384] do
-          if (← IO.monoMsNow) ≥ deadline then return .error .timeout
-          try (socket.send (bytes.extract (offset * 16384) ((offset + 1) * 16384))).block
-          catch _ => return .error .transport
-        return .ok ()
+        if (← IO.monoMsNow) ≥ deadline then return .error .timeout
+        try
+          (socket.send bytes).block
+          return .ok ()
+        catch error =>
+          IO.eprintln s!"Test HTTP send failed: {error}"
+          return .error .transport
       recv := receive socket
       close := (socket.shutdown).block }
-  catch _ => return .error .transport
+  catch error =>
+    IO.eprintln s!"Test HTTP connection failed: {error}"
+    return .error .transport
 
 def request (server : Server) (path : String := "/api/workspace") (method : String := "GET")
     (body : ByteArray := .empty) (headers : HttpLean.Headers := #[]) : IO HttpLean.Response := do
@@ -250,10 +256,9 @@ def chunkedPost (server : Server) : IO HttpLean.Response := do
   try
     let head := "POST /api/workspace HTTP/1.1\r\nHost: " ++ url.authority ++
       "\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n"
-    (socket.send head.toUTF8).block
-    for (size, count) in [("8000", 32768), ("8001", 32769)] do
-      (socket.send (size ++ "\r\n" ++ String.ofList (List.replicate count ' ') ++ "\r\n").toUTF8).block
-    (socket.send "0\r\n\r\n".toUTF8).block
+    let chunks := [("8000", 32768), ("8001", 32769)].map fun (size, count) =>
+      size ++ "\r\n" ++ String.ofList (List.replicate count ' ') ++ "\r\n"
+    (socket.send (head ++ String.join chunks ++ "0\r\n\r\n").toUTF8).block
     let deadline := (← IO.monoMsNow) + 15000
     let mut decoder := HttpLean.Protocol.Decoder.create {} "POST" 8388608
     let mut body := ByteArray.empty
@@ -267,6 +272,7 @@ def chunkedPost (server : Server) : IO HttpLean.Response := do
       | some bytes => decoder ← checked "Chunked response" (decoder.feed bytes)
       | none => decoder ← checked "Chunked response EOF" decoder.finish
     throw <| IO.userError "Missing chunked response"
-  finally (socket.shutdown).block
+  finally
+    try (socket.shutdown).block catch _ => pure ()
 
 end Web.Examples.Workspace.Server.Test
