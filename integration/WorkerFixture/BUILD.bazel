@@ -1,7 +1,7 @@
 load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library")
 load("//build:javascript.bzl", "lean_js_module")
 load("//build:site.bzl", "static_site")
-load("//build:node.bzl", "node_test")
+load("@aspect_rules_js//js:defs.bzl", "js_test")
 load("//build:browser.bzl", "browser_test")
 
 lean_library(
@@ -50,10 +50,10 @@ static_site(
     srcs = [":program", ":worker", "client.mjs", "//runtime:browser", "//runtime:worker"],
 )
 
-node_test(
+js_test(
     name = "worker_test",
     size = "small",
-    src = "worker.test.mjs",
+    entry_point = "worker.test.mjs",
     data = [":program", ":worker", ":native_values", "worker-node.mjs", "client.mjs", "//runtime:browser", "//runtime:worker"],
 )
 

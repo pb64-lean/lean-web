@@ -1,9 +1,11 @@
-load("//build:node.bzl", "node_test")
+load("@aspect_rules_js//js:defs.bzl", "js_test")
 
-node_test(
+js_test(
     name = "release_test",
     size = "large",
     tags = ["local"],
-    src = "release.test.mjs",
+    copy_data_to_bin = False,
+    node_options = ["--preserve-symlinks"],
+    entry_point = "release.test.mjs",
     data = ["//build:release.mjs"],
 )

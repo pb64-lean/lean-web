@@ -3,7 +3,7 @@ load("//build:javascript.bzl", "lean_js_module")
 load("//build:browser.bzl", "browser_test")
 load("//build:site.bzl", "static_site")
 load("//build:dev.bzl", "development")
-load("//build:node.bzl", "node_test")
+load("@aspect_rules_js//js:defs.bzl", "js_test")
 load("//build:module-sources.bzl", "module_source_inputs")
 
 lean_library(
@@ -56,10 +56,12 @@ development(
     watch = ["lean", "runtime", "build", "integration/DevFixture"],
 )
 
-node_test(
+js_test(
     name = "inspector_test",
     size = "small",
-    src = "inspector.test.mjs",
+    copy_data_to_bin = False,
+    node_options = ["--preserve-symlinks"],
+    entry_point = "inspector.test.mjs",
     data = ["//runtime:browser", "//runtime:inspector.test.mjs", "//build:dev.mjs", "//build:dev-client.mjs", "//build:dev.css", "//build:serve.mjs", "//build:static-handler.mjs", "//build:dev.test.mjs"],
 )
 
@@ -131,10 +133,10 @@ lean_js_module(
     effect_srcs = ["state-provider.mjs"],
 )
 
-node_test(
+js_test(
     name = "state_test",
     size = "small",
-    src = "state.test.mjs",
+    entry_point = "state.test.mjs",
     data = [":state", "state-client.mjs", "state-cases.mjs", "//runtime:browser", "//runtime:development"],
 )
 

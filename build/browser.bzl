@@ -1,4 +1,4 @@
-load(":node.bzl", "node_test")
+load("@aspect_rules_js//js:defs.bzl", "js_test")
 
 def _browser_repository_impl(ctx):
     nix_build = ctx.which("nix-build")
@@ -48,11 +48,13 @@ def _browser_extension_impl(ctx):
 
 browsers = module_extension(implementation = _browser_extension_impl)
 
-def browser_test(name, src, data = [], env = {}, **kwargs):
+def browser_test(name, src, data = [], env = {}, node_options = [], **kwargs):
     tools = Label("@lean_web_browsers//:tools.json")
-    node_test(
+    kwargs.setdefault("copy_data_to_bin", False)
+    js_test(
         name = name,
-        src = src,
+        entry_point = src,
+        node_options = ["--preserve-symlinks"] + node_options,
         data = data + [tools],
         env = dict(env, LEAN_WEB_BROWSER_TOOLS = "$(rootpath %s)" % tools),
         **kwargs

@@ -1,5 +1,4 @@
-load("@aspect_rules_js//js:defs.bzl", "js_library")
-load("//build:node.bzl", "node_test")
+load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -25,17 +24,17 @@ js_library(
     ],
 )
 
-node_test(
+js_test(
     name = "lean_test",
     size = "small",
-    src = "lean.test.mjs",
+    entry_point = "lean.test.mjs",
     data = [":lean"],
 )
 
-node_test(
+js_test(
     name = "http_client_test",
     size = "small",
-    src = "http-client.test.mjs",
+    entry_point = "http-client.test.mjs",
     data = [":browser", "http.test.mjs"],
 )
 
@@ -71,17 +70,17 @@ js_library(
     srcs = ["replay.mjs", "reload.mjs", "inspector.mjs", "effects.mjs"],
 )
 
-node_test(
+js_test(
     name = "replay_test",
     size = "small",
-    src = "replay.test.mjs",
+    entry_point = "replay.test.mjs",
     data = [":development", "scheduler.mjs", "capability.mjs", ":lean"],
 )
 
-node_test(
+js_test(
     name = "reload_test",
     size = "small",
-    src = "reload.test.mjs",
+    entry_point = "reload.test.mjs",
     data = ["reload.mjs"],
 )
 
@@ -90,24 +89,24 @@ js_library(
     srcs = ["worker-provider.mjs", "worker.mjs", "worker-host.mjs", "worker-protocol.mjs", "worker-transfer.mjs", "effects.mjs", ":version"],
 )
 
-node_test(
+js_test(
     name = "worker_test",
     size = "small",
-    src = "worker.test.mjs",
+    entry_point = "worker.test.mjs",
     data = [":worker"],
 )
 
-node_test(
+js_test(
     name = "scheduler_test",
     size = "small",
-    src = "scheduler.test.mjs",
+    entry_point = "scheduler.test.mjs",
     data = ["effects.mjs", "scheduler.mjs", "capability.mjs", ":lean"],
 )
 
-node_test(
+js_test(
     name = "effects_test",
     size = "small",
-    src = "effects.test.mjs",
+    entry_point = "effects.test.mjs",
     data = ["effects.mjs"],
 )
 

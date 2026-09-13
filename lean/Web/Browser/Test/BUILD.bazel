@@ -1,6 +1,6 @@
+load("@aspect_rules_js//js:defs.bzl", "js_test")
 load("@rules_lean//lean:defs.bzl", "lean_library")
 load("//build:javascript.bzl", "lean_js_module")
-load("//build:node.bzl", "node_test")
 
 lean_library(
     name = "Fixture",
@@ -41,10 +41,10 @@ lean_library(
     deps = [":Fixture", "//lean/Web/Compiler:CapabilityTypes"],
 )
 
-node_test(
+js_test(
     name = "bridge_test",
     size = "small",
-    src = "bridge.test.mjs",
+    entry_point = "bridge.test.mjs",
     data = [":fixture", "//runtime:browser"],
 )
 

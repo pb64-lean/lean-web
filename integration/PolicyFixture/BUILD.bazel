@@ -1,6 +1,6 @@
 load("@rules_lean//lean:defs.bzl", "lean_library")
 load("//build:javascript.bzl", "lean_js_module")
-load("//build:node.bzl", "node_test")
+load("@aspect_rules_js//js:defs.bzl", "js_test")
 
 lean_library(
     name = "Provider",
@@ -50,9 +50,9 @@ lean_js_module(
     deps = [":Program", ":Provider", "//lean/Web/Browser:Exports"],
 )
 
-node_test(
+js_test(
     name = "policy_test",
     size = "small",
-    src = "policy.test.mjs",
+    entry_point = "policy.test.mjs",
     data = [":program", "//runtime:browser"],
 )

@@ -397,7 +397,7 @@
     "@@aspect_tools_telemetry+//:extension.bzl%telemetry": {
       "general": {
         "bzlTransitiveDigest": "zFgbaCUuPzH6bIE7CBHBVCqjWSJ78/WNXisdzXaKSnU=",
-        "usagesDigest": "RQiZyzIZ5POsPbEM0x7fZBaNuW7XOLCQTWd0GpvFpt8=",
+        "usagesDigest": "D0uVA37JPBqie310jUGI/ND13hSMwz+YlsKpbdu5kzw=",
         "recordedFileInputs": {},
         "recordedDirentsInputs": {},
         "envVariables": {
@@ -409,10 +409,10 @@
             "attributes": {
               "deps": {
                 "aspect_rules_js": "3.4.1",
-                "aspect_rules_esbuild": "0.27.0",
-                "aspect_tools_telemetry": "0.5.1"
+                "aspect_tools_telemetry": "0.5.1",
+                "aspect_rules_esbuild": "0.27.0"
               },
-              "last_notice": 0
+              "last_notice": 2
             }
           }
         },

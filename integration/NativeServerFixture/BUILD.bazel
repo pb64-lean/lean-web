@@ -1,5 +1,5 @@
 load("@rules_lean//lean:defs.bzl", "lean_library", "lean_binary")
-load("//build:node.bzl", "node_test")
+load("@aspect_rules_js//js:defs.bzl", "js_test")
 
 lean_library(
     name = "Program",
@@ -16,9 +16,9 @@ lean_binary(
     deps = [":Program"],
 )
 
-node_test(
+js_test(
     name = "http_test",
     size = "medium",
-    src = "http.test.mjs",
+    entry_point = "http.test.mjs",
     data = [":server"],
 )

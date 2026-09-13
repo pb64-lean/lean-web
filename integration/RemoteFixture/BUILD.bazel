@@ -1,6 +1,6 @@
 load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library")
 load("//build:javascript.bzl", "lean_js_module")
-load("//build:node.bzl", "node_test")
+load("@aspect_rules_js//js:defs.bzl", "js_test")
 load("//build:browser.bzl", "browser_test")
 
 lean_library(
@@ -44,10 +44,12 @@ lean_js_module(
     deps = [":Program", "//lean/Web/Remote:Exports", "//lean/Web/Remote:Provider", "//lean/Web/Browser:Exports"],
 )
 
-node_test(
+js_test(
     name = "remote_test",
     size = "small",
-    src = "remote.test.mjs",
+    copy_data_to_bin = False,
+    node_options = ["--preserve-symlinks"],
+    entry_point = "remote.test.mjs",
     data = [":native_values", ":program", "server.mjs", "client.mjs", "//runtime:browser", "//runtime:http.test.mjs"],
 )
 

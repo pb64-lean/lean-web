@@ -1,6 +1,6 @@
 load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library")
 load("//build:javascript.bzl", "lean_js_module")
-load("//build:node.bzl", "node_test")
+load("@aspect_rules_js//js:defs.bzl", "js_test")
 
 lean_library(
     name = "Program",
@@ -34,10 +34,10 @@ lean_js_module(
     source_map = True,
 )
 
-node_test(
+js_test(
     name = "capability_test",
     size = "small",
-    src = "capability.test.mjs",
+    entry_point = "capability.test.mjs",
     data = [":program", ":native_values", "//runtime:browser"],
 )
 
@@ -80,10 +80,10 @@ lean_js_module(
     tags = ["manual"],
 )
 
-node_test(
+js_test(
     name = "build_test",
     size = "small",
-    src = "build.test.mjs",
+    entry_point = "build.test.mjs",
     data = ["//build:javascript_check", "@aspect_rules_esbuild//esbuild:resolved_toolchain"],
     no_copy_to_bin = ["@aspect_rules_esbuild//esbuild:resolved_toolchain"],
     env = {"ESBUILD_BINARY": "$(rootpath @aspect_rules_esbuild//esbuild:resolved_toolchain)"},

@@ -2,7 +2,7 @@ load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library")
 load("//build:javascript.bzl", "lean_js_module")
 load("//build:site.bzl", "static_preview", "static_site")
 load("//build:pages.bzl", "static_pages")
-load("//build:node.bzl", "node_test")
+load("@aspect_rules_js//js:defs.bzl", "js_test")
 load("//build:browser.bzl", "browser_test")
 
 lean_library(
@@ -70,10 +70,12 @@ static_pages(
 
 static_preview(name = "preview", site = ":interactive")
 
-node_test(
+js_test(
     name = "pages_test",
     size = "small",
-    src = "pages.test.mjs",
+    copy_data_to_bin = False,
+    node_options = ["--preserve-symlinks"],
+    entry_point = "pages.test.mjs",
     data = [":native", ":program", ":static", ":interactive", ":client", "home.json", "guide.json", "cafe.json", "icon.svg", "test-utils.mjs",
         "//lean/Web/Compiler/Tool:profile", "//:assurance_manifest", "//build:pages.mjs", "//build:formats.mjs", "//build:serve.mjs", "//build:static-handler.mjs", "//runtime:lean"],
 )

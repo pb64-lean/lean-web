@@ -6,6 +6,8 @@ module(
     bazel_compatibility = [">=8.0.0"],
 )
 
+bazel_dep(name = "aspect_rules_js", version = "3.4.1", dev_dependency = True)
+
 bazel_dep(name = "lean-web", version = "0.1.0", repo_name = "lean_web")
 local_path_override(module_name = "lean-web", path = "../..")
 
