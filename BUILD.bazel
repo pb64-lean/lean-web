@@ -38,7 +38,7 @@ lean_lsp_server(
     testonly = True,
     deps = [
         ":lean_web",
-        "//examples/Workspace/Test:seed_writer",
+        "//examples/Workspace/Server/Test:server_test",
         "//examples/Workspace:Styles",
         "//examples/Workspace/Server:main",
         "//examples/Workspace:main_test",

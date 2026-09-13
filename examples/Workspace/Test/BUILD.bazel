@@ -1,21 +1,3 @@
-load("@rules_lean//lean:defs.bzl", "lean_binary")
-
 package(default_testonly = True)
 
 exports_files(["reference.css"], visibility = ["//examples/Workspace:__pkg__"])
-
-lean_binary(
-    name = "seed_writer",
-    visibility = ["//:__pkg__"],
-    srcs = ["Seed.lean"],
-    strip_module_prefix = "examples",
-    deps = ["//examples/Workspace:Model"],
-)
-
-genrule(
-    name = "seed",
-    visibility = ["//examples/Workspace:__pkg__"],
-    outs = ["seed.json"],
-    tools = [":seed_writer"],
-    cmd = "$(location :seed_writer) $@",
-)

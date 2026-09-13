@@ -1,0 +1,38 @@
+load("@rules_lean//lean:defs.bzl", "lean_library", "lean_test")
+
+package(default_testonly = True)
+
+filegroup(
+    name = "runtime",
+    data = [
+        "//examples/Workspace/Server:main",
+        "//examples/Workspace/Server:server_artifact",
+        "//examples/Workspace:dist",
+    ],
+)
+
+lean_library(
+    name = "Support",
+    srcs = ["Support.lean"],
+    strip_module_prefix = "examples",
+    deps = [
+        "//examples/Workspace:Model",
+        "@http_lean//:http_lean",
+        "@lean_process//lean/ProcessGuard:runtime",
+    ],
+)
+
+lean_test(
+    name = "server_test",
+    visibility = ["//:__pkg__", "//examples/Workspace:__pkg__"],
+    size = "medium",
+    srcs = ["Main.lean"],
+    strip_module_prefix = "examples",
+    deps = [":Support"],
+    args = [
+        "examples/Workspace/Server/main",
+        "examples/Workspace/dist",
+        "examples/Workspace/Server/server_artifact",
+    ],
+    data = [":runtime"],
+)

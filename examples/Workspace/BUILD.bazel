@@ -3,12 +3,11 @@ load("//build:javascript.bzl", "lean_js_module")
 load("//build:site.bzl", "static_site")
 load("//build:application.bzl", "browser_entry")
 load("//build:css.bzl", "lean_stylesheet")
-load("//build:node.bzl", "node_test")
 load("//build:browser.bzl", "browser_test")
 
 lean_library(
     name = "Model",
-    visibility = ["//examples/Workspace/Server:__pkg__", "//examples/Workspace/Test:__pkg__"],
+    visibility = ["//examples/Workspace/Server:__subpackages__"],
     srcs = ["Model.lean"],
     strip_module_prefix = "examples",
     deps = ["//lean/Web/Codec"],
@@ -111,7 +110,7 @@ browser_entry(
 
 static_site(
     name = "dist",
-    visibility = ["//examples/Workspace/Server:__pkg__"],
+    visibility = ["//examples/Workspace/Server:__subpackages__"],
     entry = ":main",
     template = "page.html",
     srcs = [":program", "//runtime:browser"],
@@ -128,11 +127,9 @@ alias(
     actual = "//examples/Workspace/Server:server_artifact",
 )
 
-node_test(
+test_suite(
     name = "server_test",
-    size = "medium",
-    src = "server.test.mjs",
-    data = ["//examples/Workspace/Server:main", "//examples/Workspace/Server:server_artifact", ":dist", "//examples/Workspace/Test:seed"],
+    tests = ["//examples/Workspace/Server/Test:server_test"],
 )
 
 browser_test(

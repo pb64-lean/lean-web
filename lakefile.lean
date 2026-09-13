@@ -418,6 +418,11 @@ lean_exe http_client_test where
   srcDir := "lean/Web"
   root := `Http.ModelTest
 
-lean_exe workspace_seed_fixture where
+lean_lib WorkspaceServerTestSupport where
   srcDir := "examples"
-  root := `Workspace.Test.Seed
+  roots := #[`Workspace.Server.Test.Support]
+  globs := #[.one `Workspace.Server.Test.Support]
+
+lean_exe workspace_server_test where
+  srcDir := "examples"
+  root := `Workspace.Server.Test.Main
