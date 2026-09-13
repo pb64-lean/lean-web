@@ -1,24 +1,37 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { execFileSync } from "node:child_process";
-import { chmod, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { chmod, cp, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { basename, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
-import { fileURLToPath } from "node:url";
-import { buildPages, canonicalPageRoute } from "../../bazel/lean_web/private/pages.mjs";
-import { serveStatic } from "../../runtime/Test/preview.mjs";
-import * as api from "./program.mjs";
-import { copyArtifact } from "./test-utils.mjs";
-import { hydrationSchemas } from "../../bazel/lean_web/private/formats.mjs";
+import { buildPages, canonicalPageRoute } from "./pages.mjs";
+import { hydrationSchemas } from "./formats.mjs";
 
-const file = name => fileURLToPath(new URL(name, import.meta.url));
-const native = file("native");
+const inputs = new Map(process.env.INPUTS.split(" ").map(path => [basename(path), resolve(path)]));
+const file = name => {
+  assert.ok(inputs.has(name), `Missing test input: ${name}`);
+  return inputs.get(name);
+};
+const clientSite = resolve(process.env.CLIENT_SITE);
 const base = {
-  renderer: native,
-  profile: file("../../lean/Web/Compiler/Tool/profile"),
+  renderer: resolve(process.env.RENDERER),
+  profile: resolve(process.env.PROFILE),
   pages: [{ input: file("home.json"), route: "/" }, { input: file("guide.json"), route: "/guide/" }],
   publicAssets: [{ from: file("icon.svg"), to: "favicon.svg" }],
 };
+
+async function writable(directory) {
+  await chmod(directory, (await stat(directory)).mode | 0o700);
+  for (const entry of await readdir(directory, { withFileTypes: true })) {
+    if (entry.isDirectory()) await writable(join(directory, entry.name));
+  }
+}
+
+async function copyArtifact(source) {
+  const directory = await mkdtemp(join(tmpdir(), "lean-web-pages-client-"));
+  await cp(source, directory, { recursive: true, dereference: true });
+  await writable(directory);
+  return { directory, close: () => rm(directory, { recursive: true, force: true }) };
+}
 
 async function contents(directory, prefix = "") {
   const values = [];
@@ -42,30 +55,12 @@ test("static paths use strict percent/UTF-8 and deterministic local canonicaliza
   }
 });
 
-test("native and JavaScript rendering agree on validated declared inputs", async () => {
-  for (const [input, route] of [["home.json", "/"], ["guide.json", "/guide/"], ["cafe.json", "/caf%C3%A9/"]]) {
-    const text = await readFile(file(input), "utf8");
-    const output = execFileSync(native, [file(input), route], { encoding: "utf8" });
-    assert.deepEqual(api.renderResults(text, route), [output]);
-    const value = JSON.parse(output);
-    assert.equal(value.route, route);
-    if (input === "home.json") assert.ok(value.body.includes("Public &lt;&amp;&gt; content 🦊"));
-    if (input === "cafe.json") {
-      assert.ok(value.body.includes('id="activations"><!--web:text-->0</output>'));
-      assert.ok(value.body.includes('data-web-envelope="counter"'));
-    } else assert.ok(!value.body.includes("<script"));
-    assert.equal(api.renderResults(text.replace('"version":"1"', '"version":"2"'), route)[0], "error");
-    assert.equal(api.renderResults(text.replace('"title":', '"unexpected":1,"title":'), route)[0], "error");
-    assert.equal(api.renderResults(text.replace('"title":', '"title":"duplicate","title":'), route)[0], "error");
-  }
-});
-
 test("declared pages and client assets produce identical bytes in repeated fresh outputs", async () => {
   const directory = await mkdtemp(join(tmpdir(), "lean-web-static-repeat-"));
   try {
     for (const interactive of [false, true]) {
       const specification = interactive ? { ...base, pages: [...base.pages, { input: file("cafe.json"), route: "/caf%C3%A9/" }],
-        clientSite: file("client"), clientRoutes: ["/caf%C3%A9/"] } : base;
+        clientSite: clientSite, clientRoutes: ["/caf%C3%A9/"] } : base;
       const first = join(directory, interactive ? "first-client" : "first-static");
       const second = join(directory, interactive ? "second-client" : "second-static");
       await buildPages({ ...specification, output: first });
@@ -100,19 +95,11 @@ test("declared pages and client assets produce identical bytes in repeated fresh
     await fail({ pages: [{ input, route: "/" }] }, /Native page renderer failed for \/:.*render-input-schema/s);
     await writeFile(input, Buffer.from([0xc0, 0xaf]));
     await fail({ pages: [{ input, route: "/" }] }, /UTF-8 JSON/);
-    const escaped = join(directory, "escaped-fragment");
-    await buildPages({ ...base, pages: [{ input: file("home.json"), route: "/a%23b/" }], output: escaped });
-    const preview = await serveStatic(escaped);
-    try {
-      const response = await fetch(preview.url + "/a%23b/");
-      assert.equal(response.status, 200);
-      assert.ok((await response.text()).includes("Static home"));
-    } finally { await preview.close(); }
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
 test("page assembly rejects hydration formats absent from its selected client", async () => {
-  const client = await copyArtifact(file("client"));
+  const client = await copyArtifact(clientSite);
   const directory = await mkdtemp(join(tmpdir(), "lean-web-schema-check-"));
   try {
     const path = join(client.directory, "manifests/build.json");
@@ -135,30 +122,8 @@ test("page assembly rejects hydration formats absent from its selected client", 
   }
 });
 
-test("static serving redirects canonical pages and never falls back for missing paths", async () => {
-  const artifact = await copyArtifact(file("interactive"));
-  const server = await serveStatic(artifact.directory);
-  try {
-    for (const [path, location] of [["/guide", "/guide/"], ["/%67uide?x=1", "/guide/?x=1"], ["/guide/index.html", "/guide/"], ["/caf%c3%a9", "/caf%C3%A9/"]]) {
-      const response = await fetch(server.url + path, { redirect: "manual" });
-      assert.equal(response.status, 308);
-      assert.equal(response.headers.get("location"), location);
-    }
-    for (const path of ["/api/missing", "/assets/missing.mjs", "/missing", "/manifests/build.json", "/maps/missing.map"]) {
-      assert.equal((await fetch(server.url + path, { headers: { accept: "text/html" } })).status, 404, path);
-    }
-    assert.equal((await fetch(server.url + "/guide%2F")).status, 400);
-    const head = await fetch(server.url + "/guide/", { method: "HEAD" });
-    assert.equal(head.status, 200);
-    assert.equal(await head.text(), "");
-    assert.equal((await fetch(server.url + "/guide/", { method: "POST" })).status, 405);
-    assert.equal((await fetch(server.url + "/favicon.svg")).headers.get("cache-control"), "no-cache");
-  } finally { await server.close(); await artifact.close(); }
-});
-
-
 test("static pages retain bounded worker names and reject undeclared or nonlocal chunks", async () => {
-  const client = await copyArtifact(file("client"));
+  const client = await copyArtifact(clientSite);
   const directory = await mkdtemp(join(tmpdir(), "lean-web-static-workers-"));
   const manifestPath = join(client.directory, "manifests/assets.json");
   const manifest = JSON.parse(await readFile(manifestPath, "utf8"));

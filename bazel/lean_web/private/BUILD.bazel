@@ -1,4 +1,4 @@
-load("@aspect_rules_js//js:defs.bzl", "js_binary")
+load("@aspect_rules_js//js:defs.bzl", "js_binary", "js_test")
 
 package(default_visibility = ["//visibility:private"])
 
@@ -15,20 +15,10 @@ exports_files(
     visibility = ["//bazel/lean_web:__pkg__"],
 )
 
-exports_files(
-    ["formats.mjs"],
-    visibility = ["//integration/BrowserFixture:__pkg__", "//integration/RenderFixture:__pkg__"],
-)
-
-exports_files(["site.mjs"], visibility = ["//integration/BrowserFixture:__pkg__"])
-exports_files(["pages.mjs"], visibility = ["//integration/RenderFixture:__pkg__"])
-exports_files(["native-server.mjs", "native-server.test.mjs"], visibility = ["//integration/FullStackFixture:__pkg__"])
-
 js_binary(
     name = "javascript_check",
     entry_point = "javascript-check.mjs",
     node_options = ["--preserve-symlinks"],
-    visibility = ["//integration/CapabilityFixture:__pkg__"],
 )
 
 js_binary(
@@ -56,4 +46,72 @@ js_binary(
     entry_point = "native-server.mjs",
     data = ["//runtime:version"],
     node_options = ["--preserve-symlinks"],
+)
+
+js_test(
+    name = "javascript_check_test",
+    size = "small",
+    entry_point = "javascript-check.test.mjs",
+    data = [":javascript_check", "@aspect_rules_esbuild//esbuild:resolved_toolchain"],
+    no_copy_to_bin = ["@aspect_rules_esbuild//esbuild:resolved_toolchain"],
+    env = {
+        "CHECKER": "$(rootpath :javascript_check)",
+        "ESBUILD_BINARY": "$(rootpath @aspect_rules_esbuild//esbuild:resolved_toolchain)",
+    },
+)
+
+js_test(
+    name = "site_test",
+    size = "small",
+    entry_point = "site.test.mjs",
+    data = [":site_builder", "//runtime:version"],
+    env = {"SITE_BUILDER": "$(rootpath :site_builder)"},
+)
+
+js_test(
+    name = "native_server_test",
+    size = "medium",
+    entry_point = "native-server.test.mjs",
+    no_copy_to_bin = [
+        "@lean_web_native_runtime//:runtime.json",
+        "@lean_web_native_runtime//:files",
+        "@lean_web_native_runtime//:notices",
+    ],
+    data = [
+        "native-server.mjs",
+        "//runtime:version",
+        "//integration/FullStackFixture:deployment",
+        "//lean/Web/Compiler/Tool:profile",
+        "//lean/Web/Test:web_test",
+        "@lean_web_native_runtime//:runtime.json",
+        "@lean_web_native_runtime//:files",
+        "@lean_web_native_runtime//:notices",
+    ],
+    env = {
+        "PROFILE": "$(rootpath //lean/Web/Compiler/Tool:profile)",
+        "DEPLOYMENT": "$(rootpath //integration/FullStackFixture:deployment)",
+        "TOOLING_BINARY": "$(rootpath //lean/Web/Test:web_test)",
+        "RUNTIME_MANIFEST": "$(rootpath @lean_web_native_runtime//:runtime.json)",
+    },
+)
+
+js_test(
+    name = "pages_test",
+    size = "small",
+    entry_point = "pages.test.mjs",
+    data = [
+        "pages.mjs",
+        "formats.mjs",
+        "//runtime:version",
+        "//integration/RenderFixture:native",
+        "//integration/RenderFixture:client",
+        "//integration/RenderFixture:pages_test_inputs",
+        "//lean/Web/Compiler/Tool:profile",
+    ],
+    env = {
+        "RENDERER": "$(rootpath //integration/RenderFixture:native)",
+        "CLIENT_SITE": "$(rootpath //integration/RenderFixture:client)",
+        "INPUTS": "$(rootpaths //integration/RenderFixture:pages_test_inputs)",
+        "PROFILE": "$(rootpath //lean/Web/Compiler/Tool:profile)",
+    },
 )

@@ -82,6 +82,10 @@ test("native static-site manifests: declared assets, SPA negotiation, HEAD and p
     assert.equal(entry.headers["cache-control"], "public, max-age=31536000, immutable");
     assert.equal(entry.headers["x-content-type-options"], "nosniff");
     assert.equal(entry.body.length, assets.assets.find(asset => asset.path === assets.entry).bytes);
+    const stylesheet = await wire(server, "/" + assets.css[0]);
+    assert.equal(stylesheet.status, 200);
+    assert.equal(stylesheet.headers["content-type"], "text/css; charset=utf-8");
+    assert.equal(stylesheet.headers["cache-control"], "public, max-age=31536000, immutable");
     const html = await readFile(join(fixture.artifact, "public/index.html"));
     for (const path of ["/", "/index.html", "/deep/route?x=1"]) {
       const response = await wire(server, path);

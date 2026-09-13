@@ -3,24 +3,17 @@ import test from "node:test";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { access, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
-import { fileURLToPath } from "node:url";
 import { assembleNativeServer, inspectElf, requireApplicationSymbols } from "./native-server.mjs";
 
-const profileTool = fileURLToPath(new URL("../../../lean/Web/Compiler/Tool/profile", import.meta.url));
+const profileTool = resolve(process.env.PROFILE);
 const profile = JSON.parse(execFileSync(profileTool, [], { encoding: "utf8" }));
-const binary = fileURLToPath(new URL("../../../integration/FullStackFixture/deployment_link", import.meta.url));
-const toolingBinary = fileURLToPath(new URL("../../../lean/Web/Test/web_test", import.meta.url));
-const runtimeRoot = process.env.RUNFILES_DIR ?? process.env.TEST_SRCDIR;
-let runtimeManifest;
-for (const entry of await readdir(runtimeRoot)) {
-  const candidate = join(runtimeRoot, entry, "runtime.json");
-  try { await access(candidate); runtimeManifest = candidate; break; } catch {}
-}
-assert.ok(runtimeManifest, "the pinned runtime manifest is a declared runfile");
+const binary = join(resolve(process.env.DEPLOYMENT), "server/main");
+const toolingBinary = resolve(process.env.TOOLING_BINARY);
+const runtimeManifest = resolve(process.env.RUNTIME_MANIFEST);
 const runtime = JSON.parse(await readFile(runtimeManifest, "utf8"));
-const runtimeDirectory = runtimeManifest.slice(0, -"runtime.json".length);
+const runtimeDirectory = dirname(runtimeManifest);
 const runtimeFiles = runtime.files.map(entry => ({ from: join(runtimeDirectory, entry.file), to: entry.file }));
 const noticeFiles = runtime.notices.map(file => ({ from: join(runtimeDirectory, file), to: file }));
 const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");

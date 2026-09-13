@@ -3,10 +3,9 @@ import test from "node:test";
 import { mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 
-const checker = fileURLToPath(new URL("../../bazel/lean_web/private/javascript-check.mjs", import.meta.url));
+const checker = resolve(process.env.CHECKER);
 const bundler = resolve(process.env.ESBUILD_BINARY);
 function check(source, factory = "createInterpreter", dependencies = {}, target = "browser") {
   const directory = mkdtempSync(join(tmpdir(), "lean-web-effect-source-test-"));
@@ -21,7 +20,7 @@ function check(source, factory = "createInterpreter", dependencies = {}, target 
     const manifest = join(directory, "manifest.json"), template = join(directory, "template"), output = join(directory, "output");
     writeFileSync(manifest, JSON.stringify({ target, required: [{ source: "provider.mjs", export: factory }], files: declared }));
     writeFileSync(template, "checked Lean emitter source");
-    const result = spawnSync(process.execPath, [checker, manifest, bundler, template, output], { encoding: "utf8" });
+    const result = spawnSync(checker, [manifest, bundler, template, output], { encoding: "utf8" });
     return { ...result, emitted: result.status === 0 ? readFileSync(output, "utf8") : undefined };
   } finally { rmSync(directory, { recursive: true, force: true }); }
 }

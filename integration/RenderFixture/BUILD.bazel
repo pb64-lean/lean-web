@@ -7,7 +7,7 @@ load(
     "static_preview",
     "static_site",
 )
-load("@aspect_rules_js//js:defs.bzl", "js_test")
+load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
 
 lean_library(
     name = "Program",
@@ -18,7 +18,7 @@ lean_library(
 
 lean_binary(
     name = "native",
-    visibility = ["//:__pkg__"],
+    visibility = ["//:__pkg__", "//bazel/lean_web/private:__pkg__"],
     srcs = ["Native.lean"],
     strip_module_prefix = "integration",
     deps = [":Program"],
@@ -47,6 +47,7 @@ lean_js_module(
 
 static_site(
     name = "client",
+    visibility = ["//bazel/lean_web/private:__pkg__"],
     hydration_schemas = [{"build": "static-fixture", "template": "counter-v1", "schema": 1}],
     entry = "main.mjs",
     template = "client.html",
@@ -74,19 +75,30 @@ static_pages(
 
 static_preview(name = "preview", site = ":interactive")
 
+static_pages(
+    name = "escaped_fragment",
+    testonly = True,
+    renderer = ":native",
+    pages = {"home.json": "/a%23b/"},
+)
+
+js_library(
+    name = "pages_test_inputs",
+    testonly = True,
+    srcs = ["home.json", "guide.json", "cafe.json", "icon.svg"],
+    visibility = ["//bazel/lean_web/private:__pkg__"],
+)
+
 js_test(
-    name = "pages_test",
+    name = "renderer_test",
     size = "small",
-    copy_data_to_bin = False,
-    node_options = ["--preserve-symlinks"],
-    entry_point = "pages.test.mjs",
-    data = [":native", ":program", ":static", ":interactive", ":client", "home.json", "guide.json", "cafe.json", "icon.svg", "test-utils.mjs",
-        "//lean/Web/Compiler/Tool:profile", "//bazel/lean_web/private:pages.mjs", "//bazel/lean_web/private:formats.mjs", "//runtime/Test:preview", "//runtime:lean"],
+    entry_point = "renderer.test.mjs",
+    data = [":native", ":program", "home.json", "guide.json", "cafe.json", "//runtime:lean"],
 )
 
 browser_test(
     name = "browser_test",
     size = "medium",
     src = "browser.test.mjs",
-    data = [":static", ":interactive", "test-utils.mjs", "//runtime/Test:preview", "//runtime/Test:browser.mjs"],
+    data = [":static", ":interactive", ":escaped_fragment", "//runtime/Test:preview", "//runtime/Test:browser.mjs"],
 )

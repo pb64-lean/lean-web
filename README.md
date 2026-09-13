@@ -57,7 +57,8 @@ bazel test //...
 | `//integration/WorkerFixture:browser_test` | Typed worker calls, transfer ownership, restart, and cancellation |
 | `//lean/Web/Render:model_test` | HTML serialization, parser contexts, and typed startup envelopes |
 | `//integration/HydrationFixture:browser_test` | Draft adoption, startup validation, and independent islands |
-| `//integration/RenderFixture:pages_test` | Deterministic native pages, declared inputs, and asset manifests |
+| `//integration/RenderFixture:renderer_test` | Native and JavaScript rendering of declared inputs |
+| `//bazel/lean_web/private:pages_test` | Deterministic page assembly and invalid input handling |
 | `//integration/RenderFixture:browser_test` | Static navigation and lazy hydration from built output |
 | `//integration/BenchmarkFixture:ssr_smoke_test` | Native-rendered islands and scoped disposal |
 | `//integration/DevFixture:state_browser_test` | Dependent-state migration/reset and captured-outcome replay |
@@ -77,6 +78,7 @@ bazel test //...
 | `//integration/RouteFixture:browser_test` | Navigation, history, fragments, focus, and scroll |
 | `//integration/SyntaxFixture:browser_test` | Compiled HTML and named component declarations |
 | `//integration/BrowserFixture:browser_test` | Compiled application, DOM behavior, host mounting, and static output |
+| `//integration/BrowserFixture:artifact_test` | Built asset hashes, sizes, and manifests |
 | `//integration/TreeBrowserFixture:browser_test` | Keyed child state, outputs, search, and foreign widget lifetimes |
 | `//integration/SystemInputFixture:system_test` | Manual Linux IBus composition, AT-SPI controls, and Orca presentation |
 | `//integration/PolicyFixture:policy_test` | Compiled Lean policies executing in the JavaScript scheduler |
@@ -380,7 +382,7 @@ Build artifacts and run their tests directly with Bazel. For example:
 
 ```sh
 bazel build //integration/FullStackFixture:deployment
-bazel test //integration/FullStackFixture:deployment_test //integration/FullStackFixture:assembly_test //:assurance
+bazel test //integration/FullStackFixture:deployment_test //bazel/lean_web/private:native_server_test //:assurance
 ```
 
 Copy the artifact from `bazel-bin/` for deployment. Keep build and test options
@@ -640,6 +642,8 @@ JavaScript tooling and file operations. Versions are pinned in `MODULE.bazel`.
 Consumers load public rules from `@lean_web//bazel/lean_web:defs.bzl` and module
 extensions from `@lean_web//bazel/lean_web:extensions.bzl`. Implementations and
 tools under `bazel/lean_web/private/` are internal.
+Tests of those implementations live in the same package; integration tests
+consume public rules and their outputs.
 A consuming root module registers its own Lean toolchain and selects dependency
 overrides; `integration/downstream/MODULE.bazel` is a complete local consumer
 example.

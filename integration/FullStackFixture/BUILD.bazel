@@ -48,6 +48,7 @@ static_site(
 
 native_server(
     name = "deployment",
+    visibility = ["//bazel/lean_web/private:__pkg__"],
     executable = ":server",
     site = ":client",
 )
@@ -64,19 +65,4 @@ browser_test(
     size = "medium",
     src = "deployment.test.mjs",
     data = ["suite.mjs", ":deployment", ":client", "//runtime/Test:browser.mjs"],
-)
-
-js_test(
-    name = "assembly_test",
-    size = "medium",
-    copy_data_to_bin = False,
-    node_options = ["--preserve-symlinks"],
-    entry_point = "//bazel/lean_web/private:native-server.test.mjs",
-    data = [
-        ":deployment_link", ":deployment", "//bazel/lean_web/private:native-server.mjs", "//runtime:version.mjs",
-        "//lean/Web/Compiler/Tool:profile",
-        "//lean/Web/Test:web_test",
-        "@lean_web_native_runtime//:runtime.json", "@lean_web_native_runtime//:files",
-        "@lean_web_native_runtime//:notices",
-    ],
 )
