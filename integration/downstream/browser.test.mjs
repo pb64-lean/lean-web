@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import * as api from "./browser.mjs";
 const { renderCount, wireCount } = api;
 
@@ -41,4 +42,31 @@ test("the public stylesheet API emits CSS and resolves declared assets", async (
     '.downstream{display:grid;width:240px;color:rgba(12, 34, 56, 1);background-image:url("styles.assets/asset-0.svg");}\n');
   assert.match(await readFile(new URL("./styles.assets/asset-0.svg", import.meta.url), "utf8"),
     /<path fill="#25816d"/);
+});
+
+test("a downstream browser entry bundles the SDK runtime, stylesheet, and assets", async () => {
+  const root = new URL("./dist/", import.meta.url);
+  const assets = JSON.parse(await readFile(new URL("manifests/assets.json", root), "utf8"));
+  const build = JSON.parse(await readFile(new URL("manifests/build.json", root), "utf8"));
+  const html = await readFile(new URL("public/index.html", root), "utf8");
+  assert.ok(html.includes(assets.entry));
+  assert.equal(assets.css.length, 1);
+  assert.ok(html.includes(assets.css[0]));
+  const css = await readFile(new URL("public/" + assets.css[0], root), "utf8");
+  const icon = assets.assets.find(asset => asset.path.endsWith(".svg"));
+  assert.ok(icon);
+  assert.ok(css.includes(icon.path.split("/").at(-1)));
+  for (const asset of assets.assets) {
+    const bytes = await readFile(new URL("public/" + asset.path, root));
+    assert.equal(createHash("sha256").update(bytes).digest("hex"), asset.sha256);
+  }
+  const sources = [];
+  for (const entry of build.sourceMaps) {
+    assert.equal(entry.published, false);
+    const map = JSON.parse(await readFile(new URL(entry.path, root), "utf8"));
+    sources.push(...map.sources);
+  }
+  assert.ok(sources.includes("web:///runtime/application.mjs"));
+  assert.ok(sources.includes("web:///styles.css"));
+  assert.ok(sources.every(source => source.startsWith("web:///") || source.startsWith("lean:///")));
 });

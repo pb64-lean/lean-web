@@ -23,6 +23,24 @@ def wireCount (count : Int) : String :=
     | .error _ => "decode failed"
   | .error _ => "encode failed"
 
+def component : Web.Component Web.EffectSig.empty Unit Unit Unit Empty (Web.Html Unit) where
+  init _ := ()
+  receive _ _ _ := .stay ()
+  update _ _ _ := .stay ()
+  view _ _ := html! span [] { "Downstream application" }
+
+def appInit (props : Unit) := component.initialState props
+def appView (state : Web.ComponentState Unit Unit) := component.view state.props state.state
+def appActivate (state : Web.ComponentState Unit Unit) := component.activate state.props state.state
+def appUpdate (state : Web.ComponentState Unit Unit) (message : Unit) := component.transition state (.message message)
+def appReceive (state : Web.ComponentState Unit Unit) (props : Unit) := component.transition state (.props props)
+
+def application : Web.Browser.Application.Description Unit (Web.ComponentState Unit Unit) Unit Empty where
+  host := "#app"
+  props _ := ()
+  route _ := true
+  presentation _ := { title := "Downstream application" }
+
 open Web.Css
 
 def styles : Stylesheet := css! {

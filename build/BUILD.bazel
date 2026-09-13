@@ -1,3 +1,5 @@
+load("@aspect_rules_js//js:defs.bzl", "js_binary")
+
 exports_files([
     "application.bzl",
     "browser.bzl",
@@ -24,6 +26,7 @@ exports_files([
     "static-handler.mjs",
     "site.bzl",
     "site.mjs",
+    "site-workers.mjs",
 ])
 
 filegroup(
@@ -55,6 +58,45 @@ filegroup(
         "static-handler.mjs",
         "site.bzl",
         "site.mjs",
+        "site-workers.mjs",
     ],
+    visibility = ["//visibility:public"],
+)
+
+js_binary(
+    name = "javascript_check",
+    entry_point = "javascript-check.mjs",
+    node_options = ["--preserve-symlinks"],
+    visibility = ["//visibility:public"],
+)
+
+js_binary(
+    name = "site_builder",
+    entry_point = "site.mjs",
+    data = ["formats.mjs", "//runtime:version"],
+    node_options = ["--preserve-symlinks"],
+    visibility = ["//visibility:public"],
+)
+
+js_binary(
+    name = "site_workers",
+    entry_point = "site-workers.mjs",
+    node_options = ["--preserve-symlinks"],
+    visibility = ["//visibility:public"],
+)
+
+js_binary(
+    name = "pages_builder",
+    entry_point = "pages.mjs",
+    data = ["formats.mjs", "//runtime:version"],
+    node_options = ["--preserve-symlinks"],
+    visibility = ["//visibility:public"],
+)
+
+js_binary(
+    name = "native_server_builder",
+    entry_point = "native-server.mjs",
+    data = ["//runtime:version"],
+    node_options = ["--preserve-symlinks"],
     visibility = ["//visibility:public"],
 )

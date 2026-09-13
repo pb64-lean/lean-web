@@ -1,3 +1,4 @@
+load("@bazel_lib//lib:copy_file.bzl", "COPY_FILE_TOOLCHAINS", "copy_file_action")
 load("@rules_lean//lean:defs.bzl", "lean_binary")
 
 CssInfo = provider(fields = ["sources"])
@@ -67,7 +68,7 @@ def _stylesheet_impl(ctx):
     assets = []
     for index, (file, _) in enumerate(_assets(ctx.attr.assets)):
         asset = ctx.actions.declare_file(ctx.label.name + ".assets/" + _asset_name(index, file))
-        ctx.actions.symlink(output = asset, target_file = file)
+        copy_file_action(ctx, file, asset)
         assets.append(asset)
     ctx.actions.run(
         executable = ctx.executable.emitter,
@@ -81,6 +82,7 @@ def _stylesheet_impl(ctx):
 
 _stylesheet = rule(
     implementation = _stylesheet_impl,
+    toolchains = COPY_FILE_TOOLCHAINS,
     attrs = {
         "emitter": attr.label(mandatory = True, executable = True, cfg = "exec"),
         "assets": attr.label_keyed_string_dict(allow_files = True),

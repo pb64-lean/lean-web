@@ -1,3 +1,5 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library", "js_run_binary")
+load("@bazel_lib//lib:copy_file.bzl", "COPY_FILE_TOOLCHAINS", "copy_file_action")
 load("@rules_lean//lean:defs.bzl", "lean_binary")
 
 def _import_name(value):
@@ -65,26 +67,16 @@ def main (arguments : List String) : IO Unit := do
 """ % (imports, "".join([_import_name(name) + " ++ " for name in ctx.attr.export_sets]), exports,
        compiler, output_argument, json.encode(ctx.attr.runtime_module), ctx.attr.target, bindings, ", ".join(providers),
        _names(ctx.attr.initializers), _names(ctx.attr.foreign_callbacks), value, extra, write)
-    if required:
-        template = ctx.actions.declare_file(ctx.label.name + ".template")
-        manifest = ctx.actions.declare_file(ctx.label.name + ".effects.json")
-        ctx.actions.write(template, source)
-        ctx.actions.write(manifest, json.encode({
+    ctx.actions.write(ctx.outputs.out, source)
+    outputs = [ctx.outputs.out]
+    if ctx.outputs.effects:
+        ctx.actions.write(ctx.outputs.effects, json.encode({
             "target": ctx.attr.target,
             "required": required,
-            "files": [{"source": file.path, "path": _source_path(file)} for file in ctx.files.effect_srcs],
+            "files": [{"source": file.path, "path": path} for path, file in available.items()],
         }))
-        ctx.actions.run(
-            executable = ctx.executable._node,
-            arguments = [ctx.file._checker.path, manifest.path, ctx.executable._esbuild.path, template.path, ctx.outputs.out.path],
-            inputs = [ctx.file._checker, manifest, template] + ctx.files.effect_srcs,
-            tools = [ctx.executable._esbuild],
-            outputs = [ctx.outputs.out],
-            mnemonic = "LeanEffectSources",
-        )
-    else:
-        ctx.actions.write(ctx.outputs.out, source)
-    return [DefaultInfo(files = depset([ctx.outputs.out]))]
+        outputs.append(ctx.outputs.effects)
+    return [DefaultInfo(files = depset(outputs))]
 
 _emitter_source = rule(
     implementation = _emitter_source_impl,
@@ -98,32 +90,27 @@ _emitter_source = rule(
         "effect_providers": attr.string_list_dict(),
         "effect_srcs": attr.label_list(allow_files = True),
         "effect_directory": attr.string(),
-        "_node": attr.label(default = Label("@lean_web_node//:bin/node"), executable = True, allow_files = True, cfg = "exec"),
-        "_esbuild": attr.label(default = Label("@lean_web_node//:bin/esbuild"), executable = True, allow_files = True, cfg = "exec"),
-        "_checker": attr.label(default = Label("//build:javascript-check.mjs"), allow_single_file = True),
         "initializers": attr.string_list(),
         "foreign_callbacks": attr.string_list(),
         "module_file": attr.string(mandatory = True),
         "source_map": attr.bool(),
         "out": attr.output(mandatory = True),
+        "effects": attr.output(),
     },
 )
 
 def _runtime_files_impl(ctx):
     outputs = []
-    for source in ctx.files.srcs:
+    sources = {_source_path(source): source for source in ctx.files.srcs}
+    for source in sources.values():
         output = ctx.actions.declare_file(ctx.attr.directory + "/" + (_source_path(source) if ctx.attr.preserve_paths else source.basename))
-        ctx.actions.run_shell(
-            inputs = [source],
-            outputs = [output],
-            arguments = [source.path, output.path],
-            command = 'cp "$1" "$2"',
-        )
+        copy_file_action(ctx, source, output)
         outputs.append(output)
     return [DefaultInfo(files = depset(outputs))]
 
 _runtime_files = rule(
     implementation = _runtime_files_impl,
+    toolchains = COPY_FILE_TOOLCHAINS,
     attrs = {
         "srcs": attr.label_list(allow_files = True),
         "directory": attr.string(mandatory = True),
@@ -133,7 +120,7 @@ _runtime_files = rule(
 
 def lean_js_module(name, imports, exports, deps, export_sets = [], runtime_module = None, source_map = False, visibility = None,
                    target = "browser", foreign_bindings = {}, initializers = [], foreign_callbacks = [],
-                   effect_providers = {}, effect_srcs = [], tags = []):
+                   effect_providers = {}, effect_srcs = [], js_deps = [], tags = []):
     if not exports and not export_sets:
         fail("lean_js_module requires at least one export")
     if target not in ["browser", "worker"]:
@@ -184,10 +171,33 @@ def lean_js_module(name, imports, exports, deps, export_sets = [], runtime_modul
         foreign_callbacks = foreign_callbacks,
         module_file = name + ".mjs",
         source_map = source_map,
-        out = name + "_Emit.lean",
+        out = name + ("_Emit.template" if effect_providers else "_Emit.lean"),
+        effects = name + "_effects.json" if effect_providers else None,
         visibility = ["//visibility:private"],
         tags = tags,
     )
+    if effect_providers:
+        checked_name = source_name + "_checked"
+        esbuild = Label("@aspect_rules_esbuild//esbuild:resolved_toolchain")
+        js_run_binary(
+            name = checked_name,
+            tool = Label("//build:javascript_check"),
+            srcs = [":" + name + "_effects.json", ":" + name + "_Emit.template", esbuild] + effect_srcs,
+            outs = [name + "_Emit.lean"],
+            args = [
+                "$(location :%s_effects.json)" % name,
+                "$(location %s)" % esbuild,
+                "$(location :%s_Emit.template)" % name,
+                "$(location :%s_Emit.lean)" % name,
+            ],
+            copy_srcs_to_bin = False,
+            env = {"JS_BINARY__NO_CD_BINDIR": "1"},
+            use_default_shell_env = True,
+            mnemonic = "LeanEffectSources",
+            visibility = ["//visibility:private"],
+            tags = tags,
+        )
+        source_name = checked_name
     lean_binary(
         name = emitter_name,
         srcs = [":" + source_name],
@@ -204,9 +214,10 @@ def lean_js_module(name, imports, exports, deps, export_sets = [], runtime_modul
         visibility = ["//visibility:private"],
         tags = tags,
     )
-    native.filegroup(
+    js_library(
         name = name,
         srcs = [":" + name + "_module"] + output_deps,
+        deps = js_deps,
         visibility = visibility,
         tags = tags,
     )

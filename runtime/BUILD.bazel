@@ -1,10 +1,16 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("//build:node.bzl", "node_test")
 
 package(default_visibility = ["//visibility:public"])
 
 exports_files(["application.mjs", "dom.test.mjs", "http.test.mjs", "immediate.test.mjs", "inspector.test.mjs", "mount.test.mjs", "router.test.mjs", "version.mjs"])
 
-filegroup(
+js_library(
+    name = "version",
+    srcs = ["version.mjs"],
+)
+
+js_library(
     name = "lean",
     srcs = [
         "arrays.mjs",
@@ -15,7 +21,7 @@ filegroup(
         "net.mjs",
         "strings.mjs",
         "values.mjs",
-        "version.mjs",
+        ":version",
     ],
 )
 
@@ -33,7 +39,7 @@ node_test(
     data = [":browser", "http.test.mjs"],
 )
 
-filegroup(
+js_library(
     name = "browser",
     srcs = [
         "application.mjs",
@@ -60,7 +66,7 @@ filegroup(
     ],
 )
 
-filegroup(
+js_library(
     name = "development",
     srcs = ["replay.mjs", "reload.mjs", "inspector.mjs", "effects.mjs"],
 )
@@ -79,9 +85,9 @@ node_test(
     data = ["reload.mjs"],
 )
 
-filegroup(
+js_library(
     name = "worker",
-    srcs = ["worker-provider.mjs", "worker.mjs", "worker-host.mjs", "worker-protocol.mjs", "worker-transfer.mjs", "effects.mjs", "version.mjs"],
+    srcs = ["worker-provider.mjs", "worker.mjs", "worker-host.mjs", "worker-protocol.mjs", "worker-transfer.mjs", "effects.mjs", ":version"],
 )
 
 node_test(

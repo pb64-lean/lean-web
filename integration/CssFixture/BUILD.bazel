@@ -65,7 +65,6 @@ static_site(
     name = "dist",
     entry = ":main",
     template = "page.html",
-    srcs = [":program", "//runtime:browser"],
 )
 
 browser_test(

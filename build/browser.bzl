@@ -1,3 +1,5 @@
+load(":node.bzl", "node_test")
+
 def _browser_repository_impl(ctx):
     nix_build = ctx.which("nix-build")
     if not nix_build:
@@ -46,35 +48,12 @@ def _browser_extension_impl(ctx):
 
 browsers = module_extension(implementation = _browser_extension_impl)
 
-def _quote(value):
-    return "'" + value.replace("'", "'\"'\"'") + "'"
-
-def _runfile(ctx, file):
-    if file.short_path.startswith("../"):
-        return file.short_path[3:]
-    return ctx.workspace_name + "/" + file.short_path
-
-def _browser_test_impl(ctx):
-    executable = ctx.actions.declare_file(ctx.label.name + ".sh")
-    script = """#!/usr/bin/env bash
-set -euo pipefail
-runfiles="${RUNFILES_DIR:-${TEST_SRCDIR:-$0.runfiles}}"
-export LEAN_WEB_BROWSER_TOOLS="$runfiles/"%s
-exec "$runfiles/"%s --preserve-symlinks --preserve-symlinks-main --test "$runfiles/"%s "$@"
-""" % tuple([_quote(_runfile(ctx, file)) for file in [ctx.file._tools, ctx.file._node, ctx.file.src]])
-    ctx.actions.write(executable, script, is_executable = True)
-    runfiles = ctx.runfiles(files = [ctx.file._tools, ctx.file._node, ctx.file.src] + ctx.files.data)
-    for target in ctx.attr.data:
-        runfiles = runfiles.merge(target[DefaultInfo].default_runfiles)
-    return [DefaultInfo(executable = executable, runfiles = runfiles)]
-
-browser_test = rule(
-    implementation = _browser_test_impl,
-    test = True,
-    attrs = {
-        "src": attr.label(allow_single_file = [".mjs"], mandatory = True),
-        "data": attr.label_list(allow_files = True),
-        "_tools": attr.label(default = Label("@lean_web_browsers//:tools.json"), allow_single_file = True),
-        "_node": attr.label(default = Label("@lean_web_node//:bin/node"), allow_single_file = True, cfg = "exec"),
-    },
-)
+def browser_test(name, src, data = [], env = {}, **kwargs):
+    tools = Label("@lean_web_browsers//:tools.json")
+    node_test(
+        name = name,
+        src = src,
+        data = data + [tools],
+        env = dict(env, LEAN_WEB_BROWSER_TOOLS = "$(rootpath %s)" % tools),
+        **kwargs
+    )

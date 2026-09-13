@@ -177,7 +177,10 @@ separately emitted asset and does not add a stylesheet interpreter to the client
 `lean_js_module` in [`build/javascript.bzl`](build/javascript.bzl) compiles named
 exports from explicit Lean library dependencies into an ES module. Its default
 output includes a sibling runtime directory; `runtime_module` selects an
-existing runtime import instead. See the
+existing runtime import instead. Add its library target to `js_deps` to carry
+that dependency through `JsInfo`. `browser_entry` includes the generated module,
+browser runtime, and stylesheet assets in the graph consumed by `static_site`.
+See the
 [standalone consumer](integration/downstream/BUILD.bazel) for a complete example.
 The generated module exports functions, including memoized functions for
 zero-argument Lean values.
@@ -214,7 +217,10 @@ The backend requires the pinned 64-bit Lean compiler. Its supported primitives
 cover integers, floating-point values, strings, arrays, and closures. Unsupported
 native functions, IO initialization, and IR struct/union types produce build
 errors. Host OS constants are evaluated by Lean's native compiler and can enter
-generated output. JavaScript tests use Node 22.16.0 from the pinned Nix package set.
+generated output. JavaScript builds and tests use Node 22.16.0 downloaded by
+`rules_nodejs`.
+`aspect_rules_js` supplies launchers and module dependencies; `aspect_rules_esbuild`
+bundles browser and worker modules with esbuild 0.24.0.
 
 ## Browser applications
 
@@ -630,10 +636,13 @@ CI builds and tests both Bazel workspaces on runners labeled `self-hosted`,
 
 ## Dependencies
 
-The library has no Lean package dependencies. Its Bazel build uses
-`rules_lean`. A consuming root module registers its own Lean toolchain and
-selects dependency overrides; `integration/downstream/MODULE.bazel` is a complete
-local consumer example.
+The Lean library depends on `http-lean` and `lean-process`. Bazel uses
+`rules_lean` for Lean compilation, `rules_cc` for native linking, and
+`rules_nodejs`, `aspect_rules_js`, `aspect_rules_esbuild`, and `bazel_lib` for
+JavaScript tooling and file operations. Versions are pinned in `MODULE.bazel`.
+A consuming root module registers its own Lean toolchain and selects dependency
+overrides; `integration/downstream/MODULE.bazel` is a complete local consumer
+example.
 
 ## License
 

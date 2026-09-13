@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 
 const checker = fileURLToPath(new URL("../../build/javascript-check.mjs", import.meta.url));
-const bundler = join(process.env.RUNFILES_DIR ?? process.env.TEST_SRCDIR, "+node+lean_web_node/bin/esbuild");
+const bundler = resolve(process.env.ESBUILD_BINARY);
 function check(source, factory = "createInterpreter", dependencies = {}, target = "browser") {
   const directory = mkdtempSync(join(tmpdir(), "lean-web-effect-source-test-"));
   try {

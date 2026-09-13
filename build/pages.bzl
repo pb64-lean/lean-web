@@ -1,3 +1,5 @@
+load("@aspect_rules_js//js:libs.bzl", "js_binary_lib")
+
 def _static_pages_impl(ctx):
     output = ctx.actions.declare_directory(ctx.label.name)
     specification = ctx.actions.declare_file(ctx.label.name + ".inputs.json")
@@ -30,10 +32,13 @@ def _static_pages_impl(ctx):
         "profile": ctx.executable._profile.path,
         "assurance": [file.path for file in ctx.files.assurance if file.extension == "json"],
     }))
-    ctx.actions.run(
-        executable = ctx.file._node,
-        arguments = ["--preserve-symlinks", "--preserve-symlinks-main", ctx.file._builder.path, specification.path],
-        inputs = depset(inputs + ctx.files.assurance + [specification, ctx.file._builder, ctx.file._formats, ctx.file._version]),
+    js_binary_lib.run_binary_action(
+        ctx,
+        executable = ctx.attr._builder[DefaultInfo].files_to_run,
+        env = {"JS_BINARY__NO_CD_BINDIR": "1"},
+        use_default_shell_env = True,
+        arguments = [specification.path],
+        inputs = depset(inputs + ctx.files.assurance + [specification]),
         tools = [ctx.attr.renderer[DefaultInfo].files_to_run, ctx.attr._profile[DefaultInfo].files_to_run],
         outputs = [output],
         execution_requirements = {"block-network": "1"},
@@ -50,11 +55,8 @@ _static_pages = rule(
         "client_routes": attr.string_list(),
         "public_assets": attr.label_keyed_string_dict(allow_files = True),
         "assurance": attr.label(allow_files = True, default = Label("//:assurance_manifest")),
-        "_builder": attr.label(allow_single_file = True, default = Label("//build:pages.mjs")),
-        "_formats": attr.label(allow_single_file = True, default = Label("//build:formats.mjs")),
-        "_version": attr.label(allow_single_file = True, default = Label("//runtime:version.mjs")),
+        "_builder": attr.label(executable = True, cfg = "exec", default = Label("//build:pages_builder")),
         "_profile": attr.label(executable = True, cfg = "exec", default = Label("//lean/Web/Compiler/Tool:profile")),
-        "_node": attr.label(allow_single_file = True, cfg = "exec", default = Label("@lean_web_node//:bin/node")),
     },
 )
 

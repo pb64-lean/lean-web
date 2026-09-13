@@ -1,3 +1,4 @@
+load("@aspect_rules_js//js:libs.bzl", "js_binary_lib")
 load("@rules_cc//cc:find_cc_toolchain.bzl", "CC_TOOLCHAIN_ATTRS", "find_cpp_toolchain", "use_cc_toolchain")
 load("@rules_cc//cc/common:cc_common.bzl", "cc_common")
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
@@ -180,10 +181,13 @@ def _native_link_impl(ctx):
     initializers = ctx.actions.declare_file(ctx.label.name + ".runtime.h")
     initializer_inputs = ctx.actions.declare_file(ctx.label.name + ".runtime.json")
     ctx.actions.write(initializer_inputs, json.encode({"sources": [file.path for file in sources], "output": initializers.path}))
-    ctx.actions.run(
-        executable = ctx.file._node,
-        arguments = ["--preserve-symlinks", "--preserve-symlinks-main", ctx.file._builder.path, "--runtime-initializers", initializer_inputs.path],
-        inputs = sources + [initializer_inputs, ctx.file._builder, ctx.file._version],
+    js_binary_lib.run_binary_action(
+        ctx,
+        executable = ctx.attr._builder[DefaultInfo].files_to_run,
+        env = {"JS_BINARY__NO_CD_BINDIR": "1"},
+        use_default_shell_env = True,
+        arguments = ["--runtime-initializers", initializer_inputs.path],
+        inputs = sources + [initializer_inputs],
         outputs = [initializers],
         mnemonic = "LeanWebNativeInitialization",
         execution_requirements = {"block-network": "1"},
@@ -220,9 +224,7 @@ _native_link = rule(
         "executable": attr.label(providers = [LeanInfo], mandatory = True, aspects = [_native_link_aspect]),
         "_archives": attr.label(default = Label("@lean_web_native_runtime//:archives")),
         "_link_libraries": attr.label(default = Label("@lean_web_native_runtime//:link_libraries")),
-        "_builder": attr.label(allow_single_file = True, default = Label("//build:native-server.mjs")),
-        "_version": attr.label(allow_single_file = True, default = Label("//runtime:version.mjs")),
-        "_node": attr.label(allow_single_file = True, cfg = "exec", default = Label("@lean_web_node//:bin/node")),
+        "_builder": attr.label(executable = True, cfg = "exec", default = Label("//build:native_server_builder")),
     } | CC_TOOLCHAIN_ATTRS,
     fragments = ["cpp"], toolchains = ["@rules_lean//lean:toolchain_type"] + use_cc_toolchain(),
 )
@@ -243,10 +245,13 @@ def _native_server_impl(ctx):
         "profile": ctx.executable._profile.path,
         "assurance": [file.path for file in ctx.files.assurance if file.extension == "json"],
     }))
-    ctx.actions.run(
-        executable = ctx.file._node,
-        arguments = ["--preserve-symlinks", "--preserve-symlinks-main", ctx.file._builder.path, specification.path],
-        inputs = depset([specification, ctx.file._builder, ctx.file._version, ctx.executable.executable,
+    js_binary_lib.run_binary_action(
+        ctx,
+        executable = ctx.attr._builder[DefaultInfo].files_to_run,
+        env = {"JS_BINARY__NO_CD_BINDIR": "1"},
+        use_default_shell_env = True,
+        arguments = [specification.path],
+        inputs = depset([specification, ctx.executable.executable,
             ctx.file._runtime_manifest] + ctx.files._runtime_files + ctx.files._notices + ctx.files.site + ctx.files.assurance),
         tools = [ctx.attr._profile[DefaultInfo].files_to_run],
         outputs = [output],
@@ -264,10 +269,8 @@ _native_server = rule(
         "_runtime_manifest": attr.label(allow_single_file = True, default = Label("@lean_web_native_runtime//:runtime.json")),
         "_runtime_files": attr.label(default = Label("@lean_web_native_runtime//:files")),
         "_notices": attr.label(default = Label("@lean_web_native_runtime//:notices")),
-        "_builder": attr.label(allow_single_file = True, default = Label("//build:native-server.mjs")),
-        "_version": attr.label(allow_single_file = True, default = Label("//runtime:version.mjs")),
+        "_builder": attr.label(executable = True, cfg = "exec", default = Label("//build:native_server_builder")),
         "_profile": attr.label(executable = True, cfg = "exec", default = Label("//lean/Web/Compiler/Tool:profile")),
-        "_node": attr.label(allow_single_file = True, cfg = "exec", default = Label("@lean_web_node//:bin/node")),
     },
 )
 

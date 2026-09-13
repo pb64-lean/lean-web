@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -28,6 +28,7 @@ test("actual emitted module rejects a mismatched runtime during import", async (
     const version = await readFile(versionPath, "utf8");
     const declaration = `export const ABI_VERSION = ${ABI_VERSION};`;
     assert.ok(version.includes(declaration));
+    await chmod(versionPath, 0o600);
     await writeFile(versionPath, version.replace(declaration, `export const ABI_VERSION = ${ABI_VERSION + 1};`));
     const generated = await readFile(new URL("./fixture.mjs", import.meta.url), "utf8");
     const runtimePath = '"../../../../runtime/lean.mjs"';

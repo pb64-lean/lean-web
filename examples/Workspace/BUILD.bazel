@@ -113,7 +113,6 @@ static_site(
     visibility = ["//examples/Workspace/Server:__subpackages__"],
     entry = ":main",
     template = "page.html",
-    srcs = [":program", "//runtime:browser"],
     source_maps = True,
 )
 

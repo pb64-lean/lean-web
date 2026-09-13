@@ -2,6 +2,8 @@ load("@rules_lean//lean:defs.bzl", "lean_library", "lean_lsp_server", "lean_test
 load("@lean_web//build:javascript.bzl", "lean_js_module")
 load("@lean_web//build:css.bzl", "lean_stylesheet")
 load("@lean_web//build:node.bzl", "node_test")
+load("@lean_web//build:application.bzl", "browser_entry")
+load("@lean_web//build:site.bzl", "static_site")
 
 package(default_visibility = ["//visibility:private"])
 
@@ -30,11 +32,18 @@ lean_library(
 lean_js_module(
     name = "browser",
     imports = ["BrowserFixture"],
+    export_sets = ["Web.Browser.exports", "Web.Browser.Application.exports"],
     exports = {
         "renderCount": "Downstream.renderCount",
         "wireCount": "Downstream.wireCount",
         "timerTask": "Downstream.timerTask",
         "timerOperation": "Downstream.timerOperation",
+        "appInit": "Downstream.appInit",
+        "appView": "Downstream.appView",
+        "appActivate": "Downstream.appActivate",
+        "appUpdate": "Downstream.appUpdate",
+        "appReceive": "Downstream.appReceive",
+        "application": "Downstream.application",
     },
     deps = [":BrowserFixture"],
     effect_providers = {"Web.Policy.Timer.provider": ["//runtime/timer-provider.mjs", "createTimerProvider"]},
@@ -45,7 +54,7 @@ node_test(
     name = "browser_test",
     size = "small",
     src = "browser.test.mjs",
-    data = [":browser", ":styles"],
+    data = [":browser", ":styles", ":dist"],
 )
 
 lean_stylesheet(
@@ -54,4 +63,17 @@ lean_stylesheet(
     declaration = "Downstream.styles",
     deps = [":BrowserFixture"],
     assets = {"icon#shape.svg": "icon"},
+)
+
+browser_entry(
+    name = "main",
+    module = ":browser",
+    styles = [":styles"],
+)
+
+static_site(
+    name = "dist",
+    entry = ":main",
+    template = "page.html",
+    source_maps = True,
 )
