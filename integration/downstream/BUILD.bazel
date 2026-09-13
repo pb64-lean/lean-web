@@ -1,9 +1,13 @@
 load("@rules_lean//lean:defs.bzl", "lean_library", "lean_lsp_server", "lean_test")
-load("@lean_web//build:javascript.bzl", "lean_js_module")
-load("@lean_web//build:css.bzl", "lean_stylesheet")
+load(
+    "@lean_web//bazel/lean_web:defs.bzl",
+    "browser_entry",
+    "lean_js_module",
+    "lean_stylesheet",
+    "static_preview",
+    "static_site",
+)
 load("@aspect_rules_js//js:defs.bzl", "js_test")
-load("@lean_web//build:application.bzl", "browser_entry")
-load("@lean_web//build:site.bzl", "static_site")
 
 package(default_visibility = ["//visibility:private"])
 
@@ -76,4 +80,9 @@ static_site(
     entry = ":main",
     template = "page.html",
     source_maps = True,
+)
+
+static_preview(
+    name = "preview",
+    site = ":dist",
 )

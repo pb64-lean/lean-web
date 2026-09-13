@@ -1,4 +1,4 @@
-import { ABI_VERSION, VIEW_FORMAT } from "../runtime/version.mjs";
+import { ABI_VERSION, VIEW_FORMAT } from "../../../runtime/version.mjs";
 
 export function hydrationSchemas(values = []) {
   if (!Array.isArray(values) || values.length > 256) throw new Error("Invalid hydration schema declarations");

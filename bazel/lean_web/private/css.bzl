@@ -1,6 +1,8 @@
 load("@bazel_lib//lib:copy_file.bzl", "COPY_FILE_TOOLCHAINS", "copy_file_action")
 load("@rules_lean//lean:defs.bzl", "lean_binary")
 
+visibility("//bazel/lean_web")
+
 CssInfo = provider(fields = ["sources"])
 
 def _name(value):

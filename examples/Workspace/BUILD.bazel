@@ -1,9 +1,12 @@
 load("@rules_lean//lean:defs.bzl", "lean_library", "lean_test")
-load("//build:javascript.bzl", "lean_js_module")
-load("//build:site.bzl", "static_site")
-load("//build:application.bzl", "browser_entry")
-load("//build:css.bzl", "lean_stylesheet")
-load("//build:browser.bzl", "browser_test")
+load(
+    "//bazel/lean_web:defs.bzl",
+    "browser_entry",
+    "browser_test",
+    "lean_js_module",
+    "lean_stylesheet",
+    "static_site",
+)
 
 lean_library(
     name = "Model",

@@ -1,5 +1,7 @@
 load("@aspect_rules_js//js:defs.bzl", "js_test")
 
+visibility("//bazel/lean_web")
+
 def _browser_repository_impl(ctx):
     nix_build = ctx.which("nix-build")
     if not nix_build:

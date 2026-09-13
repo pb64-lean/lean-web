@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
-import { ABI_VERSION, VIEW_FORMAT, WORD_BITS } from "../runtime/version.mjs";
+import { ABI_VERSION, VIEW_FORMAT, WORD_BITS } from "../../../runtime/version.mjs";
 
 const fail = message => { throw new Error("Native assembly: " + message); };
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");

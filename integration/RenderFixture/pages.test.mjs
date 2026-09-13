@@ -5,11 +5,11 @@ import { chmod, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promis
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { buildPages, canonicalPageRoute } from "../../build/pages.mjs";
-import { serveStatic } from "../../build/serve.mjs";
+import { buildPages, canonicalPageRoute } from "../../bazel/lean_web/private/pages.mjs";
+import { serveStatic } from "../../bazel/lean_web/private/serve.mjs";
 import * as api from "./program.mjs";
 import { copyArtifact } from "./test-utils.mjs";
-import { hydrationSchemas } from "../../build/formats.mjs";
+import { hydrationSchemas } from "../../bazel/lean_web/private/formats.mjs";
 
 const file = name => fileURLToPath(new URL(name, import.meta.url));
 const native = file("native");

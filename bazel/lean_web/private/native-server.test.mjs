@@ -8,10 +8,10 @@ import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { assembleNativeServer, inspectElf, requireApplicationSymbols } from "./native-server.mjs";
 
-const profileTool = fileURLToPath(new URL("../lean/Web/Compiler/Tool/profile", import.meta.url));
+const profileTool = fileURLToPath(new URL("../../../lean/Web/Compiler/Tool/profile", import.meta.url));
 const profile = JSON.parse(execFileSync(profileTool, [], { encoding: "utf8" }));
-const binary = fileURLToPath(new URL("../integration/FullStackFixture/deployment_link", import.meta.url));
-const toolingBinary = fileURLToPath(new URL("../lean/Web/Test/web_test", import.meta.url));
+const binary = fileURLToPath(new URL("../../../integration/FullStackFixture/deployment_link", import.meta.url));
+const toolingBinary = fileURLToPath(new URL("../../../lean/Web/Test/web_test", import.meta.url));
 const runtimeRoot = process.env.RUNFILES_DIR ?? process.env.TEST_SRCDIR;
 let runtimeManifest;
 for (const entry of await readdir(runtimeRoot)) {

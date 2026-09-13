@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { browserTools, serveFiles } from "../../runtime/Test/browser.mjs";
-import { serveStatic } from "../../build/serve.mjs";
+import { serveStatic } from "../../bazel/lean_web/private/serve.mjs";
 import { ABI_VERSION, VIEW_FORMAT, WORD_BITS } from "../../runtime/version.mjs";
 
 const tools = await browserTools();
@@ -23,10 +23,10 @@ async function writableDirectories(directory) {
 test("static assembly rejects compiler and JavaScript version disagreement", async () => {
   const directory = await mkdtemp(join(tmpdir(), "lean-web-site-version-"));
   try {
-    await mkdir(join(directory, "build"));
+    await mkdir(join(directory, "bazel/lean_web/private"), { recursive: true });
     await mkdir(join(directory, "runtime"));
-    await cp(new URL("../../build/site.mjs", import.meta.url), join(directory, "build/site.mjs"), { dereference: true });
-    await cp(new URL("../../build/formats.mjs", import.meta.url), join(directory, "build/formats.mjs"), { dereference: true });
+    await cp(new URL("../../bazel/lean_web/private/site.mjs", import.meta.url), join(directory, "bazel/lean_web/private/site.mjs"), { dereference: true });
+    await cp(new URL("../../bazel/lean_web/private/formats.mjs", import.meta.url), join(directory, "bazel/lean_web/private/formats.mjs"), { dereference: true });
     const version = await readFile(new URL("../../runtime/version.mjs", import.meta.url), "utf8");
     const declaration = `export const ABI_VERSION = ${ABI_VERSION};`;
     assert.ok(version.includes(declaration));
@@ -34,7 +34,7 @@ test("static assembly rejects compiler and JavaScript version disagreement", asy
       version.replace(declaration, `export const ABI_VERSION = ${ABI_VERSION + 1};`));
     const configuration = join(directory, "inputs.json");
     await writeFile(configuration, JSON.stringify({ profile: profileTool, output: join(directory, "output") }));
-    assert.throws(() => execFileSync(process.execPath, [join(directory, "build/site.mjs"), configuration], { stdio: "pipe" }),
+    assert.throws(() => execFileSync(process.execPath, [join(directory, "bazel/lean_web/private/site.mjs"), configuration], { stdio: "pipe" }),
       error => error.status !== 0 && /Compiler and browser runtime profiles disagree/.test(String(error.stderr)));
   } finally {
     await rm(directory, { recursive: true, force: true });

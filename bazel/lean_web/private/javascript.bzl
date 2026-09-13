@@ -1,6 +1,9 @@
-load("@aspect_rules_js//js:defs.bzl", "js_library", "js_run_binary")
+load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("@aspect_rules_js//js:libs.bzl", "js_binary_lib")
 load("@bazel_lib//lib:copy_file.bzl", "COPY_FILE_TOOLCHAINS", "copy_file_action")
 load("@rules_lean//lean:defs.bzl", "lean_binary")
+
+visibility("//bazel/lean_web")
 
 def _import_name(value):
     if not value or any([not part or "«" in part or "»" in part or "\n" in part for part in value.split(".")]):
@@ -67,16 +70,27 @@ def main (arguments : List String) : IO Unit := do
 """ % (imports, "".join([_import_name(name) + " ++ " for name in ctx.attr.export_sets]), exports,
        compiler, output_argument, json.encode(ctx.attr.runtime_module), ctx.attr.target, bindings, ", ".join(providers),
        _names(ctx.attr.initializers), _names(ctx.attr.foreign_callbacks), value, extra, write)
-    ctx.actions.write(ctx.outputs.out, source)
-    outputs = [ctx.outputs.out]
     if ctx.outputs.effects:
+        template = ctx.actions.declare_file(ctx.outputs.out.basename[:-len(".lean")] + ".template", sibling = ctx.outputs.out)
+        ctx.actions.write(template, source)
         ctx.actions.write(ctx.outputs.effects, json.encode({
             "target": ctx.attr.target,
             "required": required,
             "files": [{"source": file.path, "path": path} for path, file in available.items()],
         }))
-        outputs.append(ctx.outputs.effects)
-    return [DefaultInfo(files = depset(outputs))]
+        js_binary_lib.run_binary_action(
+            ctx,
+            executable = ctx.attr._checker[DefaultInfo].files_to_run,
+            env = {"JS_BINARY__NO_CD_BINDIR": "1"},
+            use_default_shell_env = True,
+            arguments = [ctx.outputs.effects.path, ctx.file._esbuild.path, template.path, ctx.outputs.out.path],
+            inputs = [ctx.outputs.effects, ctx.file._esbuild, template] + ctx.files.effect_srcs,
+            outputs = [ctx.outputs.out],
+            mnemonic = "LeanEffectSources",
+        )
+    else:
+        ctx.actions.write(ctx.outputs.out, source)
+    return [DefaultInfo(files = depset([ctx.outputs.out]))]
 
 _emitter_source = rule(
     implementation = _emitter_source_impl,
@@ -96,6 +110,8 @@ _emitter_source = rule(
         "source_map": attr.bool(),
         "out": attr.output(mandatory = True),
         "effects": attr.output(),
+        "_checker": attr.label(executable = True, cfg = "exec", default = Label("//bazel/lean_web/private:javascript_check")),
+        "_esbuild": attr.label(allow_single_file = True, cfg = "exec", default = Label("@aspect_rules_esbuild//esbuild:resolved_toolchain")),
     },
 )
 
@@ -171,33 +187,11 @@ def lean_js_module(name, imports, exports, deps, export_sets = [], runtime_modul
         foreign_callbacks = foreign_callbacks,
         module_file = name + ".mjs",
         source_map = source_map,
-        out = name + ("_Emit.template" if effect_providers else "_Emit.lean"),
+        out = name + "_Emit.lean",
         effects = name + "_effects.json" if effect_providers else None,
         visibility = ["//visibility:private"],
         tags = tags,
     )
-    if effect_providers:
-        checked_name = source_name + "_checked"
-        esbuild = Label("@aspect_rules_esbuild//esbuild:resolved_toolchain")
-        js_run_binary(
-            name = checked_name,
-            tool = Label("//build:javascript_check"),
-            srcs = [":" + name + "_effects.json", ":" + name + "_Emit.template", esbuild] + effect_srcs,
-            outs = [name + "_Emit.lean"],
-            args = [
-                "$(location :%s_effects.json)" % name,
-                "$(location %s)" % esbuild,
-                "$(location :%s_Emit.template)" % name,
-                "$(location :%s_Emit.lean)" % name,
-            ],
-            copy_srcs_to_bin = False,
-            env = {"JS_BINARY__NO_CD_BINDIR": "1"},
-            use_default_shell_env = True,
-            mnemonic = "LeanEffectSources",
-            visibility = ["//visibility:private"],
-            tags = tags,
-        )
-        source_name = checked_name
     lean_binary(
         name = emitter_name,
         srcs = [":" + source_name],

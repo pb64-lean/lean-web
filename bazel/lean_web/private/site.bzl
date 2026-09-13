@@ -4,6 +4,8 @@ load("@aspect_rules_js//js:libs.bzl", "js_binary_lib")
 load("@aspect_rules_js//js:providers.bzl", "JsInfo")
 load(":css.bzl", "CssInfo")
 
+visibility("//bazel/lean_web")
+
 def _source_path(file):
     if file.short_path.startswith("../"):
         return file.short_path[3:].split("/", 1)[1]
@@ -92,7 +94,7 @@ _worker_urls = rule(
         "bundle": attr.label(allow_files = True),
         "module": attr.output(mandatory = True),
         "manifest": attr.output(mandatory = True),
-        "_builder": attr.label(executable = True, cfg = "exec", default = Label("//build:site_workers")),
+        "_builder": attr.label(executable = True, cfg = "exec", default = Label("//bazel/lean_web/private:site_workers")),
     },
 )
 
@@ -151,7 +153,7 @@ _static_site = rule(
         "source_maps": attr.bool(),
         "publish_source_maps": attr.bool(),
         "hydration_schemas": attr.string_list(),
-        "_builder": attr.label(executable = True, cfg = "exec", default = Label("//build:site_builder")),
+        "_builder": attr.label(executable = True, cfg = "exec", default = Label("//bazel/lean_web/private:site_builder")),
         "_profile": attr.label(executable = True, cfg = "exec", default = Label("//lean/Web/Compiler/Tool:profile")),
         "_esbuild": attr.label(allow_single_file = True, cfg = "exec", default = Label("@aspect_rules_esbuild//esbuild:resolved_toolchain")),
     },
@@ -223,13 +225,26 @@ def static_site(name, entry, template, srcs = [], worker_entries = {}, source_ma
         **kwargs
     )
 
-def static_preview(name, site, **kwargs):
+def _static_preview_impl(name, visibility, site, args, env, **kwargs):
     js_binary(
         name = name,
-        entry_point = Label("//build:serve.mjs"),
-        data = [site, Label("//build:static-handler.mjs")],
+        visibility = visibility,
+        entry_point = Label("//bazel/lean_web/private:serve.mjs"),
+        data = [site, Label("//bazel/lean_web/private:static-handler.mjs")],
         fixed_args = ["$(rootpath %s)" % site],
+        args = args,
+        env = env,
         node_options = ["--preserve-symlinks"],
         copy_data_to_bin = False,
         **kwargs
     )
+
+static_preview = macro(
+    implementation = _static_preview_impl,
+    inherit_attrs = "common",
+    attrs = {
+        "site": attr.label(mandatory = True, allow_single_file = True, configurable = False),
+        "args": attr.string_list(),
+        "env": attr.string_dict(),
+    },
+)

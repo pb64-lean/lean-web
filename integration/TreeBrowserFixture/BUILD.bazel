@@ -1,6 +1,5 @@
 load("@rules_lean//lean:defs.bzl", "lean_library")
-load("//build:javascript.bzl", "lean_js_module")
-load("//build:browser.bzl", "browser_test")
+load("//bazel/lean_web:defs.bzl", "browser_test", "lean_js_module")
 
 filegroup(
     name = "system_input_data",

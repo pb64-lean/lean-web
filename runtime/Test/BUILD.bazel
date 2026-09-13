@@ -1,4 +1,4 @@
-load("//build:browser.bzl", "browser_test")
+load("//bazel/lean_web:defs.bzl", "browser_test")
 
 exports_files(["browser.mjs"])
 

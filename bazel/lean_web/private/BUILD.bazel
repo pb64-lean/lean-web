@@ -1,0 +1,70 @@
+load("@aspect_rules_js//js:defs.bzl", "js_binary")
+
+package(default_visibility = ["//visibility:private"])
+
+exports_files(
+    [
+        "application.bzl",
+        "browser.bzl",
+        "css.bzl",
+        "javascript.bzl",
+        "native-server.bzl",
+        "pages.bzl",
+        "site.bzl",
+    ],
+    visibility = ["//bazel/lean_web:__pkg__"],
+)
+
+exports_files(
+    ["serve.mjs", "static-handler.mjs"],
+    visibility = [
+        "//integration/BrowserFixture:__pkg__",
+        "//integration/DevFixture:__pkg__",
+        "//integration/RenderFixture:__pkg__",
+        "//integration/RouteFixture:__pkg__",
+        "//integration/SourceMapFixture:__pkg__",
+    ],
+)
+
+exports_files(
+    ["formats.mjs"],
+    visibility = ["//integration/BrowserFixture:__pkg__", "//integration/RenderFixture:__pkg__"],
+)
+
+exports_files(["site.mjs"], visibility = ["//integration/BrowserFixture:__pkg__"])
+exports_files(["pages.mjs"], visibility = ["//integration/RenderFixture:__pkg__"])
+exports_files(["native-server.mjs", "native-server.test.mjs"], visibility = ["//integration/FullStackFixture:__pkg__"])
+
+js_binary(
+    name = "javascript_check",
+    entry_point = "javascript-check.mjs",
+    node_options = ["--preserve-symlinks"],
+    visibility = ["//integration/CapabilityFixture:__pkg__"],
+)
+
+js_binary(
+    name = "site_builder",
+    entry_point = "site.mjs",
+    data = ["formats.mjs", "//runtime:version"],
+    node_options = ["--preserve-symlinks"],
+)
+
+js_binary(
+    name = "site_workers",
+    entry_point = "site-workers.mjs",
+    node_options = ["--preserve-symlinks"],
+)
+
+js_binary(
+    name = "pages_builder",
+    entry_point = "pages.mjs",
+    data = ["formats.mjs", "//runtime:version"],
+    node_options = ["--preserve-symlinks"],
+)
+
+js_binary(
+    name = "native_server_builder",
+    entry_point = "native-server.mjs",
+    data = ["//runtime:version"],
+    node_options = ["--preserve-symlinks"],
+)

@@ -1,7 +1,5 @@
 load("@rules_lean//lean:defs.bzl", "lean_library")
-load("//build:javascript.bzl", "lean_js_module")
-load("//build:browser.bzl", "browser_test")
-load("//build:site.bzl", "static_preview", "static_site")
+load("//bazel/lean_web:defs.bzl", "browser_test", "lean_js_module", "static_preview", "static_site")
 
 lean_library(
     name = "Program",
@@ -57,7 +55,7 @@ browser_test(
     src = "browser.test.mjs",
     data = [
         ":site", ":dist", "dom.html",
-        "//build:serve.mjs", "//build:static-handler.mjs", "//build:site.mjs", "//build:formats.mjs",
+        "//bazel/lean_web/private:serve.mjs", "//bazel/lean_web/private:static-handler.mjs", "//bazel/lean_web/private:site.mjs", "//bazel/lean_web/private:formats.mjs",
         "//lean/Web/Compiler/Tool:profile",
         "//runtime:dom.test.mjs", "//runtime:mount.test.mjs", "//runtime:version.mjs",
         "//runtime/Test:browser.mjs",

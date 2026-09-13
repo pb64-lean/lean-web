@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { browserTools } from "../../runtime/Test/browser.mjs";
-import { serveStatic } from "../../build/serve.mjs";
+import { serveStatic } from "../../bazel/lean_web/private/serve.mjs";
 import { copyArtifact } from "./test-utils.mjs";
 
 const tools = await browserTools();

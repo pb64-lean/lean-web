@@ -120,7 +120,7 @@ def styles : Stylesheet := [
 ```
 
 ```starlark
-load("@lean_web//build:css.bzl", "lean_stylesheet")
+load("@lean_web//bazel/lean_web:defs.bzl", "lean_stylesheet")
 
 lean_stylesheet(
     name = "styles",
@@ -172,7 +172,7 @@ separately emitted asset and does not add a stylesheet interpreter to the client
 
 ## JavaScript modules
 
-`lean_js_module` in [`build/javascript.bzl`](build/javascript.bzl) compiles named
+`lean_js_module` in [`defs.bzl`](bazel/lean_web/defs.bzl) compiles named
 exports from explicit Lean library dependencies into an ES module. Its default
 output includes a sibling runtime directory; `runtime_module` selects an
 existing runtime import instead. Add its library target to `js_deps` to carry
@@ -365,8 +365,8 @@ bazel build //integration/BrowserFixture:dist
 bazel run //integration/BrowserFixture:preview -- 8080
 ```
 
-`static_site` and `static_preview` are defined in
-[`build/site.bzl`](build/site.bzl). The site contains `public/` with hashed modules,
+`static_site` and `static_preview` are available from
+[`defs.bzl`](bazel/lean_web/defs.bzl). The site contains `public/` with hashed modules,
 CSS, and assets, plus private build, route, and asset manifests.
 Use `public_assets = {"icon.svg": "assets/icon.svg"}` for template-linked files that need stable public paths; these files use revalidation caching.
 Serve only `public/`; the preview command applies the route manifest, including
@@ -455,7 +455,7 @@ regions emit empty hosts; retaining external foreign descendants requires an
 explicit `hydrate` adapter. SSR buffers complete output; streaming HTML and
 incremental hydration are unsupported.
 
-`static_pages` in [`build/pages.bzl`](build/pages.bzl) maps declared JSON files to
+`static_pages` in [`defs.bzl`](bazel/lean_web/defs.bzl) maps declared JSON files to
 a finite route list. Its native renderer receives `INPUT_JSON CANONICAL_ROUTE`
 and writes JSON `{format: 1, route, title, language, body, client}` to stdout;
 construct `body` with `Web.Render`. Supply time, locale, randomness, and fetched
@@ -506,7 +506,7 @@ supports applications that supply their own page and API routing. The
 [`native server fixture`](integration/NativeServerFixture/Program.lean) demonstrates
 typed endpoints, authentication, public files, streaming, and shutdown.
 
-`native_server` in [`build/native-server.bzl`](build/native-server.bzl) takes a
+`native_server` in [`defs.bzl`](bazel/lean_web/defs.bzl) takes a
 `lean_binary` and an optional site. It selects standard-library runtime
 initialization and statically links reachable Lean definitions. Copy the complete
 output and execute `./run ARGUMENTS` on Linux x86_64 with POSIX `/bin/sh`; the copied
@@ -632,6 +632,9 @@ The Lean library depends on `http-lean` and `lean-process`. Bazel uses
 `rules_lean` for Lean compilation, `rules_cc` for native linking, and
 `rules_nodejs`, `aspect_rules_js`, `aspect_rules_esbuild`, and `bazel_lib` for
 JavaScript tooling and file operations. Versions are pinned in `MODULE.bazel`.
+Consumers load public rules from `@lean_web//bazel/lean_web:defs.bzl` and module
+extensions from `@lean_web//bazel/lean_web:extensions.bzl`. Implementations and
+tools under `bazel/lean_web/private/` are internal.
 A consuming root module registers its own Lean toolchain and selects dependency
 overrides; `integration/downstream/MODULE.bazel` is a complete local consumer
 example.

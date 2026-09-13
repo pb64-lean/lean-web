@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { gzipSync } from "node:zlib";
-import { ABI_VERSION, VIEW_FORMAT, WORD_BITS } from "../runtime/version.mjs";
+import { ABI_VERSION, VIEW_FORMAT, WORD_BITS } from "../../../runtime/version.mjs";
 import { hydrationSchemas } from "./formats.mjs";
 
 const configuration = JSON.parse(await readFile(process.argv[2], "utf8"));

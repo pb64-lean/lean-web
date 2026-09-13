@@ -76,10 +76,10 @@ esbuild.toolchain(esbuild_version = "0.24.0")
 use_repo(esbuild, "esbuild_toolchains")
 register_toolchains("@esbuild_toolchains//:all")
 
-browsers = use_extension("//build:browser.bzl", "browsers")
+browsers = use_extension("//bazel/lean_web:extensions.bzl", "browsers")
 use_repo(browsers, "lean_web_browsers")
 
-native = use_extension("//build:native-server.bzl", "native_runtime")
+native = use_extension("//bazel/lean_web:extensions.bzl", "native_runtime")
 native.runtime(
     name = "lean_web_native_runtime",
     roots = [

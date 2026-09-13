@@ -6,7 +6,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 
-const checker = fileURLToPath(new URL("../../build/javascript-check.mjs", import.meta.url));
+const checker = fileURLToPath(new URL("../../bazel/lean_web/private/javascript-check.mjs", import.meta.url));
 const bundler = resolve(process.env.ESBUILD_BINARY);
 function check(source, factory = "createInterpreter", dependencies = {}, target = "browser") {
   const directory = mkdtempSync(join(tmpdir(), "lean-web-effect-source-test-"));

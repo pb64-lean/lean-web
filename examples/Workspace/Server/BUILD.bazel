@@ -1,5 +1,5 @@
 load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library")
-load("//build:native-server.bzl", "native_server")
+load("//bazel/lean_web:defs.bzl", "native_server")
 
 package(default_visibility = ["//visibility:public"])
 

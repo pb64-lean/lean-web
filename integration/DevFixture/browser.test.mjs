@@ -4,7 +4,7 @@ import { cp, mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { browserTools, serveFiles } from "../../runtime/Test/browser.mjs";
-import { serveStatic } from "../../build/serve.mjs";
+import { serveStatic } from "../../bazel/lean_web/private/serve.mjs";
 
 const tools = await browserTools();
 for (const engine of ["chromium", "firefox", "webkit"]) {

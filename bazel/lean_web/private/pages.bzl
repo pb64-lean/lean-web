@@ -1,5 +1,7 @@
 load("@aspect_rules_js//js:libs.bzl", "js_binary_lib")
 
+visibility("//bazel/lean_web")
+
 def _static_pages_impl(ctx):
     output = ctx.actions.declare_directory(ctx.label.name)
     specification = ctx.actions.declare_file(ctx.label.name + ".inputs.json")
@@ -53,7 +55,7 @@ static_pages = rule(
         "client_site": attr.label(allow_single_file = True),
         "client_routes": attr.string_list(),
         "public_assets": attr.label_keyed_string_dict(allow_files = True),
-        "_builder": attr.label(executable = True, cfg = "exec", default = Label("//build:pages_builder")),
+        "_builder": attr.label(executable = True, cfg = "exec", default = Label("//bazel/lean_web/private:pages_builder")),
         "_profile": attr.label(executable = True, cfg = "exec", default = Label("//lean/Web/Compiler/Tool:profile")),
     },
 )

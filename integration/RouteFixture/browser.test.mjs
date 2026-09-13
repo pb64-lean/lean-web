@@ -4,7 +4,7 @@ import { cp, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { browserTools, serveFiles } from "../../runtime/Test/browser.mjs";
-import { serveStatic } from "../../build/serve.mjs";
+import { serveStatic } from "../../bazel/lean_web/private/serve.mjs";
 
 const tools = await browserTools();
 const native = JSON.parse(await readFile(new URL("./native.json", import.meta.url), "utf8"));

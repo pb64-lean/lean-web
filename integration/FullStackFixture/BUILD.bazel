@@ -1,8 +1,5 @@
 load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library")
-load("//build:javascript.bzl", "lean_js_module")
-load("//build:site.bzl", "static_site")
-load("//build:native-server.bzl", "native_server")
-load("//build:browser.bzl", "browser_test")
+load("//bazel/lean_web:defs.bzl", "browser_test", "lean_js_module", "native_server", "static_site")
 
 load("@aspect_rules_js//js:defs.bzl", "js_test")
 
@@ -82,9 +79,9 @@ js_test(
     size = "medium",
     copy_data_to_bin = False,
     node_options = ["--preserve-symlinks"],
-    entry_point = "//build:native-server.test.mjs",
+    entry_point = "//bazel/lean_web/private:native-server.test.mjs",
     data = [
-        ":deployment_link", ":deployment", "//build:native-server.mjs", "//runtime:version.mjs",
+        ":deployment_link", ":deployment", "//bazel/lean_web/private:native-server.mjs", "//runtime:version.mjs",
         "//lean/Web/Compiler/Tool:profile",
         "//lean/Web/Test:web_test",
         "@lean_web_native_runtime//:runtime.json", "@lean_web_native_runtime//:files",

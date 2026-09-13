@@ -4,6 +4,8 @@ load("@rules_cc//cc/common:cc_common.bzl", "cc_common")
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
 load("@rules_lean//lean:providers.bzl", "LeanInfo")
 
+visibility("//bazel/lean_web")
+
 def _runtime_repository_impl(ctx):
     nix_store = ctx.which("nix-store")
     if not nix_store:
@@ -84,7 +86,7 @@ def _runtime_repository_impl(ctx):
 _runtime_repository = repository_rule(implementation = _runtime_repository_impl, attrs = {
     "roots": attr.string_list(mandatory = True),
     "link_libraries": attr.string_list(mandatory = True),
-    "_notices": attr.label(default = Label("//build:native-notices.nix"), allow_single_file = True),
+    "_notices": attr.label(default = Label("//bazel/lean_web/private:native-notices.nix"), allow_single_file = True),
     "_nixpkgs": attr.label(default = Label("@rules_lean//:nixpkgs.nix"), allow_single_file = True),
     "_nixpkgs_pins": attr.label(default = Label("@rules_lean//:nixpkgs.json"), allow_single_file = True),
 })
@@ -224,7 +226,7 @@ _native_link = rule(
         "executable": attr.label(providers = [LeanInfo], mandatory = True, aspects = [_native_link_aspect]),
         "_archives": attr.label(default = Label("@lean_web_native_runtime//:archives")),
         "_link_libraries": attr.label(default = Label("@lean_web_native_runtime//:link_libraries")),
-        "_builder": attr.label(executable = True, cfg = "exec", default = Label("//build:native_server_builder")),
+        "_builder": attr.label(executable = True, cfg = "exec", default = Label("//bazel/lean_web/private:native_server_builder")),
     } | CC_TOOLCHAIN_ATTRS,
     fragments = ["cpp"], toolchains = ["@rules_lean//lean:toolchain_type"] + use_cc_toolchain(),
 )
@@ -267,12 +269,12 @@ _native_server = rule(
         "_runtime_manifest": attr.label(allow_single_file = True, default = Label("@lean_web_native_runtime//:runtime.json")),
         "_runtime_files": attr.label(default = Label("@lean_web_native_runtime//:files")),
         "_notices": attr.label(default = Label("@lean_web_native_runtime//:notices")),
-        "_builder": attr.label(executable = True, cfg = "exec", default = Label("//build:native_server_builder")),
+        "_builder": attr.label(executable = True, cfg = "exec", default = Label("//bazel/lean_web/private:native_server_builder")),
         "_profile": attr.label(executable = True, cfg = "exec", default = Label("//lean/Web/Compiler/Tool:profile")),
     },
 )
 
 def native_server(name, executable, **kwargs):
     internal = {"testonly": kwargs["testonly"]} if "testonly" in kwargs else {}
-    _native_link(name = name + "_link", executable = executable, **internal)
+    _native_link(name = name + "_link", executable = executable, visibility = ["//visibility:private"], **internal)
     _native_server(name = name, executable = ":" + name + "_link", **kwargs)

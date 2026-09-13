@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { browserTools } from "../../runtime/Test/browser.mjs";
-import { serveStatic } from "../../build/serve.mjs";
+import { serveStatic } from "../../bazel/lean_web/private/serve.mjs";
 
 const tools = await browserTools();
 for (const engine of ["chromium", "firefox", "webkit"]) {

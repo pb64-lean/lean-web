@@ -1,6 +1,8 @@
 load("@aspect_rules_js//js:providers.bzl", "JsInfo", "js_info")
 load(":css.bzl", "CssInfo")
 
+visibility("//bazel/lean_web")
+
 def _source_path(file):
     return "external/" + file.short_path[3:] if file.short_path.startswith("../") else file.short_path
 

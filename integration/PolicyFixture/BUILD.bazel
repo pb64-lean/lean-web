@@ -1,5 +1,5 @@
 load("@rules_lean//lean:defs.bzl", "lean_library")
-load("//build:javascript.bzl", "lean_js_module")
+load("//bazel/lean_web:defs.bzl", "lean_js_module")
 load("@aspect_rules_js//js:defs.bzl", "js_test")
 
 lean_library(
