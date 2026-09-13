@@ -45,15 +45,35 @@ async function readWithin(directory, file) {
   return readFile(path);
 }
 
+export async function renderPage(configuration) {
+  const { route } = canonicalPageRoute(configuration.route);
+  const input = resolve(configuration.input);
+  if ((await stat(input)).size > 1048576) throw new Error("Static page input exceeds byte limit: " + route);
+  const bytes = await readFile(input);
+  if (bytes.length > 1048576) throw new Error("Static page input exceeds byte limit: " + route);
+  try { JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)); }
+  catch { throw new Error("Static page input must be UTF-8 JSON: " + route); }
+  let rendered;
+  try { rendered = JSON.parse(execFileSync(resolve(configuration.renderer), [input, route], { encoding: "utf8", env: environment, stdio: ["ignore", "pipe", "pipe"], maxBuffer: 16777216 })); }
+  catch (error) { throw new Error("Native page renderer failed for " + route + ": " + String(error.stderr ?? error.message).slice(-2000)); }
+  if (!rendered || rendered.format !== 1 || rendered.route !== route ||
+    Object.keys(rendered).some(key => !["format", "route", "title", "language", "body", "client", "hydrationSchemas"].includes(key)) ||
+    typeof rendered.title !== "string" || typeof rendered.language !== "string" || !/^[A-Za-z][A-Za-z0-9-]{0,62}$/.test(rendered.language) ||
+    typeof rendered.body !== "string" || typeof rendered.client !== "boolean") throw new Error("Invalid native page result for " + route);
+  rendered.hydrationSchemas = hydrationSchemas(rendered.hydrationSchemas);
+  if (rendered.hydrationSchemas.length && !rendered.client) throw new Error("Hydration schemas require a client page");
+  await mkdir(dirname(resolve(configuration.output)), { recursive: true });
+  await writeFile(configuration.output, JSON.stringify({ rendered, inputSha256: hash(bytes), inputBytes: bytes.length }) + "\n");
+}
+
 export async function buildPages(configuration) {
   if (!Array.isArray(configuration.pages) || configuration.pages.length < 1 || configuration.pages.length > 10000) throw new Error("Static generation requires a finite nonempty page list");
   const output = resolve(configuration.output);
   await mkdir(output, { recursive: true });
   if ((await readdir(output)).length) throw new Error("Static page output directory must be empty");
-  const renderer = resolve(configuration.renderer);
   const profile = JSON.parse(execFileSync(resolve(configuration.profile), [], { encoding: "utf8", env: environment, stdio: ["ignore", "pipe", "pipe"], maxBuffer: 65536 }));
   if (profile.runtimeAbi !== ABI_VERSION || profile.viewFormat !== VIEW_FORMAT || profile.wordBits !== WORD_BITS) throw new Error("Compiler and page rendering profiles disagree");
-  const pages = configuration.pages.map(page => ({ ...canonicalPageRoute(page.route), input: resolve(page.input) })).sort((a, b) => a.route < b.route ? -1 : a.route > b.route ? 1 : 0);
+  const pages = configuration.pages.map(page => ({ ...canonicalPageRoute(page.route), result: resolve(page.result) })).sort((a, b) => a.route < b.route ? -1 : a.route > b.route ? 1 : 0);
   const declared = new Set(pages.map(page => page.route));
   if (declared.size !== pages.length) throw new Error("Static page routes overlap after canonicalization");
   const clients = new Set((configuration.clientRoutes ?? []).map(route => canonicalPageRoute(route).route));
@@ -125,21 +145,10 @@ export async function buildPages(configuration) {
   const inputs = [];
   const selectedSchemas = new Map();
   for (const page of pages) {
-    if ((await stat(page.input)).size > 1048576) throw new Error("Static page input exceeds byte limit: " + page.route);
-    const bytes = await readFile(page.input);
-    if (bytes.length > 1048576) throw new Error("Static page input exceeds byte limit: " + page.route);
-    try { JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)); }
-    catch { throw new Error("Static page input must be UTF-8 JSON: " + page.route); }
-    let rendered;
-    try { rendered = JSON.parse(execFileSync(renderer, [page.input, page.route], { encoding: "utf8", env: environment, stdio: ["ignore", "pipe", "pipe"], maxBuffer: 16777216 })); }
-    catch (error) { throw new Error("Native page renderer failed for " + page.route + ": " + String(error.stderr ?? error.message).slice(-2000)); }
-    if (!rendered || rendered.format !== 1 || rendered.route !== page.route ||
-      Object.keys(rendered).some(key => !["format", "route", "title", "language", "body", "client", "hydrationSchemas"].includes(key)) ||
-      typeof rendered.title !== "string" || typeof rendered.language !== "string" || !/^[A-Za-z][A-Za-z0-9-]{0,62}$/.test(rendered.language) ||
-      typeof rendered.body !== "string" || rendered.client !== clients.has(page.route)) throw new Error("Invalid native page result for " + page.route);
+    const { rendered, inputSha256, inputBytes } = JSON.parse(await readFile(page.result, "utf8"));
     const browser = clients.has(page.route);
-    const schemas = hydrationSchemas(rendered.hydrationSchemas);
-    if (schemas.length && !browser) throw new Error("Hydration schemas require a client page");
+    if (rendered.route !== page.route || rendered.client !== browser) throw new Error("Invalid native page result for " + page.route);
+    const schemas = rendered.hydrationSchemas;
     for (const schema of schemas) {
       const key = JSON.stringify(schema);
       if (!clientSchemas.some(value => JSON.stringify(value) === key)) throw new Error("Page hydration schema is unavailable in the client build");
@@ -151,7 +160,7 @@ export async function buildPages(configuration) {
     const encoded = Buffer.from(html, "utf8");
     if (encoded.length > 8388608) throw new Error("Rendered page exceeds byte limit: " + page.route);
     await writePublic(page.file, encoded, false);
-    inputs.push({ route: page.route, inputSha256: hash(bytes), inputBytes: bytes.length, client: browser, hydrationSchemas: schemas });
+    inputs.push({ route: page.route, inputSha256, inputBytes, client: browser, hydrationSchemas: schemas });
   }
   assets.sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
   const json = (file, value) => writeFile(join(manifestDir, file), JSON.stringify(value, null, 2) + "\n");
@@ -164,6 +173,11 @@ export async function buildPages(configuration) {
 }
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
-  if (process.argv.length !== 3) throw new Error("Usage: pages.mjs CONFIGURATION.json");
-  await buildPages(JSON.parse(await readFile(process.argv[2], "utf8")));
+  const [mode, ...args] = process.argv.slice(2);
+  if (mode === "render" && args.length === 4) {
+    const [renderer, input, route, output] = args;
+    await renderPage({ renderer, input, route, output });
+  } else if (mode === "assemble" && args.length === 1) {
+    await buildPages(JSON.parse(await readFile(args[0], "utf8")));
+  } else throw new Error("Usage: pages.mjs render RENDERER INPUT ROUTE OUTPUT | assemble CONFIGURATION.json");
 }

@@ -3,16 +3,32 @@ load("@aspect_rules_js//js:libs.bzl", "js_binary_lib")
 visibility("//bazel/lean_web")
 
 def _static_pages_impl(ctx):
+    if not ctx.attr.pages or len(ctx.attr.pages) > 10000:
+        fail("Static generation requires a finite nonempty page list of at most 10000 pages")
     output = ctx.actions.declare_directory(ctx.label.name)
     specification = ctx.actions.declare_file(ctx.label.name + ".inputs.json")
     pages = []
     inputs = []
-    for target, route in ctx.attr.pages.items():
+    for index, (target, route) in enumerate(ctx.attr.pages.items()):
         files = target[DefaultInfo].files.to_list()
         if len(files) != 1 or files[0].is_directory:
             fail("Each page input must name one file")
-        inputs.append(files[0])
-        pages.append({"input": files[0].path, "route": route})
+        rendered = ctx.actions.declare_file(ctx.label.name + ".pages/" + str(index) + ".json")
+        js_binary_lib.run_binary_action(
+            ctx,
+            executable = ctx.attr._builder[DefaultInfo].files_to_run,
+            env = {"JS_BINARY__NO_CD_BINDIR": "1"},
+            use_default_shell_env = True,
+            arguments = ["render", ctx.executable.renderer.path, files[0].path, route, rendered.path],
+            inputs = depset(files),
+            tools = [ctx.attr.renderer[DefaultInfo].files_to_run],
+            outputs = [rendered],
+            execution_requirements = {"block-network": "1"},
+            mnemonic = "LeanWebRenderPage",
+            progress_message = "Rendering static page " + route,
+        )
+        inputs.append(rendered)
+        pages.append({"result": rendered.path, "route": route})
     assets = []
     for target, destination in ctx.attr.public_assets.items():
         files = target[DefaultInfo].files.to_list()
@@ -26,7 +42,6 @@ def _static_pages_impl(ctx):
         inputs.append(ctx.file.client_site)
     ctx.actions.write(specification, json.encode({
         "output": output.path,
-        "renderer": ctx.executable.renderer.path,
         "pages": pages,
         "publicAssets": assets,
         "clientSite": ctx.file.client_site.path if ctx.file.client_site else None,
@@ -38,9 +53,9 @@ def _static_pages_impl(ctx):
         executable = ctx.attr._builder[DefaultInfo].files_to_run,
         env = {"JS_BINARY__NO_CD_BINDIR": "1"},
         use_default_shell_env = True,
-        arguments = [specification.path],
+        arguments = ["assemble", specification.path],
         inputs = depset(inputs + [specification]),
-        tools = [ctx.attr.renderer[DefaultInfo].files_to_run, ctx.attr._profile[DefaultInfo].files_to_run],
+        tools = [ctx.attr._profile[DefaultInfo].files_to_run],
         outputs = [output],
         execution_requirements = {"block-network": "1"},
         mnemonic = "LeanWebStaticPages",

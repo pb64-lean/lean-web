@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createHash } from "node:crypto";
 import { chmod, cp, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
-import { buildPages, canonicalPageRoute } from "./pages.mjs";
+import { buildPages, canonicalPageRoute, renderPage } from "./pages.mjs";
 import { hydrationSchemas } from "./formats.mjs";
 
 const inputs = new Map(process.env.INPUTS.split(" ").map(path => [basename(path), resolve(path)]));
@@ -12,12 +13,21 @@ const file = name => {
   return inputs.get(name);
 };
 const clientSite = resolve(process.env.CLIENT_SITE);
+const renderer = resolve(process.env.RENDERER);
 const base = {
-  renderer: resolve(process.env.RENDERER),
   profile: resolve(process.env.PROFILE),
-  pages: [{ input: file("home.json"), route: "/" }, { input: file("guide.json"), route: "/guide/" }],
   publicAssets: [{ from: file("icon.svg"), to: "favicon.svg" }],
 };
+
+async function renderFixture(directory, name, route) {
+  const output = join(directory, name + ".rendered.json");
+  await renderPage({ input: file(name), route, renderer, output });
+  return { result: output, route };
+}
+
+async function staticInputs(directory) {
+  return Promise.all([renderFixture(directory, "home.json", "/"), renderFixture(directory, "guide.json", "/guide/")]);
+}
 
 async function writable(directory) {
   await chmod(directory, (await stat(directory)).mode | 0o700);
@@ -58,9 +68,11 @@ test("static paths use strict percent/UTF-8 and deterministic local canonicaliza
 test("declared pages and client assets produce identical bytes in repeated fresh outputs", async () => {
   const directory = await mkdtemp(join(tmpdir(), "lean-web-static-repeat-"));
   try {
+    const pages = await staticInputs(directory);
+    const cafe = await renderFixture(directory, "cafe.json", "/caf%C3%A9/");
     for (const interactive of [false, true]) {
-      const specification = interactive ? { ...base, pages: [...base.pages, { input: file("cafe.json"), route: "/caf%C3%A9/" }],
-        clientSite: clientSite, clientRoutes: ["/caf%C3%A9/"] } : base;
+      const specification = interactive ? { ...base, pages: [...pages, cafe],
+        clientSite, clientRoutes: ["/caf%C3%A9/"] } : { ...base, pages };
       const first = join(directory, interactive ? "first-client" : "first-static");
       const second = join(directory, interactive ? "second-client" : "second-static");
       await buildPages({ ...specification, output: first });
@@ -84,17 +96,64 @@ test("declared pages and client assets produce identical bytes in repeated fresh
       await assert.rejects(buildPages({ ...specification, output: first }), /must be empty/);
     }
     let index = 0;
-    const fail = (configuration, expected) => assert.rejects(buildPages({ ...base, ...configuration, output: join(directory, "error-" + index++) }), expected);
-    await fail({ pages: [...base.pages, { input: file("cafe.json"), route: "/%67uide" }] }, /overlap/);
+    const fail = (configuration, expected) => assert.rejects(buildPages({ ...base, pages, ...configuration, output: join(directory, "error-" + index++) }), expected);
+    const duplicate = join(directory, "duplicate.rendered.json");
+    await renderPage({ input: file("guide.json"), route: "/%67uide", renderer, output: duplicate });
+    await fail({ pages: [...pages, { result: duplicate, route: "/%67uide" }] }, /overlap/);
+    await fail({ pages: [{ ...pages[0], route: "/renamed/" }] }, /Invalid native page result/);
     await fail({ clientRoutes: ["/"] }, /client site/);
+    await fail({ clientSite, clientRoutes: ["/missing/"] }, /declared pages/);
+    await fail({ clientSite, clientRoutes: ["/"] }, /Invalid native page result/);
     await fail({ pages: [] }, /finite nonempty/);
     await fail({ publicAssets: [{ from: file("icon.svg"), to: "guide" }] }, /Conflicting/);
     await fail({ publicAssets: [{ from: file("icon.svg"), to: "../outside" }] }, /Invalid static output/);
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+test("individual renders have stable content and assemble without their source input", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "lean-web-page-render-"));
+  try {
+    const input = join(directory, "input.json");
+    const bytes = await readFile(file("guide.json"));
+    await writeFile(input, bytes);
+    const first = join(directory, "first.json");
+    const second = join(directory, "second.json");
+    await renderPage({ input, route: "/%67uide", renderer, output: first });
+    await renderPage({ input, route: "/guide/", renderer, output: second });
+    assert.equal(await readFile(first, "utf8"), await readFile(second, "utf8"));
+    const value = JSON.parse(await readFile(first, "utf8"));
+    assert.deepEqual(Object.keys(value).sort(), ["inputBytes", "inputSha256", "rendered"]);
+    assert.equal(value.inputBytes, bytes.length);
+    assert.equal(value.inputSha256, createHash("sha256").update(bytes).digest("hex"));
+    assert.equal(value.rendered.route, "/guide/");
+    assert.equal(value.rendered.client, false);
+    assert.deepEqual(value.rendered.hydrationSchemas, []);
+    await rm(input);
+    const output = join(directory, "site");
+    await buildPages({ ...base, pages: [{ result: first, route: "/%67uide" }], output });
+    const html = await readFile(join(output, "public/guide/index.html"), "utf8");
+    assert.ok(html.includes(value.rendered.body));
+    const inputs = JSON.parse(await readFile(join(output, "manifests/inputs.json"), "utf8"));
+    assert.equal(inputs.pages[0].inputSha256, value.inputSha256);
+    assert.equal(inputs.pages[0].inputBytes, value.inputBytes);
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+test("individual renders reject invalid input before producing an intermediate", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "lean-web-page-input-"));
+  try {
     const input = join(directory, "invalid.json");
-    await writeFile(input, '{"schema":"wrong"}');
-    await fail({ pages: [{ input, route: "/" }] }, /Native page renderer failed for \/:.*render-input-schema/s);
-    await writeFile(input, Buffer.from([0xc0, 0xaf]));
-    await fail({ pages: [{ input, route: "/" }] }, /UTF-8 JSON/);
+    const output = join(directory, "page.json");
+    for (const [bytes, expected] of [
+      ['{"schema":"wrong"}', /Native page renderer failed for \/:.*render-input-schema/s],
+      [Buffer.from([0xc0, 0xaf]), /UTF-8 JSON/],
+      ["{", /UTF-8 JSON/],
+      [Buffer.alloc(1048577, 0x20), /input exceeds byte limit/],
+    ]) {
+      await writeFile(input, bytes);
+      await assert.rejects(renderPage({ input, route: "/", renderer, output }), expected);
+      await assert.rejects(stat(output), { code: "ENOENT" });
+    }
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
@@ -102,13 +161,14 @@ test("page assembly rejects hydration formats absent from its selected client", 
   const client = await copyArtifact(clientSite);
   const directory = await mkdtemp(join(tmpdir(), "lean-web-schema-check-"));
   try {
+    const page = await renderFixture(directory, "cafe.json", "/caf%C3%A9/");
     const path = join(client.directory, "manifests/build.json");
     const build = JSON.parse(await readFile(path, "utf8"));
     await chmod(path, 0o600);
     for (const [index, schemas] of [[], [{ build: "static-fixture", template: "counter-v1", schema: 2 }]].entries()) {
       await writeFile(path, JSON.stringify({ ...build, hydrationSchemas: schemas }));
       await assert.rejects(buildPages({ ...base, output: join(directory, String(index)),
-        pages: [{ input: file("cafe.json"), route: "/caf%C3%A9/" }],
+        pages: [page],
         clientSite: client.directory, clientRoutes: ["/caf%C3%A9/"] }), /hydration schema is unavailable/);
     }
     for (const invalid of [null, {}, [{ build: "x", template: "v1", schema: 0 }],
@@ -132,9 +192,10 @@ test("static pages retain bounded worker names and reject undeclared or nonlocal
   assert.ok(asset);
   const workers = Object.fromEntries(["compute", "__proto__", "constructor"].map(name => [name, "/" + asset.path]));
   try {
+    const pages = await staticInputs(directory);
     await writeFile(manifestPath, JSON.stringify({ ...manifest, workers }));
     const output = join(directory, "valid");
-    await buildPages({ ...base, clientSite: client.directory, output });
+    await buildPages({ ...base, pages, clientSite: client.directory, output });
     for (const name of ["assets.json", "build.json"]) {
       const value = JSON.parse(await readFile(join(output, "manifests", name), "utf8"));
       assert.deepEqual(value.workers, workers);
@@ -152,7 +213,7 @@ test("static pages retain bounded worker names and reject undeclared or nonlocal
       [{ compute: 1 }, /Invalid client worker asset/],
     ]) {
       await writeFile(manifestPath, JSON.stringify({ ...manifest, workers: invalid }));
-      await assert.rejects(buildPages({ ...base, clientSite: client.directory,
+      await assert.rejects(buildPages({ ...base, pages, clientSite: client.directory,
         output: join(directory, "invalid-" + index++) }), message);
     }
   } finally { await client.close(); await rm(directory, { recursive: true, force: true }); }
