@@ -15,8 +15,3 @@ lean_test(
     strip_module_prefix = "lean/Web",
     deps = [":Visual"],
 )
-
-filegroup(
-    name = "sources",
-    srcs = ["BUILD.bazel", "Model.lean", "ModelTest.lean", "ModelTheorems.lean"],
-)

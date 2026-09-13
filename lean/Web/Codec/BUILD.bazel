@@ -15,18 +15,3 @@ lean_test(
     strip_module_prefix = "lean/Web",
     deps = [":Codec"],
 )
-
-filegroup(
-    name = "sources",
-    srcs = [
-        "BUILD.bazel",
-        "Model.lean",
-        "ModelTest.lean",
-        "ModelTheorems.lean",
-        "Number.lean",
-        "Parser.lean",
-        "Serialize.lean",
-        "Types.lean",
-    ],
-    visibility = ["//visibility:public"],
-)

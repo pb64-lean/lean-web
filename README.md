@@ -60,7 +60,6 @@ bazel test //...
 | `//integration/RenderFixture:pages_test` | Deterministic native pages, declared inputs, and asset manifests |
 | `//integration/RenderFixture:browser_test` | Static navigation and lazy hydration from built output |
 | `//integration/BenchmarkFixture:ssr_smoke_test` | Native-rendered islands and scoped disposal |
-| `//integration/DevFixture:development_test` | Rebuild errors, reloads, and application process lifecycle |
 | `//integration/DevFixture:state_browser_test` | Dependent-state migration/reset and captured-outcome replay |
 | `//lean/Web/Compiler:capability_test` | Escaping effect signatures, composed providers, and target checking |
 | `//integration/CapabilityFixture:capability_test` | Selected provider execution and checked typed outcomes |
@@ -534,39 +533,37 @@ serialized compatibility.
 
 ## Development
 
-Run the development example with:
+Run the inspector example with:
 
 ```sh
-bazel run //integration/DevFixture:dev
+bazel run //integration/DevFixture:preview
 ```
 
-`development` in [`build/dev.bzl`](build/dev.bzl) takes an explicit build `target`
-and `watch` paths. It serves a localhost preview, shows build diagnostics, and
-reloads the browser after a successful rebuild. Failed builds retain the serving
-artifact. Optional `application`, `application_arguments`, and
-`application_ready` configure a child application process; it receives
-`LEAN_WEB_DEV_ARTIFACT`. Preview does not proxy API requests to that process.
-A replacement process starts after the old one stops; readiness failure shows an
-error and retains the static artifact, without restarting the old process.
+To rebuild dependencies and restart the server after source changes, use the
+pinned iBazel v0.33.0 executable for Linux x86_64:
 
-The [development measurements](integration/DevFixture/results/development-20260912.json)
-include initial build, source/asset rebuild, failed build, and recovery timings.
-They describe one run of each phase on the named host; dispersion is not estimated
-from a single run. The test copies declared SDK inputs into an isolated workspace
-and checks that unrelated theorem outputs stay cached during application edits.
+```sh
+bazel run @ibazel//file:ibazel -- run //integration/DevFixture:preview
+```
+
+The same runner accepts `//examples/Workspace/Server:main` for native serving.
+Refresh the browser after a successful rebuild. Build diagnostics appear in the
+terminal; Lean editor diagnostics remain available through `lean_lsp`.
+The preview serves `development_dist`, which publishes source maps for browser
+debugging. The separate `dist` target keeps source maps private.
 
 `createInspector` in `runtime/inspector.mjs` requires explicit `projectInput` and
 `projectState` functions for bounded snapshots. Pass its `trace` to the mount,
 call `connect(app)`, and use `mountInspector` for the panel. Optional `projectView`
 supplies named regions for change display. See
-[`DevFixture/main.mjs`](integration/DevFixture/main.mjs) for cleanup on reload.
+[`DevFixture/main.mjs`](integration/DevFixture/main.mjs).
 
 The optional `//runtime:development` files provide explicit state installation and
 replay. `captureReload` encodes a versioned snapshot; `installReload` decodes or
 migrates it, checks an application invariant, disposes old scopes, and mounts a
 fresh session. Failed compatibility checks call the required visible-reset
-callback and initialize fresh state. These helpers do not change the development
-command's default fresh reload.
+callback and initialize fresh state. An ordinary page reload starts a fresh
+application unless it explicitly uses these helpers.
 
 `createReplayCapture` requires bounded application codecs and state projections.
 Pass external inputs through `capture.input`, wrap the selected interpreters with

@@ -7,6 +7,16 @@ module(
     bazel_compatibility = [">=8.0.0"],
 )
 
+http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_file")
+http_file(
+    name = "ibazel",
+    dev_dependency = True,
+    downloaded_file_path = "ibazel",
+    executable = True,
+    sha256 = "55b3a88185f4c424305eaece9a60192dde10e0fe8d2cab22eaabeee9e5b8caac",
+    urls = ["https://github.com/bazelbuild/bazel-watcher/releases/download/v0.33.0/ibazel_linux_amd64"],
+)
+
 bazel_dep(name = "http-lean", version = "0.1.0", repo_name = "http_lean")
 git_override(
     module_name = "http-lean",
@@ -20,9 +30,6 @@ git_override(
     remote = "https://github.com/pb64-lean/lean-process.git",
     commit = "58552baaf63760c521214291584be2b218b3b439",
 )
-
-bazel_dep(name = "http2-lean", version = "0.1.0", repo_name = "http2_lean", dev_dependency = True)
-bazel_dep(name = "tls13-lean", version = "0.1.0", repo_name = "tls13_lean", dev_dependency = True)
 
 git_override(
     module_name = "http2-lean",
@@ -90,15 +97,3 @@ use_repo(native, "lean_web_native_runtime")
 
 system_input = use_extension("//integration/SystemInputFixture:tools.bzl", "system_input")
 use_repo(system_input, "lean_web_system_input")
-
-module_sources = use_extension("//build:module-sources.bzl", "module_snapshots", dev_dependency = True)
-module_sources.snapshot(
-    name = "lean_web_dev_sources",
-    modules = {
-        "@http_lean//:MODULE.bazel": "http-lean",
-        "@http2_lean//:MODULE.bazel": "http2-lean",
-        "@lean_process//:MODULE.bazel": "lean-process",
-        "@tls13_lean//:MODULE.bazel": "tls13-lean",
-    },
-)
-use_repo(module_sources, "lean_web_dev_sources")

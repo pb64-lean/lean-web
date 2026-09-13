@@ -53,24 +53,3 @@ lean_library(
     strip_module_prefix = "lean/Web",
     deps = [":IR", "//lean/Web/Compiler"],
 )
-
-filegroup(
-    name = "sources",
-    srcs = [
-        "BUILD.bazel",
-        "Browser.lean",
-        "BrowserTest.lean",
-        "Event.lean",
-        "Exports.lean",
-        "Forms.lean",
-        "Html.lean",
-        "IR.lean",
-        "IRExports.lean",
-        "Program.lean",
-        "Task.lean",
-        "Tree.lean",
-        "//lean/Web/Browser/Test:sources",
-        "//lean/Web/Browser/Application:sources",
-    ],
-    visibility = ["//visibility:public"],
-)

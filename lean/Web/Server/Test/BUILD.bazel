@@ -2,12 +2,6 @@ load("@rules_lean//lean:defs.bzl", "lean_library", "lean_test")
 
 package(default_visibility = ["//visibility:public"])
 
-filegroup(
-    name = "sources",
-    srcs = ["BUILD.bazel", "Cases.lean", "Main.lean"],
-    visibility = ["//visibility:public"],
-)
-
 lean_library(
     name = "Cases",
     srcs = ["Cases.lean"],

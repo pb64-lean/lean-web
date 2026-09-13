@@ -17,20 +17,6 @@ lean_test(
     deps = [":Syntax"],
 )
 
-filegroup(
-    name = "sources",
-    srcs = [
-        "BUILD.bazel",
-        "Component.lean",
-        "Css.lean",
-        "CssTest.lean",
-        "Html.lean",
-        "Syntax.lean",
-        "SyntaxTest.lean",
-    ],
-    visibility = ["//visibility:public"],
-)
-
 lean_test(
     name = "css_test",
     size = "small",

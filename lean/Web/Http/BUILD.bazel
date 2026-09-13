@@ -37,8 +37,3 @@ lean_test(
     strip_module_prefix = "lean/Web",
     deps = [":Http", ":Protocol"],
 )
-
-filegroup(
-    name = "sources",
-    srcs = ["BUILD.bazel", "Types.lean", "Client.lean", "Protocol.lean", "Provider.lean", "Http.lean", "ModelTest.lean"],
-)

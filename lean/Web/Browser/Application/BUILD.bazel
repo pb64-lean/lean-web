@@ -14,8 +14,3 @@ lean_library(
     strip_module_prefix = "lean/Web",
     deps = [":Application", "//lean/Web/Compiler"],
 )
-
-filegroup(
-    name = "sources",
-    srcs = ["BUILD.bazel", "Model.lean", "Exports.lean"],
-)

@@ -8,13 +8,3 @@ browser_test(
     src = "browser.test.mjs",
     data = ["browser.mjs"],
 )
-
-filegroup(
-    name = "sources",
-    srcs = [
-        "BUILD.bazel",
-        "browser.mjs",
-        "browser.test.mjs",
-    ],
-    visibility = ["//visibility:public"],
-)

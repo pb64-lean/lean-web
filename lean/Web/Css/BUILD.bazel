@@ -67,20 +67,3 @@ lean_test(
     strip_module_prefix = "lean/Web",
     deps = [":Properties"],
 )
-
-filegroup(
-    name = "sources",
-    srcs = [
-        "BUILD.bazel",
-        "Css.lean",
-        "Html.lean",
-        "Model.lean",
-        "ModelTest.lean",
-        "Properties.lean",
-        "PropertiesTest.lean",
-        "Selectors.lean",
-        "SelectorsTest.lean",
-        "Values.lean",
-        "ValuesTest.lean",
-    ],
-)

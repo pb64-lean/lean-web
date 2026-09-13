@@ -16,20 +16,3 @@ lean_library(
     ],
     strip_module_prefix = "lean/Web",
 )
-
-filegroup(
-    name = "sources",
-    srcs = [
-        "BUILD.bazel",
-        "Core.lean",
-        "Effect.lean",
-        "Plan.lean",
-        "PlanTheorems.lean",
-        "Task.lean",
-        "TaskTheorems.lean",
-        "Transition.lean",
-        "TransitionTheorems.lean",
-        "//lean/Web/Core/Test:sources",
-    ],
-    visibility = ["//visibility:public"],
-)

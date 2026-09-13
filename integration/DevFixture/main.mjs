@@ -16,5 +16,4 @@ const app = mountComponent(document.getElementById("app"), api, 0, {
 });
 inspector.connect(app);
 const panel = mountInspector(document.getElementById("inspector"), inspector);
-window.addEventListener("lean-web:reload", () => { app.dispose(); panel.dispose(); inspector.dispose(); });
-globalThis.developmentFixture = { app, inspector, panel, session: crypto.randomUUID() };
+globalThis.developmentFixture = { app, inspector, panel };

@@ -19,13 +19,3 @@ lean_test(
     strip_module_prefix = "lean/Web",
     deps = ["//lean/Web/Runtime:Runtime"],
 )
-
-filegroup(
-    name = "sources",
-    srcs = [
-        "BUILD.bazel",
-        "Main.lean",
-        "Tree.lean",
-    ],
-    visibility = ["//visibility:public"],
-)

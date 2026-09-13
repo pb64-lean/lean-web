@@ -30,21 +30,3 @@ lean_test(
     strip_module_prefix = "lean/Web",
     deps = [":Render"],
 )
-
-filegroup(
-    name = "sources",
-    srcs = [
-        "BUILD.bazel",
-        "Browser.lean",
-        "Envelope.lean",
-        "Exports.lean",
-        "Model.lean",
-        "ModelTest.lean",
-        "ModelTheorems.lean",
-        "Page.lean",
-        "Paths.lean",
-        "Serialize.lean",
-        "Types.lean",
-    ],
-    visibility = ["//visibility:public"],
-)

@@ -1,10 +1,8 @@
 load("@rules_lean//lean:defs.bzl", "lean_library", "lean_test")
 load("//build:javascript.bzl", "lean_js_module")
 load("//build:browser.bzl", "browser_test")
-load("//build:site.bzl", "static_site")
-load("//build:dev.bzl", "development")
+load("//build:site.bzl", "static_preview", "static_site")
 load("@aspect_rules_js//js:defs.bzl", "js_test")
-load("//build:module-sources.bzl", "module_source_inputs")
 
 lean_library(
     name = "Program",
@@ -50,10 +48,18 @@ static_site(
     srcs = ["style.css", ":program", "//runtime:browser"],
 )
 
-development(
-    name = "dev",
-    target = "//integration/DevFixture:dist",
-    watch = ["lean", "runtime", "build", "integration/DevFixture"],
+static_site(
+    name = "development_dist",
+    entry = "main.mjs",
+    template = "page.html",
+    source_maps = True,
+    publish_source_maps = True,
+    srcs = ["style.css", ":program", "//runtime:browser"],
+)
+
+static_preview(
+    name = "preview",
+    site = ":development_dist",
 )
 
 js_test(
@@ -62,7 +68,7 @@ js_test(
     copy_data_to_bin = False,
     node_options = ["--preserve-symlinks"],
     entry_point = "inspector.test.mjs",
-    data = ["//runtime:browser", "//runtime:inspector.test.mjs", "//build:dev.mjs", "//build:dev-client.mjs", "//build:dev.css", "//build:serve.mjs", "//build:static-handler.mjs", "//build:dev.test.mjs"],
+    data = ["//runtime:browser", "//runtime:inspector.test.mjs"],
 )
 
 browser_test(
@@ -70,29 +76,6 @@ browser_test(
     size = "medium",
     src = "browser.test.mjs",
     data = [":dist", "inspector.html", "//runtime:browser", "//runtime:inspector.test.mjs", "//build:serve.mjs", "//build:static-handler.mjs", "//runtime/Test:browser.mjs"],
-)
-
-module_source_inputs(
-    name = "development_modules",
-    extractor = "@lean_web_dev_sources//:tar",
-    modules = {
-        "@lean_web_dev_sources//:http-lean.tar": "http-lean",
-        "@lean_web_dev_sources//:http2-lean.tar": "http2-lean",
-        "@lean_web_dev_sources//:lean-process.tar": "lean-process",
-        "@lean_web_dev_sources//:tls13-lean.tar": "tls13-lean",
-    },
-)
-
-browser_test(
-    name = "development_test",
-    size = "large",
-    tags = ["local"],
-    src = "development.test.mjs",
-    data = [
-        "Program.lean", "Provider.lean", "provider.mjs", "main.mjs", "page.html", "style.css", "BUILD.bazel",
-        "//:sdk_sources",
-        ":development_modules",
-    ],
 )
 
 lean_library(

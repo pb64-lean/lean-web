@@ -23,20 +23,3 @@ lean_library(
     strip_module_prefix = "lean/Web",
     deps = [":Policy", "//lean/Web/Compiler:CapabilityTypes"],
 )
-
-filegroup(
-    name = "sources",
-    srcs = [
-        "BUILD.bazel",
-        "Debounce.lean",
-        "Policy.lean",
-        "Queue.lean",
-        "QueueTheorems.lean",
-        "Retry.lean",
-        "Timer.lean",
-        "TimerProvider.lean",
-        "Types.lean",
-        "//lean/Web/Policy/Test:sources",
-    ],
-    visibility = ["//visibility:public"],
-)

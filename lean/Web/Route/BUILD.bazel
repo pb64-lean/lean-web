@@ -23,20 +23,3 @@ lean_library(
     deps = [":Route", "//lean/Web/Compiler"],
     visibility = ["//visibility:public"],
 )
-
-filegroup(
-    name = "sources",
-    srcs = [
-        "BUILD.bazel",
-        "Bridge.lean",
-        "Encoding.lean",
-        "Exports.lean",
-        "Model.lean",
-        "Navigation.lean",
-        "Provider.lean",
-        "Route.lean",
-        "Theorems.lean",
-        "//lean/Web/Route/Test:sources",
-    ],
-    visibility = ["//visibility:public"],
-)

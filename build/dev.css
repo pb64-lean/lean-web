@@ -1,6 +1,0 @@
-#lean-web-development { position: fixed; right: 1rem; bottom: 1rem; z-index: 2147483647; max-width: min(45rem, 90vw); max-height: 35vh; overflow: auto; padding: .6rem 1rem; border: 1px solid #9ca3af; background: #f8fafc; color: #172033; font: 13px/1.4 system-ui, sans-serif; box-shadow: 0 2px 12px #0002; }
-#lean-web-development p { margin: 0; }
-#lean-web-development pre { margin: .5rem 0 0; white-space: pre-wrap; }
-#lean-web-development pre:empty { display: none; }
-#lean-web-development[data-status="error"] { border-color: #b91c1c; background: #fff1f2; }
-#lean-web-development[data-status="building"] { border-color: #b45309; }

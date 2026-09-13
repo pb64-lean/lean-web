@@ -1228,9 +1228,11 @@ invoke Bazel; it must not maintain a second independent asset/backend pipeline.
 
 ### 16.3 Development tools
 
-A development command must coordinate incremental compilation, assets, a preview
-server, mapped diagnostics, and browser reload. Full-stack mode also manages the
-compiled application server. Production deployment must not require this process.
+Development uses ordinary Bazel targets for static previews and native servers.
+iBazel may watch their dependencies and rebuild and restart them after changes.
+Build diagnostics appear in the terminal and Lean diagnostics in the editor;
+browser refresh is manual. A separate development artifact may publish source
+maps for browser debugging. Production deployment must not require a watcher.
 
 Browser stack traces and generated-code failures should map to Lean definitions
 and source spans. The inspector should show message order, component identities,
@@ -1245,9 +1247,7 @@ never cast into a changed dependent type.
 
 Build caching must distinguish unrelated modules, view changes, and theorem
 dependencies. The source graph should let a label edit avoid rebuilding unrelated
-theorem modules. An optional development preview may use the last successfully
-checked artifact while showing pending errors. Release assembly must require
-all declared checks to pass and must not publish incomplete Lean proofs.
+theorem modules. All declared checks must pass before publication.
 
 ### 16.4 Extension and release policy
 
@@ -1270,7 +1270,7 @@ the pinned toolchain, but generated artifacts must detect incompatible runtimes.
 | M0: semantic foundation | Core state/plan/component model, reference views, scheduler model, package roots | Pure tests cover props, identity, ordering, disposal, and obsolete results; named core theorems enter the exact policy; public downstream import passes. |
 | M1: browser execution | Pinned JS backend, primitives, minimal DOM adapter, static SPA output | Counter and keyed editable list execute from a file host with local transitions; compiler compatibility cases and unsupported-dependency failures pass; no compiler payload is required. |
 | M2: complete browser model | Typed slots/outputs, tasks/subscriptions, forms, routes, codecs, FFI, `html!` | Out-of-order search, remount/disposal, IME/focus, foreign widget, host mounting, static direct navigation, and enforced CSP scenarios pass. |
-| M3: compiled rendering and tools | View lowering, incremental patches, dynamic fallback, source maps, inspector, development command | Reference/optimized results agree; helper extraction preserves behavior; browser identity tests pass; measured release budgets pass. M1/M2 may use the reference path. |
+| M3: compiled rendering and tools | View lowering, incremental patches, dynamic fallback, source maps, inspector, standard development workflow | Reference/optimized results agree; helper extraction preserves behavior; browser identity tests pass; measured release budgets pass. M1/M2 may use the reference path. |
 | M4: native full stack | Native server adapter, static generation, SSR, hydration, islands | Shared page/API example passes native/browser route and codec checks, authorization/validation tests, hydration mismatch/adoption tests, and independent-island lifecycle tests. |
 | M5: computation targets | Worker protocol and optional WASM backend/profile | Cross-target values, transfer ownership, worker restart, cancellation, width conversions, and selected isolation/CSP profiles pass. |
 
