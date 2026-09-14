@@ -1,6 +1,79 @@
 load("@aspect_rules_js//js:libs.bzl", "js_binary_lib")
+load("@rules_lean//lean:defs.bzl", "lean_binary")
 
 visibility("//bazel/lean_web")
+
+def _lean_name(value):
+    if not value or any([not part or "«" in part or "»" in part or "\n" in part for part in value.split(".")]):
+        fail("Invalid Lean name: " + value)
+    return ".".join(["«" + part + "»" for part in value.split(".")])
+
+def _document_source_impl(ctx):
+    source = """%s
+import Render.Page
+
+def main (arguments : List String) : IO Unit := do
+  match arguments with
+  | [output] =>
+    match Web.Render.Document.renderTemplate %s with
+    | .ok document => IO.FS.writeFile output document
+    | .error diagnostic => throw (IO.userError (reprStr diagnostic))
+  | _ => throw (IO.userError "expected the declared HTML output path")
+""" % ("\n".join(["import " + _lean_name(module) for module in ctx.attr.imports]), _lean_name(ctx.attr.declaration))
+    ctx.actions.write(ctx.outputs.out, source)
+    return [DefaultInfo(files = depset([ctx.outputs.out]))]
+
+_document_source = rule(
+    implementation = _document_source_impl,
+    attrs = {
+        "imports": attr.string_list(mandatory = True),
+        "declaration": attr.string(mandatory = True),
+        "out": attr.output(mandatory = True),
+    },
+)
+
+def _document_impl(ctx):
+    output = ctx.actions.declare_file(ctx.label.name + ".html")
+    ctx.actions.run(
+        executable = ctx.executable.emitter,
+        arguments = [output.path],
+        outputs = [output],
+        mnemonic = "LeanDocument",
+    )
+    return [DefaultInfo(files = depset([output]), runfiles = ctx.runfiles(files = [output]))]
+
+_document = rule(
+    implementation = _document_impl,
+    attrs = {
+        "emitter": attr.label(mandatory = True, executable = True, cfg = "exec"),
+    },
+)
+
+def lean_document(name, imports, declaration, deps, visibility = None, tags = [], testonly = False):
+    _document_source(
+        name = name + "_source",
+        imports = imports,
+        declaration = declaration,
+        out = name + "_Emit.lean",
+        visibility = ["//visibility:private"],
+        tags = tags,
+        testonly = testonly,
+    )
+    lean_binary(
+        name = name + "_emitter",
+        srcs = [":" + name + "_source"],
+        deps = deps + [Label("//lean/Web/Render")],
+        visibility = ["//visibility:private"],
+        tags = tags,
+        testonly = testonly,
+    )
+    _document(
+        name = name,
+        emitter = ":" + name + "_emitter",
+        visibility = visibility,
+        tags = tags,
+        testonly = testonly,
+    )
 
 def _static_pages_impl(ctx):
     if not ctx.attr.pages or len(ctx.attr.pages) > 10000:

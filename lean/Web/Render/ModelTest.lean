@@ -97,7 +97,45 @@ private def startupModes : IO Unit := do
   let .ok rendered := initialHtml component 10 | throw (IO.userError "Server rendering failed")
   ensure (rendered == "<!--web:text-->11") "Server rendering changed the initial view"
 
+private def documents : IO Unit := do
+  let base := Document.application "A <title> & value" "application"
+  let introduction : Html Empty := .element ⟨.html, "header"⟩ [] [] [] [.text "Static introduction"]
+  let page : Document := {
+    base with
+    language := "en-US"
+    metadata := [
+      .colorScheme .dark,
+      .themeColor "#123456",
+      .named "description" "A \"quoted\" & useful page"
+    ]
+    head := [.modulePreload "/assets/shared.mjs", .styles]
+    body := [
+      .html introduction,
+      .mount { id := "application", attributes := [.text ⟨none, "class"⟩ (some "workspace")] },
+      .moduleScript ⟨"/assets/telemetry.mjs", true⟩,
+      .entry
+    ]
+  }
+  let rendered ← success page.renderTemplate
+  ensure (rendered.startsWith "<!doctype html>\n<html lang=\"en-US\">") "Document language was not rendered"
+  ensure (rendered.contains "<title>A &lt;title&gt; &amp; value</title>") "Document titles are not escaped"
+  ensure (rendered.contains "content=\"A &quot;quoted&quot; &amp; useful page\"") "Document metadata is not escaped"
+  ensure (rendered.contains "<meta name=\"color-scheme\" content=\"dark\">") "Color scheme metadata was not rendered"
+  ensure (rendered.contains "<div id=\"application\" class=\"workspace\"></div>") "The mount root was not rendered"
+  ensure (rendered.contains Document.stylesSlot && rendered.contains Document.entrySlot) "Bundle slots were not rendered"
+  match { page with title := Document.entrySlot }.renderTemplate with
+  | .error error => ensure (error.code == "document-reserved-slot") "Reserved title content returned the wrong diagnostic"
+  | .ok _ => throw (IO.userError "A reserved bundle slot was accepted in a title")
+  match { page with metadata := [.named "description" Document.stylesSlot] }.renderTemplate with
+  | .error error => ensure (error.code == "document-reserved-slot") "Reserved metadata content returned the wrong diagnostic"
+  | .ok _ => throw (IO.userError "A reserved bundle slot was accepted in metadata")
+  let reservedText : Html Empty := .element ⟨.html, "p"⟩ [] [] [] [.text Document.entrySlot]
+  match { page with body := [.html reservedText, .mount { id := "application" }, .entry] }.renderTemplate with
+  | .error error => ensure (error.code == "document-reserved-slot") "Reserved body text returned the wrong diagnostic"
+  | .ok _ => throw (IO.userError "A reserved bundle slot was accepted in body text")
+
 def main : IO Unit := do
   serialization
   envelopes
   startupModes
+  documents
