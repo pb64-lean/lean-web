@@ -168,6 +168,8 @@ private def bindingChecks : IO Unit := do
 
 private def runtimeChecks : IO Unit := do
   let description := Runtime.description settings
+  assertEqual "retained subscription binding limit"
+    (Runtime.description { settings with maxRetainedBindings := 17 }).maxRetainedBindings 17
   let initial ← IO.ofExcept (description.init ())
   assertEqual "activation starts one task" initial.effects.size 1
   assertEqual "activation installs one subscription" initial.model.subscriptions.size 1

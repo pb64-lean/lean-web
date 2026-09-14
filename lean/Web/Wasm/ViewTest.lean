@@ -90,6 +90,11 @@ def run : IO Unit := do
     "Click input did not select its Lean handler"
   ensure ((← IO.ofExcept (dispatchBinding view controlInput)) == [.edited "After"])
     "Control input did not preserve its editing snapshot"
+  let handlers := compileBindingHandlers view
+  ensure ((← IO.ofExcept (dispatchBindingHandlers handlers eventInput)) == [.pressed])
+    "Compiled click handler changed its message"
+  ensure ((← IO.ofExcept (dispatchBindingHandlers handlers controlInput)) == [.edited "After"])
+    "Compiled control handler changed its editing snapshot"
 
 end Web.Wasm.Test
 

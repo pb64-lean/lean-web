@@ -96,6 +96,7 @@ structure Settings (effects : EffectSig) (Props Model Msg Output : Type) where
   }
   maxPendingEffects : Nat := 1024
   maxSubscriptions : Nat := 4096
+  maxRetainedBindings : Nat := 16384
   maxOutputsPerFrame : Nat := 1024
   maxImmediateMessages : Nat := 1024
   maxApplicationMessages : Nat := 1024
@@ -375,6 +376,7 @@ def description (settings : Settings effects Props Model Msg Output) :
     outputCodec := { encode := fun _ => "null", decode := fun _ => throw "unavailable" }
     maxPendingEffects := settings.maxPendingEffects
     maxSubscriptions := settings.maxSubscriptions
+    maxRetainedBindings := settings.maxRetainedBindings
     maxOutputsPerFrame := settings.maxOutputsPerFrame
     maxImmediateMessages := settings.maxImmediateMessages
     maxRetainedViews := settings.maxRetainedViews
@@ -409,6 +411,7 @@ def description (settings : Settings effects Props Model Msg Output) :
     subscriptions := fun state => (base.subscriptions state).map mapSubscription
     maxPendingEffects := settings.maxPendingEffects
     maxSubscriptions := settings.maxSubscriptions
+    maxRetainedBindings := settings.maxRetainedBindings
     maxOutputsPerFrame := settings.maxOutputsPerFrame
   }
 

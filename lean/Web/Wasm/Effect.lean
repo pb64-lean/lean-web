@@ -53,3 +53,21 @@ def sum (left : EffectInterpreter leftEffects) (right : EffectInterpreter rightE
 end EffectInterpreter
 
 end Web.Wasm
+
+namespace Web.Subscription
+
+def left {leftEffects rightEffects : EffectSig}
+    (subscription : Subscription leftEffects Msg) : Subscription (leftEffects.sum rightEffects) Msg := {
+  operation := .inl subscription.operation
+  success := subscription.success
+  failure := subscription.failure
+}
+
+def right {leftEffects rightEffects : EffectSig}
+    (subscription : Subscription rightEffects Msg) : Subscription (leftEffects.sum rightEffects) Msg := {
+  operation := .inr subscription.operation
+  success := subscription.success
+  failure := subscription.failure
+}
+
+end Web.Subscription

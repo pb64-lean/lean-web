@@ -41,6 +41,7 @@ structure Settings (effects : EffectSig) (Input Props Model Msg Output : Type) w
   outputCodec : LeanWasm.Application.Codec Output
   maxPendingEffects : Nat := 1024
   maxSubscriptions : Nat := 4096
+  maxRetainedBindings : Nat := 16384
   maxOutputsPerFrame : Nat := 1024
   maxImmediateMessages : Nat := 1024
   maxRetainedViews : Nat := 1025
@@ -319,6 +320,7 @@ def transitionDescription (settings : Settings effects Input Props Model Msg Out
   subscriptions := subscriptions
   maxPendingEffects := settings.maxPendingEffects
   maxSubscriptions := settings.maxSubscriptions
+  maxRetainedBindings := settings.maxRetainedBindings
   maxOutputsPerFrame := settings.maxOutputsPerFrame
 
 def description (settings : Settings effects Input Props Model Msg Output) :
