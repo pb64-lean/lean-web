@@ -98,16 +98,15 @@ private def startupModes : IO Unit := do
   ensure (rendered == "<!--web:text-->11") "Server rendering changed the initial view"
 
 private def documents : IO Unit := do
-  let base := Document.application "A <title> & value" "application"
+  let base := Document.application "A <title> & value" "application" [
+    .colorScheme .dark,
+    .themeColor "#123456",
+    .named "description" "A \"quoted\" & useful page"
+  ]
   let introduction : Html Empty := .element ⟨.html, "header"⟩ [] [] [] [.text "Static introduction"]
   let page : Document := {
     base with
     language := "en-US"
-    metadata := [
-      .colorScheme .dark,
-      .themeColor "#123456",
-      .named "description" "A \"quoted\" & useful page"
-    ]
     head := [.modulePreload "/assets/shared.mjs", .styles]
     body := [
       .html introduction,

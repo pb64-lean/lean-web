@@ -164,9 +164,9 @@ private def renderBody (options : Options) : BodyItem → Except Diagnostic Stri
   | .moduleScript script => renderScript script
   | .entry => pure ("<script type=\"module\" src=\"" ++ entrySlot ++ "\"></script>")
 
-def application (title root : String) : Web.Render.Document := {
+def application (title root : String) (metadata : List Metadata := []) : Web.Render.Document := {
   title
-  metadata := [.viewport]
+  metadata := .viewport :: metadata
   body := [.mount { id := root }, .entry]
 }
 
