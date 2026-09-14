@@ -4,6 +4,7 @@ import {
   decodeWasmClientCommand,
   decodeWasmRuntimeInfo,
   isWasmRouteAccepted,
+  startWasmBrowserApplication,
 } from "./wasm-application.mjs";
 
 const routes = {
@@ -71,3 +72,41 @@ assert.throws(() => decodeWasmRuntimeInfo({
   memoryBytes: Number.MAX_SAFE_INTEGER + 1, threads: false, moduleCount: 1,
   revision: "abc123", execution: "main",
 }));
+
+const host = { nodeType: 1 } as unknown as Element;
+const document = {
+  defaultView: undefined,
+  querySelector: (selector: string) => selector === "#app" ? host : null,
+  removeEventListener() {},
+} as unknown as Document;
+Object.assign(host, { ownerDocument: document });
+const window = {
+  document,
+  Date,
+  URL,
+  location: { pathname: "/", search: "" },
+  queueMicrotask,
+  removeEventListener() {},
+} as unknown as Window & Pick<typeof globalThis, "Date" | "URL">;
+let rejectDisposal!: (reason: unknown) => void;
+const pendingDisposal = new Promise<void>((_resolve, reject) => { rejectDisposal = reject; });
+let closeStarted = false;
+await assert.rejects(startWasmBrowserApplication({
+  runtimeInfo: {
+    leanVersion: "4.test", target: "wasm32-emscripten", wordBits: 32,
+    memoryBytes: 65536, threads: false, moduleCount: 1, revision: "test", execution: "worker",
+  },
+  createClient() {
+    return {
+      initialize: () => Promise.reject(new Error("initialization failed")),
+      dispatch: () => Promise.reject(new Error("unavailable")),
+      dispose: () => pendingDisposal,
+    };
+  },
+  async close() {
+    closeStarted = true;
+    rejectDisposal(new Error("worker terminated"));
+    throw new Error("worker close failed");
+  },
+}, { window }), /worker close failed/);
+assert.equal(closeStarted, true);

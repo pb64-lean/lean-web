@@ -14,6 +14,11 @@ interface ApplicationClientOptions<View, Output> {
   readonly onOutput: (output: Output, frame: ApplicationFrame<View, Output>) => void;
   readonly onError: (error: unknown) => void;
   readonly maxQueuedCommands?: number;
+  readonly maxWaitingCompletions?: number;
+  readonly maxJsonChars?: number;
+  readonly maxSubscriptions?: number;
+  readonly maxEffects?: number;
+  readonly maxOutputs?: number;
 }
 
 interface ApplicationClient<View, Output> {
@@ -97,6 +102,11 @@ export interface WasmBrowserApplicationOptions {
   readonly host?: string;
   readonly window?: Window & Pick<typeof globalThis, "Date" | "URL">;
   readonly maxQueuedCommands?: number;
+  readonly maxWaitingCompletions?: number;
+  readonly maxJsonChars?: number;
+  readonly maxSubscriptions?: number;
+  readonly maxEffects?: number;
+  readonly maxOutputs?: number;
   readonly onError?: (error: unknown) => void;
 }
 
@@ -396,6 +406,11 @@ export async function startWasmBrowserApplication(
   client = bootstrap.createClient({
     root: host,
     maxQueuedCommands: options.maxQueuedCommands,
+    maxWaitingCompletions: options.maxWaitingCompletions,
+    maxJsonChars: options.maxJsonChars,
+    maxSubscriptions: options.maxSubscriptions,
+    maxEffects: options.maxEffects,
+    maxOutputs: options.maxOutputs,
     onFrame: frame => present(decodeWasmApplicationView(frame.view)),
     onOutput: output => execute(output),
     onError: report,
@@ -446,10 +461,20 @@ export async function startWasmBrowserApplication(
     if (disposed) return;
     disposed = true;
     releaseBrowser();
-    try { await client.dispose(reason); }
+    const graceful = client.dispose(reason);
+    if (bootstrap.runtimeInfo?.execution === "worker") {
+      const results = await Promise.allSettled([
+        graceful,
+        Promise.resolve().then(() => bootstrap.close()),
+      ]);
+      if (results[1].status === "rejected") throw results[1].reason;
+      if (results[0].status === "rejected") throw results[0].reason;
+      return;
+    }
+    try { await graceful; }
     finally { await bootstrap.close(); }
   };
-  const pagehide = (event: PageTransitionEvent) => { if (!event.persisted) void dispose(); };
+  const pagehide = (event: PageTransitionEvent) => { if (!event.persisted) void dispose().catch(report); };
   try {
     await client.initialize(environment());
     router = createRouter(window, {
