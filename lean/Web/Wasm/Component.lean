@@ -1,104 +1,196 @@
 import Wasm.Input
-import Wasm.Http
+import Wasm.Effect
 
 namespace Web.Wasm
 
 namespace Runtime
 
-inductive Message (Input Msg : Type) where
+inductive Message (effects : EffectSig) (Input Msg : Type) where
   | binding (source : String)
   | receive (input : Input)
   | application (message : Msg)
-  | task (key : OperationKey) (value : Task Web.Http.effects Msg)
+  | task (key : OperationKey) (value : Task effects Msg)
 
-abbrev State Props Model := ComponentState Props Model
+structure ActiveTask (Msg : Type) where
+  key : OperationKey
+  cancelled : Option Msg
 
-structure Settings (Input Props Model Msg Output : Type) where
-  component : Component Web.Http.effects Props Model Msg Output (Html Msg)
+structure ActiveSubscription (effects : EffectSig) (Msg : Type) where
+  key : OperationKey
+  source : Subscription effects Msg
+  binding : EffectSubscription effects source.operation
+
+structure State (effects : EffectSig) (Input Props Model Msg : Type) where
+  input : Input
+  component : ComponentState Props Model
+  tasks : Array (ActiveTask Msg) := #[]
+  subscriptions : Array (ActiveSubscription effects Msg) := #[]
+
+structure Settings (effects : EffectSig) (Input Props Model Msg Output : Type) where
+  component : Component effects Props Model Msg Output (Html Msg)
+  interpreter : EffectInterpreter effects
   input : Input → Props
   initCodec : LeanWasm.Application.Codec Input
   outputCodec : LeanWasm.Application.Codec Output
   maxPendingEffects : Nat := 1024
+  maxSubscriptions : Nat := 4096
   maxOutputsPerFrame : Nat := 1024
+  maxImmediateMessages : Nat := 1024
 
-private def taskEffect (key : OperationKey) (operation : Web.Http.effects.Operation)
-    (next : Web.Http.effects.Outcome operation → Task Web.Http.effects Msg) :
-    Except String (LeanWasm.Application.Effect (Message Input Msg)) := do
+private def withoutTask (tasks : Array (ActiveTask Msg)) (key : OperationKey) :
+    Array (ActiveTask Msg) :=
+  tasks.filter (·.key != key)
+
+private def withoutSubscription (subscriptions : Array (ActiveSubscription effects Msg))
+    (key : OperationKey) : Array (ActiveSubscription effects Msg) :=
+  subscriptions.filter (·.key != key)
+
+private def taskEffect (interpreter : EffectInterpreter effects) (key : OperationKey)
+    (operation : effects.Operation) (next : effects.Outcome operation → Task effects Msg) :
+    Except String (LeanWasm.Application.Effect (Message effects Input Msg)) := do
+  let adapted ← interpreter.task operation
   return {
     key := key.value
-    call := ← Http.hostCall operation
-    resume := fun completion => return .task key (next (← Http.outcome operation completion))
+    call := adapted.call
+    resume := fun completion => return .task key (next (← adapted.complete completion))
   }
 
-private def plan (value : Plan Web.Http.effects Msg) : Except String
-    (Array (LeanWasm.Application.Effect (Message Input Msg)) × Array String ×
-      Array (OperationKey × Task Web.Http.effects Msg)) := do
-  match value.validate with
+private structure PreparedPlan (effects : EffectSig) (Input Props Model Msg : Type) where
+  state : State effects Input Props Model Msg
+  effects : Array (LeanWasm.Application.Effect (Message effects Input Msg)) := #[]
+  cancellations : Array String := #[]
+  ready : Array Msg := #[]
+
+private def preparePlan (settings : Settings effects Input Props Model Msg Output)
+    (state : State effects Input Props Model Msg) (plan : Plan effects Msg) :
+    Except String (PreparedPlan effects Input Props Model Msg) := do
+  match plan.validate with
   | .error (.duplicateOperation key) => throw s!"Duplicate operation {key.value}"
   | .ok _ => pure ()
-  let mut effects := #[]
-  let mut cancellations := #[]
-  let mut ready := #[]
-  for directive in value.directives do
+  let mut prepared : PreparedPlan effects Input Props Model Msg := { state }
+  for directive in plan.directives do
+    let key := directive.key
+    let replacedTask := prepared.state.tasks.find? (·.key == key)
+    let hadTask := replacedTask.isSome
+    let removeCurrent := fun state => {
+      state with
+      tasks := withoutTask state.tasks key
+      subscriptions := withoutSubscription state.subscriptions key
+    }
     match directive with
-    | .start key start =>
+    | .start _ start =>
+        if let some message := replacedTask.bind (·.cancelled) then
+          prepared := { prepared with ready := prepared.ready.push message }
+        if hadTask then
+          prepared := { prepared with cancellations := prepared.cancellations.push key.value }
+        prepared := { prepared with state := removeCurrent prepared.state }
         match start.task with
-        | .pure message => ready := ready.push (key, .pure message)
-        | .request operation next => effects := effects.push (← taskEffect key operation next)
-    | .cancel key => cancellations := cancellations.push key.value
-    | .setSubscription _ _ | .removeSubscription _ =>
-        throw "Component effect subscriptions are not available in the Wasm adapter"
-  return (effects, cancellations, ready)
+        | .pure message => prepared := { prepared with ready := prepared.ready.push message }
+        | .request operation next =>
+            prepared := {
+              prepared with
+              state := { prepared.state with
+                tasks := prepared.state.tasks.push ⟨key, start.cancelled⟩ }
+              effects := prepared.effects.push (← taskEffect settings.interpreter key operation next)
+            }
+    | .cancel _ =>
+        if let some message := replacedTask.bind (·.cancelled) then
+          prepared := { prepared with ready := prepared.ready.push message }
+        prepared := {
+          prepared with
+          state := removeCurrent prepared.state
+          cancellations := prepared.cancellations.push key.value
+        }
+    | .setSubscription _ source =>
+        if let some message := replacedTask.bind (·.cancelled) then
+          prepared := { prepared with ready := prepared.ready.push message }
+        if hadTask then
+          prepared := { prepared with cancellations := prepared.cancellations.push key.value }
+        let state := removeCurrent prepared.state
+        let binding ← settings.interpreter.subscription source.operation
+        prepared := { prepared with state := { state with
+          subscriptions := state.subscriptions.push ⟨key, source, binding⟩ } }
+    | .removeSubscription _ =>
+        if hadTask then
+          prepared := { prepared with cancellations := prepared.cancellations.push key.value }
+        prepared := { prepared with state := removeCurrent prepared.state }
+  return prepared
 
-private partial def applyStep (settings : Settings Input Props Model Msg Output)
-    (step : Step Web.Http.effects (State Props Model) Msg Output) :
-    Except String (LeanWasm.Application.Transition (State Props Model) (Message Input Msg) Output) := do
-  let (effects, cancellations, ready) ← plan step.plan
-  let mut transition : LeanWasm.Application.Transition (State Props Model) (Message Input Msg) Output := {
-    model := step.state
-    effects
-    cancelEffects := cancellations
+private partial def applyStep (settings : Settings effects Input Props Model Msg Output)
+    (fuel : Nat) (state : State effects Input Props Model Msg)
+    (step : Step effects (ComponentState Props Model) Msg Output) :
+    Except String (LeanWasm.Application.Transition (State effects Input Props Model Msg)
+      (Message effects Input Msg) Output) := do
+  let prepared ← preparePlan settings { state with component := step.state } step.plan
+  let mut transition : LeanWasm.Application.Transition (State effects Input Props Model Msg)
+      (Message effects Input Msg) Output := {
+    model := prepared.state
+    effects := prepared.effects
+    cancelEffects := prepared.cancellations
     outputs := step.outputs.toArray
   }
-  for (_, task) in ready do
-    let .pure message := task | throw "A ready component task must be pure"
-    let next := settings.component.transition transition.model (.message message)
-    let prepared ← applyStep settings next
+  let mut remaining := fuel
+  for message in prepared.ready do
+    if remaining == 0 then throw "Component immediate message limit exceeded"
+    remaining := remaining - 1
+    let next := settings.component.transition transition.model.component (.message message)
+    let result ← applyStep settings remaining transition.model next
     transition := {
-      model := prepared.model
-      effects := transition.effects ++ prepared.effects
-      cancelEffects := transition.cancelEffects ++ prepared.cancelEffects
-      outputs := transition.outputs ++ prepared.outputs
+      model := result.model
+      effects := transition.effects ++ result.effects
+      cancelEffects := transition.cancelEffects ++ result.cancelEffects
+      outputs := transition.outputs ++ result.outputs
     }
   return transition
 
-private def activate (settings : Settings Input Props Model Msg Output) (state : State Props Model) :
-    Except String (LeanWasm.Application.Transition (State Props Model) (Message Input Msg) Output) :=
-  applyStep settings {
-    state
-    plan := settings.component.activate state.props state.state
+private def activate (settings : Settings effects Input Props Model Msg Output) (input : Input) :
+    Except String (LeanWasm.Application.Transition (State effects Input Props Model Msg)
+      (Message effects Input Msg) Output) :=
+  let props := settings.input input
+  let component := settings.component.initialState props
+  applyStep settings settings.maxImmediateMessages { input, component } {
+    state := component
+    plan := settings.component.activate component.props component.state
   }
 
-private def update (settings : Settings Input Props Model Msg Output) (state : State Props Model) :
-    Message Input Msg → Except String
-      (LeanWasm.Application.Transition (State Props Model) (Message Input Msg) Output)
-  | .application message => applyStep settings (settings.component.transition state (.message message))
-  | .receive input => applyStep settings (settings.component.transition state (.props (settings.input input)))
+private def continueTask (settings : Settings effects Input Props Model Msg Output)
+    (state : State effects Input Props Model Msg) (key : OperationKey) (task : Task effects Msg) :
+    Except String (LeanWasm.Application.Transition (State effects Input Props Model Msg)
+      (Message effects Input Msg) Output) := do
+  let some active := state.tasks.find? (·.key == key)
+    | throw s!"Completed task {key.value} is not active"
+  let state := { state with tasks := withoutTask state.tasks key }
+  match task with
+  | .pure message =>
+      applyStep settings settings.maxImmediateMessages state
+        (settings.component.transition state.component (.message message))
+  | .request operation next => return {
+      model := { state with tasks := state.tasks.push active }
+      effects := #[← taskEffect settings.interpreter key operation next]
+    }
+
+private def update (settings : Settings effects Input Props Model Msg Output)
+    (state : State effects Input Props Model Msg) : Message effects Input Msg → Except String
+      (LeanWasm.Application.Transition (State effects Input Props Model Msg)
+        (Message effects Input Msg) Output)
+  | .application message =>
+      applyStep settings settings.maxImmediateMessages state
+        (settings.component.transition state.component (.message message))
+  | .receive input =>
+      let state := { state with input }
+      applyStep settings settings.maxImmediateMessages state
+        (settings.component.transition state.component (.props (settings.input input)))
   | .binding source => do
-      match ← dispatchBinding (settings.component.view state.props state.state) source with
+      match ← dispatchBinding (settings.component.view state.component.props state.component.state) source with
       | [] => return .pure state
-      | [message] => applyStep settings (settings.component.transition state (.message message))
+      | [message] =>
+          applyStep settings settings.maxImmediateMessages state
+            (settings.component.transition state.component (.message message))
       | _ => throw "One browser binding selected more than one component message"
-  | .task key task =>
-      match task with
-      | .pure message => applyStep settings (settings.component.transition state (.message message))
-      | .request operation next => return {
-          model := state
-          effects := #[← taskEffect key operation next]
-        }
+  | .task key task => continueTask settings state key task
 
 private def messageCodec (input : LeanWasm.Application.Codec Input) :
-    LeanWasm.Application.Codec (Message Input Msg) where
+    LeanWasm.Application.Codec (Message effects Input Msg) where
   encode
     | .binding source => source
     | .receive value =>
@@ -116,18 +208,33 @@ private def messageCodec (input : LeanWasm.Application.Codec Input) :
         | _ => return .binding source
     | _ => throw "A component browser message must be an object"
 
-def description (settings : Settings Input Props Model Msg Output) :
-    LeanWasm.Application.Description (State Props Model) Input (Message Input Msg) String Output where
+private def subscriptions (state : State effects Input Props Model Msg) :
+    Array (LeanWasm.Application.Subscription (Message effects Input Msg)) :=
+  state.subscriptions.map fun active => {
+    key := active.key.value
+    selector := active.binding.selector
+    eventType := active.binding.eventType
+    options := active.binding.options
+    decode := fun source => do
+      match ← active.binding.decode source with
+      | .ok result => return .application (active.source.success result)
+      | .error error => return .application (active.source.failure error)
+  }
+
+def description (settings : Settings effects Input Props Model Msg Output) :
+    LeanWasm.Application.Description (State effects Input Props Model Msg) Input
+      (Message effects Input Msg) String Output where
   initCodec := settings.initCodec
   messageCodec := messageCodec settings.initCodec
   viewCodec := LeanWasm.Application.Codec.rawJson
   outputCodec := settings.outputCodec
-  init input :=
-    let props := settings.input input
-    activate settings (settings.component.initialState props)
+  init := activate settings
   update := update settings
-  view state := encodeViewText (settings.component.view state.props state.state)
+  view state := encodeViewText
+    (settings.component.view state.component.props state.component.state)
+  subscriptions := subscriptions
   maxPendingEffects := settings.maxPendingEffects
+  maxSubscriptions := settings.maxSubscriptions
   maxOutputsPerFrame := settings.maxOutputsPerFrame
 
 end Runtime

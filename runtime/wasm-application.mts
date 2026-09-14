@@ -24,7 +24,19 @@ interface ApplicationClient<View, Output> {
 
 export interface WasmApplicationBootstrap<View = unknown, Output = unknown> {
   createClient(options: ApplicationClientOptions<View, Output>): ApplicationClient<View, Output>;
+  readonly runtimeInfo?: WasmApplicationRuntimeInfo;
   close(): void | Promise<void>;
+}
+
+export interface WasmApplicationRuntimeInfo {
+  readonly leanVersion: string;
+  readonly target: string;
+  readonly wordBits: number;
+  readonly memoryBytes: number;
+  readonly threads: boolean;
+  readonly moduleCount: number;
+  readonly revision: string;
+  readonly execution: "main" | "worker";
 }
 
 interface DialogDescription {
@@ -34,17 +46,27 @@ interface DialogDescription {
   readonly fallbackFocus: string;
 }
 
-interface ApplicationView {
+export interface WasmApplicationView {
   readonly html: unknown;
   readonly host: string;
   readonly title: string;
   readonly dialogs: readonly DialogDescription[];
   readonly routeFocus: string;
+  readonly routes: WasmRoutePolicy;
   readonly keyboardRules: readonly KeyboardRule[];
   readonly preferenceKeys: readonly string[];
   readonly modalBackground: string;
   readonly modalBodyClass: string;
 }
+
+export type WasmRouteSegment = {readonly kind: "literal"; readonly value: string} |
+  {readonly kind: "parameter"};
+export interface WasmRoutePattern {
+  readonly segments: readonly WasmRouteSegment[];
+  readonly allowRemainder: boolean;
+}
+export type WasmRoutePolicy = {readonly kind: "any"} |
+  {readonly kind: "patterns"; readonly patterns: readonly WasmRoutePattern[]};
 
 interface KeyboardRule {
   readonly keys: readonly string[];
@@ -59,11 +81,10 @@ interface KeyboardRule {
   readonly stopPropagation: boolean;
 }
 
-interface ClientCommand {
-  readonly kind: string;
-  readonly first: string;
-  readonly second: string;
-}
+export type WasmClientCommand =
+  {readonly kind: "focus"; readonly selector: string} |
+  {readonly kind: "navigate"; readonly path: string} |
+  {readonly kind: "store"; readonly key: string; readonly value: string};
 
 interface DialogState extends DialogDescription {
   readonly node: HTMLElement;
@@ -77,7 +98,7 @@ export interface WasmBrowserApplicationOptions {
   readonly onError?: (error: unknown) => void;
 }
 
-function applicationView(input: unknown): ApplicationView {
+export function decodeWasmApplicationView(input: unknown): WasmApplicationView {
   if (input === null || typeof input !== "object" || Array.isArray(input)) throw new TypeError("The Wasm application view must be an object");
   const value = input as { [name: string]: unknown };
   const text = (name: string) => {
@@ -111,12 +132,14 @@ function applicationView(input: unknown): ApplicationView {
     return rule as unknown as KeyboardRule;
   });
   if (!value.preferenceKeys.every(item => typeof item === "string")) throw new TypeError("Preference keys must be text");
+  const routes = decodeWasmRoutePolicy(value.routes);
   return Object.freeze({
     html: value.html,
     host: text("host"),
     title: text("title"),
     dialogs: Object.freeze(dialogs),
     routeFocus: text("routeFocus"),
+    routes,
     keyboardRules: Object.freeze(keyboardRules),
     preferenceKeys: Object.freeze([...value.preferenceKeys] as string[]),
     modalBackground: text("modalBackground"),
@@ -124,13 +147,111 @@ function applicationView(input: unknown): ApplicationView {
   });
 }
 
-function clientCommand(input: unknown): ClientCommand {
+export function decodeWasmClientCommand(input: unknown): WasmClientCommand {
   if (input === null || typeof input !== "object" || Array.isArray(input)) throw new TypeError("A Wasm client command must be an object");
   const value = input as { [name: string]: unknown };
-  if (typeof value.kind !== "string" || typeof value.first !== "string" || typeof value.second !== "string") {
-    throw new TypeError("A Wasm client command contains an invalid field");
+  const exact = (fields: readonly string[]) => {
+    const names = Object.keys(value);
+    if (names.length !== fields.length || names.some(name => !fields.includes(name))) {
+      throw new TypeError("A Wasm client command contains an unknown or missing field");
+    }
+  };
+  if (value.kind === "focus") {
+    exact(["kind", "selector"]);
+    if (typeof value.selector !== "string") throw new TypeError("A Wasm focus command selector must be text");
+    return value as WasmClientCommand;
   }
-  return value as unknown as ClientCommand;
+  if (value.kind === "navigate") {
+    exact(["kind", "path"]);
+    if (typeof value.path !== "string") throw new TypeError("A Wasm navigate command path must be text");
+    return value as WasmClientCommand;
+  }
+  if (value.kind === "store") {
+    exact(["kind", "key", "value"]);
+    if (typeof value.key !== "string" || typeof value.value !== "string") {
+      throw new TypeError("A Wasm store command key and value must be text");
+    }
+    return value as WasmClientCommand;
+  }
+  throw new TypeError("A Wasm client command kind is unsupported");
+}
+
+export function decodeWasmRoutePolicy(input: unknown): WasmRoutePolicy {
+  if (input === null || typeof input !== "object" || Array.isArray(input)) {
+    throw new TypeError("The Wasm route policy must be an object");
+  }
+  const value = input as { [name: string]: unknown };
+  const exact = (subject: { [name: string]: unknown }, fields: readonly string[], label: string) => {
+    const names = Object.keys(subject);
+    if (names.length !== fields.length || names.some(name => !fields.includes(name))) {
+      throw new TypeError(`${label} contains an unknown or missing field`);
+    }
+  };
+  if (value.kind === "any") {
+    exact(value, ["kind"], "The Wasm route policy");
+    return Object.freeze({ kind: "any" });
+  }
+  if (value.kind !== "patterns" || !Array.isArray(value.patterns)) {
+    throw new TypeError("The Wasm route policy kind is unsupported");
+  }
+  exact(value, ["kind", "patterns"], "The Wasm route policy");
+  const patterns = value.patterns.map((input, patternIndex) => {
+    if (input === null || typeof input !== "object" || Array.isArray(input)) {
+      throw new TypeError(`Route pattern ${patternIndex} must be an object`);
+    }
+    const pattern = input as { [name: string]: unknown };
+    exact(pattern, ["segments", "allowRemainder"], `Route pattern ${patternIndex}`);
+    if (!Array.isArray(pattern.segments) || typeof pattern.allowRemainder !== "boolean") {
+      throw new TypeError(`Route pattern ${patternIndex} is invalid`);
+    }
+    const segments = pattern.segments.map((input, segmentIndex): WasmRouteSegment => {
+      if (input === null || typeof input !== "object" || Array.isArray(input)) {
+        throw new TypeError(`Route pattern ${patternIndex} segment ${segmentIndex} must be an object`);
+      }
+      const segment = input as { [name: string]: unknown };
+      if (segment.kind === "parameter") {
+        exact(segment, ["kind"], `Route pattern ${patternIndex} segment ${segmentIndex}`);
+        return Object.freeze({ kind: "parameter" });
+      }
+      if (segment.kind === "literal" && typeof segment.value === "string" &&
+          segment.value.length > 0 && !/[/?#]/.test(segment.value)) {
+        exact(segment, ["kind", "value"], `Route pattern ${patternIndex} segment ${segmentIndex}`);
+        return Object.freeze({ kind: "literal", value: segment.value });
+      }
+      throw new TypeError(`Route pattern ${patternIndex} segment ${segmentIndex} is invalid`);
+    });
+    return Object.freeze({ segments: Object.freeze(segments), allowRemainder: pattern.allowRemainder });
+  });
+  return Object.freeze({ kind: "patterns", patterns: Object.freeze(patterns) });
+}
+
+export function isWasmRouteAccepted(policy: WasmRoutePolicy, target: string): boolean {
+  if (policy.kind === "any") return true;
+  const path = target.split("?", 1)[0];
+  if (!path.startsWith("/")) return false;
+  const segments = path === "/" ? [] : path.slice(1).split("/");
+  if (segments.some(segment => segment.length === 0)) return false;
+  return policy.patterns.some(pattern =>
+    (pattern.allowRemainder || pattern.segments.length === segments.length) &&
+    pattern.segments.length <= segments.length &&
+    pattern.segments.every((expected, index) =>
+      expected.kind === "parameter" ? segments[index].length > 0 : expected.value === segments[index]));
+}
+
+export function decodeWasmRuntimeInfo(input: WasmApplicationRuntimeInfo | undefined): WasmApplicationRuntimeInfo | null {
+  if (input === undefined) return null;
+  for (const field of ["leanVersion", "target", "revision"] as const) {
+    if (typeof input[field] !== "string") throw new TypeError(`Wasm runtime information ${field} must be text`);
+  }
+  for (const field of ["wordBits", "memoryBytes", "moduleCount"] as const) {
+    if (!Number.isSafeInteger(input[field]) || input[field] < 0) {
+      throw new TypeError(`Wasm runtime information ${field} must be a non-negative safe integer`);
+    }
+  }
+  if (typeof input.threads !== "boolean" || !["main", "worker"].includes(input.execution)) {
+    throw new TypeError("Wasm runtime information contains an invalid field");
+  }
+  return Object.freeze({ ...input });
 }
 
 const focusable = (node: Element): HTMLElement[] => [...node.querySelectorAll<HTMLElement>(
@@ -138,7 +259,7 @@ const focusable = (node: Element): HTMLElement[] => [...node.querySelectorAll<HT
 )].filter(item => !item.closest("[inert]") && item.getClientRects().length > 0);
 
 export async function startWasmBrowserApplication(
-  bootstrap: WasmApplicationBootstrap<ApplicationView, ClientCommand>,
+  bootstrap: WasmApplicationBootstrap<WasmApplicationView, WasmClientCommand>,
   options: WasmBrowserApplicationOptions = {},
 ) {
   const window = options.window ?? globalThis.window;
@@ -155,7 +276,7 @@ export async function startWasmBrowserApplication(
   const renderer = createRenderer(host, { onError: report });
   const inert = new Map<HTMLElement, boolean>();
   let dialogs: DialogState[] = [];
-  let currentView: ApplicationView | undefined;
+  let currentView: WasmApplicationView | undefined;
   let bodyClass = "";
   let originalBodyClass = false;
   let version = 0;
@@ -163,7 +284,8 @@ export async function startWasmBrowserApplication(
   let router: ReturnType<typeof createRouter<string>> | undefined;
   let stopRouter: (() => void) | undefined;
   let pendingRoute: bigint | undefined;
-  const waitingOutputs: ClientCommand[] = [];
+  const waitingOutputs: WasmClientCommand[] = [];
+  const runtime = decodeWasmRuntimeInfo(bootstrap.runtimeInfo);
   const query = (selector: string) => selector ? document.querySelector<HTMLElement>(selector) : null;
   const afterCommit = (callback: () => void) => {
     const expected = version;
@@ -179,11 +301,11 @@ export async function startWasmBrowserApplication(
   };
   const environment = (path = window.location.pathname + window.location.search) => {
     const now = new window.Date();
-    return { path, year: now.getFullYear(), month: now.getMonth() + 1, day: now.getDate() };
+    return { path, year: now.getFullYear(), month: now.getMonth() + 1, day: now.getDate(), runtime };
   };
-  let client: ApplicationClient<ApplicationView, ClientCommand>;
+  let client: ApplicationClient<WasmApplicationView, WasmClientCommand>;
   const send = (payload: string) => client.dispatch(JSON.parse(payload));
-  const present = (value: ApplicationView) => {
+  const present = (value: WasmApplicationView) => {
     if (value.host !== hostSelector) throw new Error(`Lean selected host ${value.host}, but the browser entry uses ${hostSelector}`);
     renderer.commit(renderer.prepare(decodeWasmView(value.html, send, { onError: report })));
     version++;
@@ -228,28 +350,28 @@ export async function startWasmBrowserApplication(
       pendingRoute = undefined;
     }
   };
-  const execute = (input: ClientCommand) => {
-    const command = clientCommand(input);
+  const execute = (input: WasmClientCommand) => {
+    const command = decodeWasmClientCommand(input);
     switch (command.kind) {
-      case "focus": afterCommit(() => query(command.first)?.focus()); break;
+      case "focus": afterCommit(() => query(command.selector)?.focus()); break;
       case "navigate": {
         if (router === undefined) waitingOutputs.push(command);
         else {
-          const result = router.navigate(command.first);
+          const result = router.navigate(command.path);
           if (!result.ok) report(result.error);
         }
         break;
       }
       case "store":
-        try { window.localStorage.setItem(command.first, command.second); } catch {}
+        try { window.localStorage.setItem(command.key, command.value); } catch {}
         break;
-      default: throw new Error(`Unknown Wasm client command ${command.kind}`);
+      default: throw new Error("Unknown Wasm client command");
     }
   };
   client = bootstrap.createClient({
     root: host,
     maxQueuedCommands: options.maxQueuedCommands,
-    onFrame: frame => present(applicationView(frame.view)),
+    onFrame: frame => present(decodeWasmApplicationView(frame.view)),
     onOutput: output => execute(output),
     onError: report,
   });
@@ -307,7 +429,9 @@ export async function startWasmBrowserApplication(
     await client.initialize(environment());
     router = createRouter(window, {
       host,
-      parse: path => ({ ok: true, value: path }),
+      parse: path => isWasmRouteAccepted(currentView!.routes, path)
+        ? { ok: true, value: path }
+        : { ok: false, error: new Error(`Unsupported application route ${path}`) },
       focus: () => query(currentView?.routeFocus ?? ""),
       onError: report,
     });

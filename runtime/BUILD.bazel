@@ -407,6 +407,27 @@ ts_project(
 )
 
 ts_project(
+    name = "wasm_application_test_ts",
+    testonly = True,
+    srcs = ["wasm-application.test.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":browser",
+        "//:node_modules/@types/node",
+    ],
+)
+
+js_test(
+    name = "wasm_application_test",
+    size = "small",
+    data = [":wasm_application_test_ts"],
+    entry_point = "wasm-application.test.mjs",
+)
+
+ts_project(
     name = "wasm_view_test_ts",
     testonly = True,
     srcs = ["wasm-view.test.mts"],

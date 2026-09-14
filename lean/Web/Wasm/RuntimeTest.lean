@@ -1,0 +1,167 @@
+import Wasm.Application
+import Wasm.Browser
+import Wasm.BrowserEvents
+
+namespace Web.Wasm.RuntimeTest
+
+private def assertEqual [DecidableEq α] [Repr α]
+    (label : String) (actual expected : α) : IO Unit :=
+  unless actual = expected do
+    throw (IO.userError s!"{label}: expected {repr expected}, got {repr actual}")
+
+private def ensure (condition : Bool) (label : String) : IO Unit :=
+  unless condition do throw (IO.userError label)
+
+inductive Operation where
+  | delay
+  | watch
+  deriving BEq, Repr
+
+def effects : EffectSig where
+  Operation := Operation
+  Result _ := String
+  Error _ := String
+
+private def interpreter : EffectInterpreter effects where
+  task
+    | .delay => pure {
+        call := .sleep 1
+        complete := fun completion => match completion with
+          | .success _ .unit => pure (.ok "finished")
+          | .failure _ error => pure (.error error.message)
+          | _ => throw "Delay returned an incompatible host value"
+      }
+    | .watch => throw "Watch is a subscription source"
+  subscription
+    | .watch => pure {
+        selector := "#watch"
+        eventType := "change"
+        decode := fun source => pure (.ok source)
+      }
+    | .delay => throw "Delay is a task operation"
+
+inductive Msg where
+  | cancel
+  | unwatch
+  | cancelled
+  | completed (value : String)
+  | changed (value : String)
+  | failed (value : String)
+  deriving BEq, Repr
+
+private def component : Component effects Unit Nat Msg Unit (Html Msg) where
+  init _ := 0
+  receive _ _ state := .stay state
+  activate _ _ := ⟨[
+    .start ⟨"work"⟩ {
+      task := (Task.perform (effects := effects) .delay).bind fun result => .pure <| match result with
+        | .ok value => .completed value
+        | .error error => .failed error
+      cancelled := some .cancelled
+    },
+    .setSubscription ⟨"watch"⟩ {
+      operation := .watch
+      success := .changed
+      failure := .failed
+    }
+  ]⟩
+  update _ state
+    | .cancel => { state, plan := .single (.cancel ⟨"work"⟩) }
+    | .unwatch => { state, plan := .single (.removeSubscription ⟨"watch"⟩) }
+    | .cancelled => .stay (state + 10)
+    | .completed _ => .stay (state + 1)
+    | .changed _ => .stay (state + 100)
+    | .failed _ => .stay (state + 1000)
+  view _ state := .text (toString state)
+
+private def unitCodec : LeanWasm.Application.Codec Unit where
+  encode _ := "null"
+  decode source := if source == "null" then pure () else throw "Expected null"
+
+private def settings : Runtime.Settings effects Unit Unit Nat Msg Unit where
+  component := component
+  interpreter := interpreter
+  input := id
+  initCodec := unitCodec
+  outputCodec := unitCodec
+
+private def runtimeChecks : IO Unit := do
+  let description := Runtime.description settings
+  let initial ← IO.ofExcept (description.init ())
+  assertEqual "activation starts one task" initial.effects.size 1
+  assertEqual "activation installs one subscription" initial.model.subscriptions.size 1
+  assertEqual "activation tracks cancellation" initial.model.tasks.size 1
+  let cancellation ← IO.ofExcept (description.update initial.model (.application .cancel))
+  assertEqual "task cancellation reaches component state" cancellation.model.component.state 10
+  assertEqual "task cancellation reaches the host" cancellation.cancelEffects #["work"]
+  assertEqual "subscription survives unrelated task cancellation"
+    cancellation.model.subscriptions.size 1
+  let some subscription := (description.subscriptions initial.model)[0]?
+    | throw (IO.userError "Activation subscription is missing")
+  let event ← IO.ofExcept (subscription.decode
+    "{\"type\":\"change\",\"target\":{\"value\":\"next\"}}")
+  let changed ← IO.ofExcept (description.update initial.model event)
+  assertEqual "subscription result reaches component update" changed.model.component.state 100
+  let unwatched ← IO.ofExcept (description.update initial.model (.application .unwatch))
+  assertEqual "subscription removal updates the next frame" unwatched.model.subscriptions.size 0
+  let some effect := initial.effects[0]?
+    | throw (IO.userError "Activation effect is missing")
+  let completion ← IO.ofExcept (effect.resume (.success 1 .unit))
+  let completed ← IO.ofExcept (description.update initial.model completion)
+  assertEqual "task continuation remains in Lean" completed.model.component.state 1
+
+private def browserChecks : IO Unit := do
+  let task ← IO.ofExcept (Browser.interpreter.task .monotonicNanos)
+  let clock : Except LeanWasm.Browser.HostError UInt64 :=
+    ← IO.ofExcept (task.complete (.success 7 (.timestamp 42)))
+  ensure (match clock with | .ok value => value == (42 : UInt64) | .error _ => false)
+    "Clock completion did not retain UInt64"
+  let storage ← IO.ofExcept (Browser.interpreter.task
+    (.storageGet .local "theme"))
+  let stored ← IO.ofExcept (storage.complete (.success 8 .unit))
+  ensure (match stored with | .ok none => true | _ => false)
+    "Missing storage value did not remain optional"
+  let source := "{\"type\":\"keydown\",\"bubbles\":true,\"cancelable\":true," ++
+    "\"defaultPrevented\":false,\"timeStamp\":12.5,\"key\":\"Enter\"," ++
+    "\"ctrlKey\":true,\"target\":{\"value\":\"query\",\"checked\":false}}"
+  let snapshot ← IO.ofExcept (Browser.Events.Snapshot.decode source)
+  assertEqual "event decoder retains key" snapshot.key (some "Enter")
+  assertEqual "event decoder retains target value" (snapshot.target.bind (·.value)) (some "query")
+  let source := Browser.Events.window "resize"
+  let binding ← IO.ofExcept (Browser.Events.interpreter.subscription source)
+  assertEqual "window subscription uses runtime selector" binding.selector ":window"
+  let combined := EffectInterpreter.sum Browser.interpreter Browser.Events.interpreter
+  let combinedTask ← IO.ofExcept (combined.task (.inl .monotonicNanos))
+  let combinedClock : Except LeanWasm.Browser.HostError UInt64 :=
+    ← IO.ofExcept (combinedTask.complete (.success 9 (.timestamp 84)))
+  ensure (match combinedClock with | .ok value => value == (84 : UInt64) | .error _ => false)
+    "Composed task interpreter changed its dependent result"
+  let combinedSubscription ← IO.ofExcept (combined.subscription (.inr source))
+  assertEqual "composed subscription keeps its target"
+    combinedSubscription.selector ":window"
+
+private def routeChecks : IO Unit := do
+  let routes : Application.RoutePolicy := .patterns #[
+    { segments := #[] },
+    { segments := #[.literal "projects", .parameter] },
+    { segments := #[.literal "assets"], allowRemainder := true }
+  ]
+  assertEqual "root route matches" (routes.accepts "/") true
+  assertEqual "parameter route matches" (routes.accepts "/projects/42?tab=board") true
+  assertEqual "parameter route requires a segment" (routes.accepts "/projects/") false
+  assertEqual "prefix route matches descendants" (routes.accepts "/assets/icons/save.svg") true
+  assertEqual "unknown route is rejected" (routes.accepts "/settings") false
+  let invalid : Application.RoutePolicy := .patterns #[{
+    segments := #[.literal "bad/segment"]
+  }]
+  ensure (match invalid.validate with | .error _ => true | .ok _ => false)
+    "Invalid route literal was accepted"
+
+def run : IO Unit := do
+  runtimeChecks
+  browserChecks
+  routeChecks
+
+end Web.Wasm.RuntimeTest
+
+def main : IO Unit := Web.Wasm.RuntimeTest.run

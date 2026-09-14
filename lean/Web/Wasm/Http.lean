@@ -1,5 +1,5 @@
 import Http.Http
-import LeanWasm.Application
+import Wasm.Effect
 
 namespace Web.Wasm.Http
 
@@ -65,5 +65,12 @@ def outcome (operation : Web.Http.Operation) : LeanWasm.Browser.HostCompletion ‚
           body := response.body
         })
   | .success _ _ => .error "HTTP effect received a non-fetch completion"
+
+def interpreter : EffectInterpreter Web.Http.effects where
+  task operation := return {
+    call := ‚Üê hostCall operation
+    complete := outcome operation
+  }
+  subscription _ := throw "HTTP effects do not define subscriptions"
 
 end Web.Wasm.Http
