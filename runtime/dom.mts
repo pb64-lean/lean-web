@@ -734,6 +734,8 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
   function setControl(entry: Entry, view: ViewData) {
     if (!view.control) return;
     const control = view.control;
+    // A returned frame may precede edits already observed in the browser.
+    if (entry.controlMounted && control.serial < (entry.controlSerial ?? 0n)) return;
     if ((entry.controlSerial ?? 0n) < control.serial) entry.controlSerial = control.serial;
     const snapshot = control.snapshot;
     const previousSnapshot = entry.view.control?.snapshot;

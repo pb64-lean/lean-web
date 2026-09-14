@@ -212,6 +212,39 @@ export async function runDomTests() {
     assert(Object.isFrozen(observations[0].snapshot), "Semantic observations are immutable");
   });
 
+  await test("delayed controlled frames preserve newer browser edits and selection", (host, renderer) => {
+    const observations: Observation[] = [];
+    const handler = (value: Observation) => { observations.push(value); return null; };
+    const r = renderer();
+    const view = (snapshot: Snapshot, serial: bigint, externalRevision = 0n) =>
+      element("input", [], { control: control("draft", snapshot.value ?? "", handler, { snapshot, serial, externalRevision }) });
+    r.commit(r.prepare(element("input", [], { control: control("draft", "initial", handler) })));
+    const input = host.firstChild as HTMLInputElement;
+    input.focus();
+    input.value = "older edit";
+    input.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    const older = observations.at(-1)!;
+    input.value = "newer 🦀 edit";
+    input.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    input.setSelectionRange(2, 8, "backward");
+    input.dispatchEvent(new Event("select", { bubbles: true }));
+    const latest = observations.at(-1)!;
+
+    r.commit(r.prepare(view(older.snapshot, older.serial)));
+    equal(input.value, "newer 🦀 edit", "An older acknowledgement cannot erase pending input");
+    equal(input.selectionStart, 2, "An older acknowledgement cannot move the selection start");
+    equal(input.selectionEnd, 8, "An older acknowledgement cannot move the selection end");
+    equal(input.selectionDirection, "backward", "An older acknowledgement cannot change selection direction");
+    equal(document.activeElement, input, "The focused control remains mounted");
+
+    r.commit(r.prepare(view(latest.snapshot, latest.serial)));
+    equal(input.value, "newer 🦀 edit", "The latest acknowledgement retains the edited value");
+    r.commit(r.prepare(view({ ...latest.snapshot, value: "canonical", selection: { start: 1, stop: 4, direction: "forward" } }, latest.serial, 1n)));
+    equal(input.value, "canonical", "A replacement based on the latest observation still applies");
+    equal(input.selectionStart, 1, "A current explicit selection applies");
+    equal(input.selectionEnd, 4, "A current explicit selection end applies");
+  });
+
   await test("semantic form reset delivers one batch after its default action", async (host, renderer) => {
     const deliveries: FormObservation[] = [];
     const individual: Observation[] = [];
