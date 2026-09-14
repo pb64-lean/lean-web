@@ -8,7 +8,11 @@ type StaticServer = Awaited<ReturnType<typeof serveStatic>>;
 
 async function withStatic<T>(directory: string, run: (server: StaticServer) => Promise<T>): Promise<T> {
   const server = await serveStatic(new URL(directory, import.meta.url));
-  try { return await run(server); }
+  const exited = server.exited.then(exit => {
+    const status = `Native preview exited ${exit.code ?? exit.signal}`;
+    throw new Error(exit.stderr ? `${status}: ${exit.stderr}` : status);
+  });
+  try { return await Promise.race([run(server), exited]); }
   finally { await server.close(); }
 }
 

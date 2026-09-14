@@ -7,6 +7,7 @@ const binary = fileURLToPath(new URL("../../lean/Web/Server/Tool/preview", impor
 interface Exit {
   code: number | null;
   signal: NodeJS.Signals | null;
+  stderr: string;
 }
 
 export async function serveStatic(directory: string | URL, { args = [] }: { args?: string[] } = {}) {
@@ -28,7 +29,7 @@ export async function serveStatic(directory: string | URL, { args = [] }: { args
   child.once("error", rejectReady);
   const exit = new Promise<Exit>(resolve => child.once("close", (code, signal) => {
     rejectReady(new Error(errors || `Native preview exited ${code ?? signal}`));
-    resolve({ code, signal });
+    resolve({ code, signal, stderr: errors });
   }));
   let closing: Promise<Exit> | undefined;
   const close = () => closing ??= (async () => {
@@ -37,7 +38,7 @@ export async function serveStatic(directory: string | URL, { args = [] }: { args
     try { return await exit; } finally { clearTimeout(timer); reader.close(); }
   })();
   const timer = setTimeout(() => rejectReady(new Error("Native preview startup timeout")), 10000);
-  try { return { ...await ready, close }; }
+  try { return { ...await ready, exited: exit, close }; }
   catch (error) { await close(); throw error; }
   finally { clearTimeout(timer); }
 }
