@@ -22,7 +22,7 @@ structure ActiveSubscription (effects : EffectSig) (Msg : Type) where
 
 structure PresentedView (Msg : Type) where
   generation : Nat
-  view : Html Msg
+  bindings : List (BindingHandler Msg)
 
 structure State (effects : EffectSig) (Input Props Model Msg : Type) where
   input : Input
@@ -30,6 +30,7 @@ structure State (effects : EffectSig) (Input Props Model Msg : Type) where
   tasks : Array (ActiveTask Msg) := #[]
   subscriptions : Array (ActiveSubscription effects Msg) := #[]
   bindingGeneration : Nat := 0
+  currentView : Option (Html Msg) := none
   presentedViews : Array (PresentedView Msg) := #[]
 
 structure Settings (effects : EffectSig) (Input Props Model Msg Output : Type) where
@@ -219,7 +220,7 @@ private def update (settings : Settings effects Input Props Model Msg Output)
   | .binding generation source => do
       let some presented := state.presentedViews.find? (·.generation == generation)
         | throw s!"Browser binding generation {generation} is no longer available"
-      match ← dispatchBinding presented.view source with
+      match ← dispatchBindingHandlers presented.bindings source with
       | [] => return .pure state
       | [message] =>
           applyStep settings state
@@ -274,8 +275,8 @@ private def subscriptions (state : State effects Input Props Model Msg) :
   }
 
 private def currentPresentedView (state : State effects Input Props Model Msg) :
-    Except String (PresentedView Msg) :=
-  match state.presentedViews.find? (·.generation == state.bindingGeneration) with
+    Except String (Html Msg) :=
+  match state.currentView with
   | some view => pure view
   | none => throw "The current browser binding view is unavailable"
 
@@ -289,15 +290,17 @@ def retainPresentedView (settings : Settings effects Input Props Model Msg Outpu
     throw "The retained browser view limit must be positive"
   let state := transition.model
   let generation := state.bindingGeneration + 1
+  let view := settings.component.view state.component.props state.component.state
   let entry : PresentedView Msg := {
     generation
-    view := settings.component.view state.component.props state.component.state
+    bindings := compileBindingHandlers view
   }
   let views := state.presentedViews.push entry
   let overflow := views.size - settings.maxRetainedViews
   return { transition with model := {
     state with
     bindingGeneration := generation
+    currentView := some view
     presentedViews := (views.toList.drop overflow).toArray
   } }
 
@@ -312,7 +315,7 @@ def transitionDescription (settings : Settings effects Input Props Model Msg Out
   update := update settings
   view state := do
     let current ← currentPresentedView state
-    encodeViewText current.view
+    encodeViewText current
   subscriptions := subscriptions
   maxPendingEffects := settings.maxPendingEffects
   maxSubscriptions := settings.maxSubscriptions

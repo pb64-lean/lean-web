@@ -187,7 +187,7 @@ private def ownMessages (path : String) (view : Html Msg) (input : BindingInput)
       if bindingFormAddress path == address then (binding.handle payload).toList else []
   | _, _ => []
 
-private def bindingAddress : BindingInput → String
+def BindingInput.address : BindingInput → String
   | .event address _ | .control address _ | .form address _ => address
 
 private def addressWithin (path address : String) : Bool :=
@@ -196,7 +196,7 @@ private def addressWithin (path address : String) : Bool :=
 private def bindingMessages (path : String) (view : Html Msg) (input : BindingInput) : List Msg :=
   let own := ownMessages path view input
   if !own.isEmpty then own
-  else if !addressWithin path (bindingAddress input) then []
+  else if !addressWithin path input.address then []
   else match view with
     | .element _ _ _ _ children | .fragment children =>
         children.attach.mapIdx
@@ -225,6 +225,65 @@ def dispatchBindingInput (view : Html Msg) (input : BindingInput) : List Msg :=
 
 def dispatchBinding (view : Html Msg) (text : String) : Except String (List Msg) := do
   return dispatchBindingInput view (← decodeBindingInput text)
+
+inductive BindingHandler (Msg : Type) where
+  | event (address : String) (binding : Html.EventBinding Msg)
+  | control (address : String) (binding : Html.ControlBinding Msg)
+  | form (address : String) (binding : Html.FormBinding Msg)
+
+private def BindingHandler.messages (handler : BindingHandler Msg)
+    (input : BindingInput) : List Msg :=
+  match handler, input with
+  | .event expected binding, .event actual payload =>
+      if expected == actual then (Browser.eventMessages binding payload).toList else []
+  | .control expected binding, .control actual payload =>
+      if expected == actual then (binding.handle (.observe payload)).toList else []
+  | .form expected binding, .form actual payload =>
+      if expected == actual then (binding.handle payload).toList else []
+  | _, _ => []
+
+private def bindingHandlers (path : String) (view : Html Msg) : List (BindingHandler Msg) :=
+  match view with
+  | .element _ _ _ events children =>
+      events.mapIdx (fun index binding =>
+        BindingHandler.event (bindingEventAddress path index) binding) ++
+      (children.attach.mapIdx
+        (fun index child => bindingHandlers (bindingChildPath path index) child.val)).flatten
+  | .fragment children =>
+      (children.attach.mapIdx
+        (fun index child => bindingHandlers (bindingChildPath path index) child.val)).flatten
+  | .conditional _ condition whenTrue whenFalse =>
+      bindingHandlers (bindingChildPath path 0) (if condition then whenTrue else whenFalse)
+  | .keyed _ children =>
+      (children.attach.mapIdx
+        (fun index child => bindingHandlers (bindingChildPath path index) child.val.2)).flatten
+  | .component _ content | .located _ content =>
+      bindingHandlers (bindingChildPath path 0) content
+  | .control binding content =>
+      BindingHandler.control (bindingControlAddress path) binding ::
+        bindingHandlers (bindingChildPath path 0) content
+  | .form binding content =>
+      BindingHandler.form (bindingFormAddress path) binding ::
+        bindingHandlers (bindingChildPath path 0) content
+  | .text _ | .foreign _ | .raw _ => []
+termination_by sizeOf view
+decreasing_by
+  all_goals
+    first
+    | decreasing_tactic
+    | split <;> decreasing_tactic
+    | simp_wf
+      have h := List.sizeOf_lt_of_mem child.property
+      rcases child with ⟨child, hmem⟩
+      cases child <;> simp_all [Prod.mk.sizeOf_spec] <;> omega
+
+def compileBindingHandlers (view : Html Msg) : List (BindingHandler Msg) :=
+  bindingHandlers "root" view
+
+def dispatchBindingHandlers (handlers : List (BindingHandler Msg))
+    (text : String) : Except String (List Msg) := do
+  let input ← decodeBindingInput text
+  return handlers.flatMap (·.messages input)
 
 theorem dispatchBindingInput_singleButton
     (binding : Html.EventBinding Msg) (children : List (Html Msg)) (input : Browser.EventInput)
