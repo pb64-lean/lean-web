@@ -2,6 +2,7 @@ import Workspace.Model
 import Core.Transition
 import Http.Types
 import Forms.Controls
+import Wasm.Application
 
 namespace Web.Examples.Workspace
 
@@ -37,8 +38,17 @@ def activeProject (path : String) : Option Nat :=
   if path == "/projects/1" then some 1 else if path == "/projects/2" then some 2
   else if path == "/projects/3" then some 3 else none
 
-def validPath (path : String) : Bool :=
-  ["/", "/tasks", "/projects", "/activity"].contains path || (activeProject path).isSome
+def routePolicy : Web.Wasm.Application.RoutePolicy := .patterns #[
+  { segments := #[] },
+  { segments := #[.literal "tasks"] },
+  { segments := #[.literal "projects"] },
+  { segments := #[.literal "projects", .literal "1"] },
+  { segments := #[.literal "projects", .literal "2"] },
+  { segments := #[.literal "projects", .literal "3"] },
+  { segments := #[.literal "activity"] }
+]
+
+def validPath (path : String) : Bool := routePolicy.accepts path
 
 def pageTitle (path : String) : String :=
   match activeProject path with

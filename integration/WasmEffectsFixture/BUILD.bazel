@@ -11,6 +11,7 @@ lean_library(
         "//lean/Web/Syntax",
         "//lean/Web/Wasm",
     ],
+    visibility = ["//:__pkg__"],
 )
 
 lean_library(
@@ -18,6 +19,7 @@ lean_library(
     srcs = ["Page.lean"],
     strip_module_prefix = "integration",
     deps = ["//lean/Web/Render"],
+    visibility = ["//:__pkg__"],
 )
 
 lean_document(

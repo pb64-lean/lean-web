@@ -1,4 +1,4 @@
-import Workspace.Wasm
+import Workspace.Main
 
 namespace Web.Examples.Workspace.WasmTest
 

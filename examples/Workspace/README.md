@@ -21,12 +21,11 @@ This example has one shared workspace and no sign-in. Everyone who can reach the
 server can edit it. “My tasks” selects Maya's assignments; it does not establish
 a user identity. Projects and team members are predefined.
 
-`Model.lean` defines the data format, validation, and revision-checked mutations.
-`App.lean` handles component transitions and typed effects; `View.lean` constructs
-the rendered interface. `Main.lean` selects browser startup settings, shortcuts,
-preferences, page titles, and dialog behavior. `Client.lean` defines HTTP requests
-and maps responses to application values using the shared `Web.Http.provider`. The build generates the
-JavaScript entry and emits CSS from the typed declarations in `Styles.lean`.
+The production browser application is authored in Lean, including its document
+and stylesheet. The `wasm_application` build macro generates the dispatcher,
+worker bootstrap, WebAssembly bundle, and deployable site from the application
+settings in `Main.lean`. The HTTP client uses the generic Wasm effect interpreter;
+the Wasm site needs no custom browser provider or handwritten browser entry.
 
 Both browser and server use the Lean model. `Server/Native.lean` serves requests;
 `Server/Storage.lean` serializes writes and replaces the data file atomically.

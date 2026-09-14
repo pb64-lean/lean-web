@@ -1,19 +1,16 @@
 # lean-web
 
-A Lean 4 framework for browser applications. Define typed components, state
-transitions, views, and stylesheets in Lean; compile the client to JavaScript and
-CSS. Native Lean servers support shared application logic, HTTP endpoints, and
-server rendering with hydration.
+A Lean 4 framework for browser applications. Applications define typed state,
+components, views, effects, documents, and stylesheets in Lean. The default
+browser deployment compiles the application and Lean runtime to WebAssembly,
+runs the resident application in a worker, and uses a small generated host entry
+for DOM updates and browser facilities. Native Lean servers can share the same
+application types and logic.
 
-The browser backend compiles a supported subset of Lean and rejects unsupported
-operations during the build. A shared JavaScript runtime handles DOM updates and
-browser effects. Checked Lean theorems establish properties of the semantic
-models under stated assumptions; they do not establish correctness of the
-browser implementation.
-
-The [Harbor workspace example](examples/Workspace/README.md) provides a runnable
-application with persistent server data, including startup and deployment
-instructions. The [specification](SPEC.md) describes the design and intended scope.
+Start with the [Counter](examples/Counter/README.md) for a compact browser-only
+application or the [Harbor workspace](examples/Workspace/README.md) for a
+persistent full-stack application. The [specification](SPEC.md) describes the
+framework's semantics and intended scope.
 
 ## Build and test
 
@@ -57,6 +54,10 @@ extensions through [extensions.bzl](bazel/lean_web/extensions.bzl). Implementati
 files under `private/` are internal. The [standalone consumer](integration/downstream)
 shows the dependency setup and build wiring; a consuming root module owns its
 Lean toolchain selection and dependency overrides.
+
+The [Wasm application guide](lean/Web/Wasm/README.md) shows how to connect a
+component, typed browser effects, generated application entry, and native
+preview server.
 
 For static hosting, publish only the generated site's public assets. Native
 server deployments require the complete generated directory. Follow the

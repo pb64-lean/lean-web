@@ -10,6 +10,7 @@ require «http-lean» from git "https://github.com/pb64-lean/http-lean.git" @
   "ef0930c6450e831770edae79796fcba2fd427822"
 require «lean-process» from git "https://github.com/pb64-lean/lean-process.git" @
   "58552baaf63760c521214291584be2b218b3b439"
+require «lean-wasm» from "../lean-wasm"
 
 @[default_target]
 lean_lib Web where
@@ -112,6 +113,14 @@ lean_lib Web where
     .one `Render.Page,
     .one `Render.Browser,
     .one `Render.Exports,
+    .one `Wasm.View,
+    .one `Wasm.Input,
+    .one `Wasm.Effect,
+    .one `Wasm.Component,
+    .one `Wasm.Application,
+    .one `Wasm.Browser,
+    .one `Wasm.BrowserEvents,
+    .one `Wasm.Http,
     .one `Server.Types,
     .one `Server.Model,
     .one `Server.ModelTheorems,
@@ -229,6 +238,18 @@ lean_exe render_test where
   srcDir := "lean/Web"
   root := `Render.ModelTest
 
+lean_exe wasm_view_test where
+  srcDir := "lean/Web"
+  root := `Wasm.ViewTest
+
+lean_exe wasm_http_test where
+  srcDir := "lean/Web"
+  root := `Wasm.HttpTest
+
+lean_exe wasm_runtime_test where
+  srcDir := "lean/Web"
+  root := `Wasm.RuntimeTest
+
 lean_exe native_scope_test where
   srcDir := "lean/Web"
   root := `Server.Native.ScopeTest
@@ -285,13 +306,15 @@ lean_lib IntegrationFixture where
     `StringFixture.Program, `ServerModelFixture.NetCases, `CodecFixture.Program, `RouteFixture.Program, `SyntaxFixture.Program,
     `VisualFixture.Program, `SourceMapFixture.Program, `ImmediateFixture.Program, `RemoteFixture.Program, `OptimizedFixture.Program,
     `DevFixture.Program, `DevFixture.Provider, `DevFixture.State, `DevFixture.StateProvider, `SystemInputFixture.Program, `BenchmarkFixture.Program, `HydrationFixture.Program, `HydrationFixture.Provider, `RenderFixture.Program, `RenderFixture.Provider,
-    `NativeServerFixture.Program, `FullStackFixture.Program, `RawHtmlFixture.Program, `WorkerFixture.Program]
+    `NativeServerFixture.Program, `FullStackFixture.Program, `RawHtmlFixture.Program,
+    `WasmEffectsFixture.Main, `WasmEffectsFixture.Page, `WorkerFixture.Program]
   globs := #[.one `HttpClientFixture.Program, .one `CssFixture.Program, .one `CssFixture.Styles, .one `CssFixture.Names, .one `CapabilityFixture.Program, .one `CompilerFixture.Program, .one `BrowserFixture.Program, .one `BrowserFixture.Provider, .one `TreeBrowserFixture.Program, .one `TreeBrowserFixture.Provider,
     .one `PolicyFixture.Program, .one `PolicyFixture.Provider, .one `StringFixture.Program, .one `ServerModelFixture.NetCases, .one `CodecFixture.Program,
     .one `RouteFixture.Program, .one `SyntaxFixture.Program, .one `SourceMapFixture.Program,
     .one `VisualFixture.Program, .one `ImmediateFixture.Program, .one `RemoteFixture.Program, .one `OptimizedFixture.Program,
     .one `DevFixture.Program, .one `DevFixture.Provider, .one `DevFixture.State, .one `DevFixture.StateProvider, .one `SystemInputFixture.Program, .one `BenchmarkFixture.Program, .one `HydrationFixture.Program, .one `HydrationFixture.Provider, .one `RenderFixture.Program, .one `RenderFixture.Provider,
-    .one `NativeServerFixture.Program, .one `FullStackFixture.Program, .one `RawHtmlFixture.Program, .one `WorkerFixture.Program]
+    .one `NativeServerFixture.Program, .one `FullStackFixture.Program, .one `RawHtmlFixture.Program,
+    .one `WasmEffectsFixture.Main, .one `WasmEffectsFixture.Page, .one `WorkerFixture.Program]
 
 lean_exe capability_fixture_native where
   srcDir := "integration"
@@ -371,8 +394,17 @@ lean_exe visual_test where
 
 lean_lib WorkspaceExample where
   srcDir := "examples"
-  roots := #[`Workspace.Styles, `Workspace.Model, `Workspace.Types, `Workspace.View, `Workspace.App, `Workspace.Client, `Workspace.Main, `Workspace.Server.Storage, `Workspace.Server.Native]
-  globs := #[.one `Workspace.Styles, .one `Workspace.Model, .one `Workspace.Types, .one `Workspace.View, .one `Workspace.App, .one `Workspace.Client, .one `Workspace.Main, .one `Workspace.Server.Storage, .one `Workspace.Server.Native]
+  roots := #[`Workspace.Styles, `Workspace.Page, `Workspace.Model, `Workspace.Types, `Workspace.View, `Workspace.App, `Workspace.Client, `Workspace.Main, `Workspace.Server.Storage, `Workspace.Server.Native]
+  globs := #[.one `Workspace.Styles, .one `Workspace.Page, .one `Workspace.Model, .one `Workspace.Types, .one `Workspace.View, .one `Workspace.App, .one `Workspace.Client, .one `Workspace.Main, .one `Workspace.Server.Storage, .one `Workspace.Server.Native]
+
+lean_lib CounterExample where
+  srcDir := "examples"
+  roots := #[`Counter.Model, `Counter.View, `Counter.App, `Counter.Main, `Counter.Styles, `Counter.Page]
+  globs := #[.one `Counter.Model, .one `Counter.View, .one `Counter.App, .one `Counter.Main, .one `Counter.Styles, .one `Counter.Page]
+
+lean_exe counter_model_test where
+  srcDir := "examples"
+  root := `Counter.ModelTest
 
 lean_exe workspace_model_test where
   srcDir := "examples"
@@ -389,6 +421,10 @@ lean_exe workspace_main_test where
 lean_exe workspace_client_test where
   srcDir := "examples"
   root := `Workspace.ClientTest
+
+lean_exe workspace_wasm_test where
+  srcDir := "examples"
+  root := `Workspace.WasmTest
 
 lean_exe workspace_server where
   srcDir := "examples"

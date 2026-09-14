@@ -48,4 +48,8 @@ import Server.Native.Site
 import Render.ModelTheorems
 import Render.Page
 import Render.Exports
+import Wasm.Application
+import Wasm.Browser
+import Wasm.BrowserEvents
+import Wasm.Http
 import Syntax.Syntax

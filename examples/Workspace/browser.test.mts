@@ -43,6 +43,18 @@ async function ready(page: Page, path: string) {
   await page.locator('button[aria-label="Refresh workspace"]:not(:disabled)').waitFor();
 }
 
+async function waitForCount(page: Page, selector: string, count: number) {
+  const nodes = page.locator(selector);
+  if (count > 0) await nodes.nth(count - 1).waitFor();
+  await nodes.nth(count).waitFor({ state: "detached" });
+  assert.equal(await nodes.count(), count);
+}
+
+async function waitForTitle(page: Page, title: string) {
+  await page.waitForFunction(expected => document.title === expected, title);
+  assert.equal(await page.title(), title);
+}
+
 for (const engine of ["chromium", "firefox", "webkit"] as const) {
   test(engine + " workspace navigation, editing, persistence, conflicts, and mobile interaction", { timeout: 120000 }, async () => {
     const server = await serve();
@@ -52,33 +64,57 @@ for (const engine of ["chromium", "firefox", "webkit"] as const) {
       const page = await context.newPage();
       page.setDefaultTimeout(10000);
       const errors: string[] = [];
-      page.on("pageerror", error => errors.push(error.message));
+      let injectedWorkspaceAborts = 0;
+      let reportedInjectedAborts = 0;
+      page.on("pageerror", error => {
+        errors.push(error.message);
+        process.stderr.write(`[${engine}] page error: ${error.message}\n`);
+      });
+      page.on("console", message => {
+        if (message.type() !== "error") return;
+        const location = message.location().url;
+        const injectedAbort = message.text() === "Failed to load resource: net::ERR_FAILED"
+          && reportedInjectedAborts < injectedWorkspaceAborts
+          && location !== ""
+          && new URL(location).pathname === "/api/workspace";
+        if (injectedAbort) {
+          reportedInjectedAborts += 1;
+          return;
+        }
+        errors.push(message.text());
+        process.stderr.write(`[${engine}] console error at ${location}: ${message.text()}\n`);
+      });
       await page.addInitScript(() => {
         globalThis.harborPolicyErrors = [];
         document.addEventListener("securitypolicyviolation", event => harborPolicyErrors.push(event.violatedDirective));
       });
       const wasmResponse = page.waitForResponse(response =>
-        new URL(response.url()).pathname.endsWith("/assets/program_wasm.wasm"));
+        /^\/assets\/[^/]+\.wasm$/.test(new URL(response.url()).pathname));
       await ready(page, server.url + "/projects/1");
       assert.equal((await wasmResponse).ok(), true);
       assert.equal(await page.locator("h1").textContent(), "Website redesign");
       assert.equal(await page.locator("[data-task-row]").count(), 6);
       await page.locator("#global-search").fill("homepage");
-      assert.equal(await page.locator("[data-task-row]").count(), 1);
+      await waitForCount(page, "[data-task-row]", 1);
       await page.locator("#global-search").fill("");
+      await waitForCount(page, "[data-task-row]", 6);
       await page.locator("#filter-status").selectOption("review");
-      assert.equal(await page.locator("[data-task-row]").count(), 1);
+      await waitForCount(page, "[data-task-row]", 1);
       await page.locator("#filter-status").selectOption("all");
+      await waitForCount(page, "[data-task-row]", 6);
       await page.getByRole("button", { name: "Board view" }).click();
-      assert.equal(await page.locator(".board-column").count(), 4);
+      await waitForCount(page, ".board-column", 4);
       await ready(page, server.url + "/projects/1");
       assert.equal(await page.locator(".board-column").count(), 4);
       await page.getByRole("button", { name: "List view" }).click();
+      await waitForCount(page, "[data-task-row]", 6);
       await page.keyboard.press("Control+k");
-      assert.equal(await page.locator("#global-search").evaluate(node => node === document.activeElement), true);
-      await page.locator("#global-search").fill("n");
+      await page.locator("#global-search:focus").waitFor();
+      await page.keyboard.type("homepage");
+      await waitForCount(page, "[data-task-row]", 1);
       assert.equal(await page.locator("[data-dialog]").count(), 0);
       await page.locator("#global-search").fill("");
+      await waitForCount(page, "[data-task-row]", 6);
       if (process.env.TEST_UNDECLARED_OUTPUTS_DIR && engine === "chromium") {
         await mkdir(process.env.TEST_UNDECLARED_OUTPUTS_DIR, { recursive: true });
         await page.screenshot({ path: join(process.env.TEST_UNDECLARED_OUTPUTS_DIR, "desktop.png"), fullPage: true });
@@ -98,6 +134,7 @@ for (const engine of ["chromium", "firefox", "webkit"] as const) {
       await page.getByRole("button", { name: "Review the release notes", exact: true }).waitFor();
       await ready(page, server.url + "/projects/1");
       await page.getByRole("button", { name: "Review the release notes", exact: true }).click();
+      await page.locator("#task-description").waitFor();
       assert.equal(await page.locator("#task-description").inputValue(), "Check the documentation with the support team.");
       assert.equal(await page.locator("#task-due").inputValue(), "2026-10-12");
       await page.locator("#task-title").fill("Publish the release notes");
@@ -134,25 +171,39 @@ for (const engine of ["chromium", "firefox", "webkit"] as const) {
       await page.getByRole("button", { name: "Complete Explore homepage directions", exact: true }).click();
       await page.getByRole("button", { name: "Reopen Explore homepage directions", exact: true }).waitFor();
       await other.getByRole("button", { name: "Save changes", exact: true }).click();
-      await other.locator('[data-dialog="editor"] [role="alert"]').filter({ hasText: "conflict:" }).waitFor();
+      const conflict = other.locator('[data-dialog="editor"] [role="alert"]').filter({ hasText: "conflict:" });
+      await conflict.waitFor();
       assert.equal(await other.locator("#task-title").inputValue(), "Finish release communication");
+      const refreshed = other.waitForResponse(response =>
+        response.request().method() === "GET"
+          && new URL(response.url()).pathname === "/api/workspace"
+          && response.ok());
       await other.locator('[data-dialog="editor"]').getByRole("button", { name: "Refresh workspace", exact: true }).click();
+      await refreshed;
       await other.locator("#task-title:not(:disabled)").waitFor();
+      await conflict.waitFor({ state: "detached" });
       await other.getByRole("button", { name: "Save changes", exact: true }).click();
       await other.locator("[data-dialog]").waitFor({ state: "detached" });
       await other.close();
       await page.getByRole("link", { name: "Projects", exact: true }).click();
+      await page.getByRole("heading", { name: "Projects", exact: true, level: 1 }).waitFor();
       assert.equal(await page.locator("h1").textContent(), "Projects");
-      assert.equal(await page.title(), "Projects · Harbor");
+      await waitForTitle(page, "Projects · Harbor");
       await page.goBack();
+      await page.getByRole("heading", { name: "Website redesign", exact: true, level: 1 }).waitFor();
       assert.equal(await page.locator("h1").textContent(), "Website redesign");
       await page.getByRole("link", { name: "Activity", exact: true }).click();
+      await page.getByRole("heading", { name: "Activity", exact: true, level: 1 }).waitFor();
       assert.equal(await page.locator("h1").textContent(), "Activity");
       await page.locator('button[aria-label="Refresh workspace"]').click();
       await page.locator('button[aria-label="Refresh workspace"]:not(:disabled)').waitFor();
       await page.getByRole("button", { name: "New task", exact: true }).click();
       await page.locator("#task-title").fill("Draft after interrupted reply");
-      const loseReply = async (route: Route) => { await route.fetch(); await route.abort(); };
+      const loseReply = async (route: Route) => {
+        await route.fetch();
+        injectedWorkspaceAborts += 1;
+        await route.abort();
+      };
       await page.route("**/api/workspace", loseReply);
       await page.getByRole("button", { name: "Create task", exact: true }).click();
       await page.getByRole("button", { name: "Create another task", exact: true }).waitFor();
@@ -166,6 +217,7 @@ for (const engine of ["chromium", "firefox", "webkit"] as const) {
       assert.equal(snapshot.items.filter(item => item.title === "Draft after interrupted reply").length, 1);
       await page.setViewportSize({ width: 390, height: 844 });
       await page.getByRole("button", { name: "Open navigation" }).click();
+      await page.locator(".sidebar.open").waitFor();
       await page.locator(".sidebar").getByRole("link", { name: "Projects", exact: true }).click();
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
       await page.getByRole("button", { name: "New task", exact: true }).click();
@@ -178,9 +230,11 @@ for (const engine of ["chromium", "firefox", "webkit"] as const) {
         assert.equal(await page.evaluate(() => document.activeElement!.closest("[data-dialog]") !== null), true);
       }
       await page.keyboard.press("Escape");
-      assert.equal(await page.locator("[data-dialog]").count(), 0);
+      await page.locator("[data-dialog]").waitFor({ state: "detached" });
       assert.equal(await page.locator("[data-web-error]").count(), 0);
       assert.deepEqual(await page.evaluate(() => harborPolicyErrors), []);
+      assert.equal(injectedWorkspaceAborts, 1);
+      assert.ok(reportedInjectedAborts <= injectedWorkspaceAborts);
       assert.deepEqual(errors, []);
     } finally { await browser.close(); await server.close(); }
   });
@@ -297,6 +351,7 @@ for (const engine of ["chromium", "firefox", "webkit"] as const) {
       }
       await Promise.all(pages.map(page => page.setViewportSize({ width: 390, height: 1000 })));
       await Promise.all(pages.map(page => page.getByRole("button", { name: "Open navigation" }).click()));
+      await Promise.all(pages.map(page => page.locator(".sidebar.open").waitFor()));
       await equalStyles("visible navigation after resize");
       for (const page of pages) {
         await page.bringToFront();
@@ -305,6 +360,7 @@ for (const engine of ["chromium", "firefox", "webkit"] as const) {
       }
       await equalStyles("button hover", page => page.getByRole("button", { name: "New task", exact: true }).hover());
       await Promise.all(pages.map(page => page.getByRole("button", { name: "Board view" }).click()));
+      await Promise.all(pages.map(page => waitForCount(page, ".board-column", 4)));
       await equalStyles("board");
       await Promise.all(pages.map(page => page.getByRole("button", { name: "New task", exact: true }).click()));
       await Promise.all(pages.map(page => page.locator("#task-title:focus").waitFor()));

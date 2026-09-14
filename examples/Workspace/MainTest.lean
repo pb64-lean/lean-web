@@ -22,6 +22,7 @@ def run : IO Unit := do
   let editor := { model with editor := some (makeEditor item false) }
   let nested := { editor with deleteCandidate := some item }
   equal "local date formatting" (environmentProps ⟨"/tasks", 2028, 2, 9⟩).today "2028-02-09"
+  equal "route props omit the query" (environmentProps ⟨"/projects/2?panel=tasks", 2028, 2, 9⟩).path "/projects/2"
   equal "route title is derived from state" (presentation { model with path := "/projects/2" }).title "Mobile app · Harbor"
   equal "closed presentation" (presentation model).dialogs.size 0
   equal "nested dialog order" ((presentation nested).dialogs.map (·.key)) #["editor", "delete"]

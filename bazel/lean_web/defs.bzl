@@ -1,4 +1,4 @@
-load("//bazel/lean_web/private:application.bzl", _browser_entry = "browser_entry", _wasm_browser_entry = "wasm_browser_entry")
+load("//bazel/lean_web/private:application.bzl", _browser_entry = "browser_entry", _wasm_application = "wasm_application", _wasm_browser_entry = "wasm_browser_entry")
 load("//bazel/lean_web/private:browser.bzl", _browser_test = "browser_test")
 load("//bazel/lean_web/private:css.bzl", _lean_stylesheet = "lean_stylesheet")
 load("//bazel/lean_web/private:javascript.bzl", _lean_js_module = "lean_js_module")
@@ -10,6 +10,7 @@ visibility("public")
 
 browser_entry = _browser_entry
 wasm_browser_entry = _wasm_browser_entry
+wasm_application = _wasm_application
 browser_test = _browser_test
 lean_js_module = _lean_js_module
 lean_document = _lean_document

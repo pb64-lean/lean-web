@@ -1,13 +1,18 @@
 import Workspace.App
 import Browser.Application.Model
+import Wasm.Http
 
 namespace Web.Examples.Workspace
 
 private def twoDigits (value : Nat) : String :=
   (if value < 10 then "0" else "") ++ toString value
 
+private def routePath (target : String) : String :=
+  (target.splitOn "?").head?.getD target
+
 def environmentProps (environment : Browser.Application.Environment) : Props :=
-  ⟨environment.path, toString environment.year ++ "-" ++ twoDigits environment.month ++ "-" ++ twoDigits environment.day⟩
+  ⟨routePath environment.path,
+    toString environment.year ++ "-" ++ twoDigits environment.month ++ "-" ++ twoDigits environment.day⟩
 
 def presentation (model : Model) : Browser.Application.Presentation := {
   title := pageTitle model.path ++ " · Harbor"
@@ -59,7 +64,7 @@ def keyboard (model : Model) (event : Browser.Application.Keyboard) : Browser.Ap
 def application : Browser.Application.Description Props (ComponentState Props Model) Msg String where
   host := "#app"
   props := environmentProps
-  route := validPath
+  route := routePolicy.accepts
   routeFocus := "h1"
   preferenceKeys := #["harbor.layout"]
   restorePreference key value :=
@@ -73,5 +78,11 @@ def application : Browser.Application.Description Props (ComponentState Props Mo
   modalBackground := ".sidebar,.workspace-main"
   modalBodyClass := "dialog-open"
   httpProviders := #["Web.Http.provider"]
+
+def settings : Web.Wasm.Application.Settings effects Props Model Msg String where
+  component := component
+  interpreter := Web.Wasm.Http.interpreter
+  application := application
+  routes := routePolicy
 
 end Web.Examples.Workspace

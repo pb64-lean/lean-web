@@ -83,8 +83,19 @@ test("the public Wasm application rules produce a site served by native Lean", a
   const html = await readFile(new URL("public/index.html", root), "utf8");
   assert.ok(html.includes(assets.entry));
   assert.ok(html.includes("Downstream application"));
-  assert.equal(Object.keys(assets.workers).length, 1);
+  assert.deepEqual(Object.keys(assets.workers), ["application"]);
   assert.ok(assets.assets.some(asset => asset.path.endsWith(".wasm")));
+
+  for (const name of [
+    "wasm-name-collision",
+    "wasm_name_collision",
+    "wasm_application_with_a_target_name_longer_than_the_worker_asset_limit",
+  ]) {
+    const manifest = JSON.parse(await readFile(new URL(`./${name}/manifests/assets.json`, import.meta.url), "utf8")) as {
+      workers: {[name: string]: string};
+    };
+    assert.deepEqual(Object.keys(manifest.workers), ["application"]);
+  }
 
   const preview = spawn(process.env.DOWNSTREAM_WASM_PREVIEW!, [process.env.DOWNSTREAM_WASM_SITE!, "0"], {
     stdio: ["ignore", "pipe", "pipe"],

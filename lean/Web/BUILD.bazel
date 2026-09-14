@@ -38,5 +38,6 @@ lean_library(
         "//lean/Web/Worker:Provider",
         "//lean/Web/Server/Native",
         "//lean/Web/Syntax",
+        "//lean/Web/Wasm",
     ],
 )

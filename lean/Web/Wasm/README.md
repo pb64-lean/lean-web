@@ -1,0 +1,106 @@
+# Wasm applications
+
+`Web.Wasm.Application.Settings` joins a Lean component to browser startup. A
+settings value selects the component, its typed effect interpreter, the browser
+application description, and the routes that the generated host may handle:
+
+```lean
+import Wasm.Application
+import Wasm.Browser
+import Wasm.BrowserEvents
+
+namespace Example
+
+def routes : Web.Wasm.Application.RoutePolicy := .patterns #[
+  { segments := #[] },
+  { segments := #[.literal "items", .parameter] }
+]
+
+def application : Web.Browser.Application.Description Props
+    (Web.ComponentState Props Model) Msg Output where
+  host := "#app"
+  props := propsFromEnvironment
+  route := routes.accepts
+  presentation := present
+  output := handleOutput
+
+def settings : Web.Wasm.Application.Settings Web.Wasm.Browser.effects
+    Props Model Msg Output where
+  component := component
+  interpreter := Web.Wasm.Browser.interpreter
+  application := application
+  routes := routes
+
+end Example
+```
+
+Use `Web.Wasm.Browser` tasks for facilities such as timers, storage, `fetch`,
+random bytes, and scoped DOM handles. `Web.Wasm.Http.interpreter` adapts the
+framework's higher-level `Web.Http` requests to the browser fetch provider.
+Every `Web.Wasm.Browser` host call used by the application must also be allowed
+by the build's `capabilities` list.
+
+Effect signatures remain typed when an application needs more than one family
+of operations. Combine their signatures and interpreters in the same order:
+
+```lean
+abbrev effects :=
+  Web.Wasm.Browser.effects.sum Web.Wasm.Browser.Events.effects
+
+def interpreter : Web.Wasm.EffectInterpreter effects :=
+  Web.Wasm.EffectInterpreter.sum
+    Web.Wasm.Browser.interpreter
+    Web.Wasm.Browser.Events.interpreter
+```
+
+Lift browser tasks with `.left` and event subscriptions with `.right` for this
+sum. `Web.Wasm.Browser.Events.element`, `.document`, and `.window` create typed
+subscription sources; add and remove them through the component's
+`Directive.setSubscription` and `Directive.removeSubscription` values. The
+[`WasmEffectsFixture`](../../../integration/WasmEffectsFixture/Main.lean) shows
+timer cancellation, subscriptions, and a combined interpreter.
+
+The public `wasm_application` macro generates the resident Lean dispatcher,
+compiles it with the Lean runtime, creates the browser entry, and assembles the
+site. Application limits belong in the Lean `Settings`; the macro carries them
+into the generated main-thread or worker host automatically.
+
+A minimal target is:
+
+```starlark
+load("@lean_web//bazel/lean_web:defs.bzl", "static_preview", "wasm_application")
+
+wasm_application(
+    name = "dist",
+    imports = ["Example.Main"],
+    declaration = "Example.settings",
+    deps = [":Main"],
+    template = ":page",
+    styles = [":styles"],
+    capabilities = ["timer"],
+)
+
+static_preview(
+    name = "serve",
+    site = ":dist",
+    args = ["--host", "0.0.0.0"],
+)
+```
+
+The default `execution = "worker"` runs the Lean dispatcher in a module worker.
+Set `execution = "main"` when the application must run the dispatcher on the
+window thread. The `host` selector must identify the mount element emitted by
+the Lean document. Source maps are generated only when `source_maps = True` and
+are included in the public site only when `publish_source_maps = True`.
+
+Build and serve the generated directory with the native Lean preview server:
+
+```sh
+bazel build //path/to/app:dist
+bazel run //path/to/app:serve -- 8080
+```
+
+Use `native_server` when the same process must also serve application routes or
+an API. The [Counter](../../../examples/Counter/README.md) is a compact complete
+application; the [Harbor workspace](../../../examples/Workspace/README.md) pairs
+the Wasm client with a persistent native Lean server.

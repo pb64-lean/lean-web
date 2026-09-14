@@ -437,7 +437,7 @@ def wasm_application(
         testonly = False):
     if execution not in ["main", "worker"]:
         fail("execution must be main or worker")
-    identity = _identifier(native.package_name() + "_" + name)
+    identity = _identifier(native.package_name() + ":" + name)
     module = "LeanWebGenerated_" + identity
     namespace = "LeanWeb.Generated." + identity
     dispatch_function = "lean_web_" + identity + "_dispatch"
