@@ -104,6 +104,68 @@ private def settings : Runtime.Settings effects Unit Unit Nat Msg Unit where
   initCodec := unitCodec
   outputCodec := unitCodec
 
+structure BindingModel where
+  selected : String := "Alice"
+  actions : List String := []
+
+inductive BindingMsg where
+  | choose (value : String)
+
+private def bindingComponent : Component effects Unit BindingModel BindingMsg Unit
+    (Html BindingMsg) where
+  init _ := {}
+  receive _ _ state := .stay state
+  update _ state
+    | .choose value => .stay {
+        selected := if state.selected == "Alice" then "Bob" else "Alice"
+        actions := state.actions ++ [value]
+      }
+  view _ state := .element ⟨.html, "button"⟩ [] [] [{
+    eventType := .click
+    handle := fun _ => some (.choose state.selected)
+  }] [.text state.selected]
+
+private def bindingInput :=
+  "{\"kind\":\"event\",\"binding\":\"root:event:0\",\"payload\":{" ++
+  "\"facts\":{\"trusted\":true,\"cancelable\":true,\"bubbles\":true}," ++
+  "\"modifiers\":{\"altKey\":false,\"controlKey\":false,\"metaKey\":false,\"shiftKey\":false}," ++
+  "\"button\":\"0\",\"key\":\"\",\"code\":\"\",\"repeating\":false,\"composing\":false," ++
+  "\"value\":\"\",\"inputType\":\"\",\"data\":null,\"compositionData\":\"\",\"selection\":null}}"
+
+private def bindingSettings (retained : Nat := 1025) :
+    Runtime.Settings effects Unit Unit BindingModel BindingMsg Unit where
+  component := bindingComponent
+  interpreter := interpreter
+  input := id
+  initCodec := unitCodec
+  outputCodec := unitCodec
+  maxRetainedViews := retained
+
+private def bindingChecks : IO Unit := do
+  let description := Runtime.description (bindingSettings 2)
+  let initial ← IO.ofExcept (description.init ())
+  assertEqual "initial view generation" initial.model.bindingGeneration 1
+  let first ← IO.ofExcept (description.update initial.model
+    (.binding initial.model.bindingGeneration bindingInput))
+  assertEqual "first displayed handler keeps its value" first.model.component.state.actions ["Alice"]
+  assertEqual "first binding changes the current handler" first.model.component.state.selected "Bob"
+  let second ← IO.ofExcept (description.update first.model
+    (.binding initial.model.bindingGeneration bindingInput))
+  assertEqual "queued binding uses the handler from its displayed view"
+    second.model.component.state.actions ["Alice", "Alice"]
+  ensure (match description.update second.model
+      (.binding initial.model.bindingGeneration bindingInput) with
+    | .error error => error.contains "no longer available"
+    | .ok _ => false) "An expired binding generation did not fail explicitly"
+  let encoded := "{\"kind\":\"binding\",\"generation\":\"" ++
+    toString second.model.bindingGeneration ++ "\",\"value\":" ++ bindingInput ++ "}"
+  let decoded ← IO.ofExcept (description.messageCodec.decode encoded)
+  match decoded with
+  | .binding generation _ =>
+      assertEqual "binding generation survives the browser codec"
+        generation second.model.bindingGeneration
+  | _ => throw (IO.userError "Binding command decoded as another message")
+
 private def runtimeChecks : IO Unit := do
   let description := Runtime.description settings
   let initial ← IO.ofExcept (description.init ())
@@ -186,6 +248,7 @@ private def routeChecks : IO Unit := do
 
 def run : IO Unit := do
   runtimeChecks
+  bindingChecks
   browserChecks
   routeChecks
 

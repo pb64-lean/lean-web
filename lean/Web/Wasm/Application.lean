@@ -99,6 +99,7 @@ structure Settings (effects : EffectSig) (Props Model Msg Output : Type) where
   maxOutputsPerFrame : Nat := 1024
   maxImmediateMessages : Nat := 1024
   maxApplicationMessages : Nat := 1024
+  maxRetainedViews : Nat := 1025
 
 private def boolText (value : Bool) : String := if value then "true" else "false"
 
@@ -345,9 +346,12 @@ private def dialog (value : Web.Browser.Application.Dialog) : String :=
 
 private def encodeView
     (application : Web.Browser.Application.Description Props (ComponentState Props Model) Msg Output)
-    (routes : RoutePolicy) (html : String) (state : RuntimeState effects Props Model Msg) : String :=
+    (routes : RoutePolicy) (maxRetainedViews : Nat) (html : String)
+    (state : RuntimeState effects Props Model Msg) : String :=
   let presentation := application.presentation state.component
   "{\"html\":" ++ html ++
+    ",\"bindingGeneration\":" ++ LeanWasm.Wire.jsonString (toString state.bindingGeneration) ++
+    ",\"maxRetainedViews\":" ++ LeanWasm.Wire.jsonString (toString maxRetainedViews) ++
     ",\"host\":" ++ LeanWasm.Wire.jsonString application.host ++
     ",\"title\":" ++ LeanWasm.Wire.jsonString presentation.title ++
     ",\"dialogs\":[" ++ String.intercalate "," (presentation.dialogs.toList.map dialog) ++ "]" ++
@@ -363,7 +367,7 @@ private def encodeView
 def description (settings : Settings effects Props Model Msg Output) :
     LeanWasm.Application.Description (RuntimeState effects Props Model Msg) Environment
       (Message effects Msg) String ClientCommand :=
-  let base := Runtime.description {
+  let runtimeSettings : Runtime.Settings effects Environment Props Model Msg Output := {
     component := settings.component
     interpreter := settings.interpreter
     input := settings.props
@@ -373,26 +377,35 @@ def description (settings : Settings effects Props Model Msg Output) :
     maxSubscriptions := settings.maxSubscriptions
     maxOutputsPerFrame := settings.maxOutputsPerFrame
     maxImmediateMessages := settings.maxImmediateMessages
+    maxRetainedViews := settings.maxRetainedViews
   }
+  let base := Runtime.transitionDescription runtimeSettings
   {
     initCodec := environmentCodec
     messageCodec := messageCodec base.messageCodec
     viewCodec := LeanWasm.Application.Codec.rawJson
     outputCodec := clientCommandCodec
-    init := fun input => base.init input >>= promote base settings
+    init := fun input => do
+      let transition ← base.init input >>= promote base settings
+      Runtime.retainPresentedView runtimeSettings transition
     update := fun state message => match message with
-      | .component message => base.update state message >>= promote base settings
+      | .component message => do
+          let transition ← base.update state message >>= promote base settings
+          Runtime.retainPresentedView runtimeSettings transition
       | .restore key value =>
           let commands := (settings.application.restorePreference key value).toList.map
             Web.Browser.Application.Command.send
-          finish base settings.application settings.maxApplicationMessages { state, commands }
+          finish base settings.application settings.maxApplicationMessages { state, commands } >>=
+            Runtime.retainPresentedView runtimeSettings
       | .keyboard input =>
           let result := Web.Browser.Application.onKeyboard settings.application state.component input
           finish base settings.application settings.maxApplicationMessages
-            { state, commands := result.commands.toList }
+            { state, commands := result.commands.toList } >>=
+              Runtime.retainPresentedView runtimeSettings
     view := fun state => do
       settings.routes.validate
-      return encodeView settings.application settings.routes (← base.view state) state
+      return encodeView settings.application settings.routes settings.maxRetainedViews
+        (← base.view state) state
     subscriptions := fun state => (base.subscriptions state).map mapSubscription
     maxPendingEffects := settings.maxPendingEffects
     maxSubscriptions := settings.maxSubscriptions

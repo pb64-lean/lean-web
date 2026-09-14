@@ -48,6 +48,8 @@ interface DialogDescription {
 
 export interface WasmApplicationView {
   readonly html: unknown;
+  readonly bindingGeneration: string;
+  readonly maxRetainedViews: number;
   readonly host: string;
   readonly title: string;
   readonly dialogs: readonly DialogDescription[];
@@ -106,6 +108,13 @@ export function decodeWasmApplicationView(input: unknown): WasmApplicationView {
     if (typeof field !== "string") throw new TypeError(`The Wasm application view field ${name} must be text`);
     return field;
   };
+  const naturalText = (name: string) => {
+    const field = text(name);
+    if (!/^(0|[1-9][0-9]*)$/.test(field)) {
+      throw new TypeError(`The Wasm application view field ${name} must be a natural decimal string`);
+    }
+    return field;
+  };
   if (!Array.isArray(value.dialogs) || !Array.isArray(value.keyboardRules) || !Array.isArray(value.preferenceKeys)) {
     throw new TypeError("The Wasm application view arrays are invalid");
   }
@@ -133,8 +142,16 @@ export function decodeWasmApplicationView(input: unknown): WasmApplicationView {
   });
   if (!value.preferenceKeys.every(item => typeof item === "string")) throw new TypeError("Preference keys must be text");
   const routes = decodeWasmRoutePolicy(value.routes);
+  const bindingGeneration = naturalText("bindingGeneration");
+  const maxRetainedViewsText = naturalText("maxRetainedViews");
+  const maxRetainedViews = Number(maxRetainedViewsText);
+  if (!Number.isSafeInteger(maxRetainedViews) || maxRetainedViews <= 0) {
+    throw new TypeError("The Wasm application retained view limit must be a positive safe integer");
+  }
   return Object.freeze({
     html: value.html,
+    bindingGeneration,
+    maxRetainedViews,
     host: text("host"),
     title: text("title"),
     dialogs: Object.freeze(dialogs),
@@ -304,9 +321,17 @@ export async function startWasmBrowserApplication(
     return { path, year: now.getFullYear(), month: now.getMonth() + 1, day: now.getDate(), runtime };
   };
   let client: ApplicationClient<WasmApplicationView, WasmClientCommand>;
-  const send = (payload: string) => client.dispatch(JSON.parse(payload));
   const present = (value: WasmApplicationView) => {
     if (value.host !== hostSelector) throw new Error(`Lean selected host ${value.host}, but the browser entry uses ${hostSelector}`);
+    const queuedLimit = options.maxQueuedCommands ?? 1024;
+    if (queuedLimit + 1 > value.maxRetainedViews) {
+      throw new RangeError(`The Wasm application retains ${value.maxRetainedViews} binding views, but its browser queue requires ${queuedLimit + 1}`);
+    }
+    const send = (payload: string) => client.dispatch({
+      kind: "binding",
+      generation: value.bindingGeneration,
+      value: JSON.parse(payload),
+    });
     renderer.commit(renderer.prepare(decodeWasmView(value.html, send, { onError: report })));
     version++;
     document.title = value.title;

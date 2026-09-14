@@ -6,7 +6,7 @@ namespace Web.Wasm
 namespace Runtime
 
 inductive Message (effects : EffectSig) (Input Msg : Type) where
-  | binding (source : String)
+  | binding (generation : Nat) (source : String)
   | receive (input : Input)
   | application (message : Msg)
   | task (key : OperationKey) (value : Task effects Msg)
@@ -20,11 +20,17 @@ structure ActiveSubscription (effects : EffectSig) (Msg : Type) where
   source : Subscription effects Msg
   binding : EffectSubscription effects source.operation
 
+structure PresentedView (Msg : Type) where
+  generation : Nat
+  view : Html Msg
+
 structure State (effects : EffectSig) (Input Props Model Msg : Type) where
   input : Input
   component : ComponentState Props Model
   tasks : Array (ActiveTask Msg) := #[]
   subscriptions : Array (ActiveSubscription effects Msg) := #[]
+  bindingGeneration : Nat := 0
+  presentedViews : Array (PresentedView Msg) := #[]
 
 structure Settings (effects : EffectSig) (Input Props Model Msg Output : Type) where
   component : Component effects Props Model Msg Output (Html Msg)
@@ -36,6 +42,7 @@ structure Settings (effects : EffectSig) (Input Props Model Msg Output : Type) w
   maxSubscriptions : Nat := 4096
   maxOutputsPerFrame : Nat := 1024
   maxImmediateMessages : Nat := 1024
+  maxRetainedViews : Nat := 1025
 
 private def withoutTask (tasks : Array (ActiveTask Msg)) (key : OperationKey) :
     Array (ActiveTask Msg) :=
@@ -209,19 +216,30 @@ private def update (settings : Settings effects Input Props Model Msg Output)
       let state := { state with input }
       applyStep settings state
         (settings.component.transition state.component (.props (settings.input input)))
-  | .binding source => do
-      match ← dispatchBinding (settings.component.view state.component.props state.component.state) source with
+  | .binding generation source => do
+      let some presented := state.presentedViews.find? (·.generation == generation)
+        | throw s!"Browser binding generation {generation} is no longer available"
+      match ← dispatchBinding presented.view source with
       | [] => return .pure state
       | [message] =>
-      applyStep settings state
+          applyStep settings state
             (settings.component.transition state.component (.message message))
       | _ => throw "One browser binding selected more than one component message"
   | .task key task => continueTask settings state key task
 
+private def messageField (fields : Array (String × LeanWasm.Json.Value))
+    (name : String) : Except String LeanWasm.Json.Value :=
+  match fields.filter (·.1 == name) with
+  | #[(_, value)] => pure value
+  | #[] => throw s!"A component browser message requires field {name}"
+  | _ => throw s!"A component browser message field {name} occurs more than once"
+
 private def messageCodec (input : LeanWasm.Application.Codec Input) :
     LeanWasm.Application.Codec (Message effects Input Msg) where
   encode
-    | .binding source => source
+    | .binding generation source =>
+        "{\"kind\":\"binding\",\"generation\":" ++
+          LeanWasm.Wire.jsonString (toString generation) ++ ",\"value\":" ++ source ++ "}"
     | .receive value =>
         "{\"kind\":\"receive\",\"value\":" ++ input.encode value ++ "}"
     | .application _ | .task _ _ => "null"
@@ -229,12 +247,17 @@ private def messageCodec (input : LeanWasm.Application.Codec Input) :
     let value ← LeanWasm.Json.Parser.parse source
     match value with
     | .object fields =>
-        match fields.find? (fun field => field.1 == "kind") with
-        | some (_, .string "receive") =>
-            match fields.find? (fun field => field.1 == "value") with
-            | some (_, value) => return .receive (← input.decode value.encode)
-            | none => throw "A receive message requires a value"
-        | _ => return .binding source
+        match ← messageField fields "kind" with
+        | .string "binding" =>
+            let .string generation ← messageField fields "generation"
+              | throw "A binding generation must be a natural decimal string"
+            let some generation := generation.toNat?
+              | throw "A binding generation must be a natural decimal string"
+            return .binding generation (← messageField fields "value").encode
+        | .string "receive" =>
+            return .receive (← input.decode (← messageField fields "value").encode)
+        | .string kind => throw s!"Unsupported component browser message kind {kind}"
+        | _ => throw "A component browser message kind must be text"
     | _ => throw "A component browser message must be an object"
 
 private def subscriptions (state : State effects Input Props Model Msg) :
@@ -250,7 +273,35 @@ private def subscriptions (state : State effects Input Props Model Msg) :
       | .error error => return .application (active.source.failure error)
   }
 
-def description (settings : Settings effects Input Props Model Msg Output) :
+private def currentPresentedView (state : State effects Input Props Model Msg) :
+    Except String (PresentedView Msg) :=
+  match state.presentedViews.find? (·.generation == state.bindingGeneration) with
+  | some view => pure view
+  | none => throw "The current browser binding view is unavailable"
+
+def retainPresentedView (settings : Settings effects Input Props Model Msg Output)
+    {HostMessage HostOutput : Type}
+    (transition : LeanWasm.Application.Transition (State effects Input Props Model Msg)
+      HostMessage HostOutput) : Except String
+      (LeanWasm.Application.Transition (State effects Input Props Model Msg)
+        HostMessage HostOutput) := do
+  if settings.maxRetainedViews == 0 then
+    throw "The retained browser view limit must be positive"
+  let state := transition.model
+  let generation := state.bindingGeneration + 1
+  let entry : PresentedView Msg := {
+    generation
+    view := settings.component.view state.component.props state.component.state
+  }
+  let views := state.presentedViews.push entry
+  let overflow := views.size - settings.maxRetainedViews
+  return { transition with model := {
+    state with
+    bindingGeneration := generation
+    presentedViews := (views.toList.drop overflow).toArray
+  } }
+
+def transitionDescription (settings : Settings effects Input Props Model Msg Output) :
     LeanWasm.Application.Description (State effects Input Props Model Msg) Input
       (Message effects Input Msg) String Output where
   initCodec := settings.initCodec
@@ -259,12 +310,22 @@ def description (settings : Settings effects Input Props Model Msg Output) :
   outputCodec := settings.outputCodec
   init := activate settings
   update := update settings
-  view state := encodeViewText
-    (settings.component.view state.component.props state.component.state)
+  view state := do
+    let current ← currentPresentedView state
+    encodeViewText current.view
   subscriptions := subscriptions
   maxPendingEffects := settings.maxPendingEffects
   maxSubscriptions := settings.maxSubscriptions
   maxOutputsPerFrame := settings.maxOutputsPerFrame
+
+def description (settings : Settings effects Input Props Model Msg Output) :
+    LeanWasm.Application.Description (State effects Input Props Model Msg) Input
+      (Message effects Input Msg) String Output :=
+  let base := transitionDescription settings
+  { base with
+    init := fun input => base.init input >>= retainPresentedView settings
+    update := fun state message => base.update state message >>= retainPresentedView settings
+  }
 
 end Runtime
 

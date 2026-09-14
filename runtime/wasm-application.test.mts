@@ -15,8 +15,10 @@ const routes = {
   ],
 } as const;
 
-const view = decodeWasmApplicationView({
+const wireView = {
   html: { kind: "text", value: "Ready" },
+  bindingGeneration: "1",
+  maxRetainedViews: "1025",
   host: "#app",
   title: "Application",
   dialogs: [],
@@ -26,15 +28,24 @@ const view = decodeWasmApplicationView({
   preferenceKeys: [],
   modalBackground: "",
   modalBodyClass: "",
-});
+};
+const view = decodeWasmApplicationView(wireView);
 assert.equal(isWasmRouteAccepted(view.routes, "/"), true);
 assert.equal(isWasmRouteAccepted(view.routes, "/projects/42?tab=board"), true);
 assert.equal(isWasmRouteAccepted(view.routes, "/projects/"), false);
 assert.equal(isWasmRouteAccepted(view.routes, "/assets/icons/save.svg"), true);
 assert.equal(isWasmRouteAccepted(view.routes, "/settings"), false);
+assert.equal(view.bindingGeneration, "1");
+assert.equal(view.maxRetainedViews, 1025);
 assert.throws(() => decodeWasmApplicationView({
-  ...view,
+  ...wireView,
   routes: { kind: "patterns", patterns: [{ segments: [{ kind: "literal", value: "bad/path" }], allowRemainder: false }] },
+}));
+assert.throws(() => decodeWasmApplicationView({
+  ...wireView, bindingGeneration: "-1",
+}));
+assert.throws(() => decodeWasmApplicationView({
+  ...wireView, maxRetainedViews: "0",
 }));
 
 assert.deepEqual(decodeWasmClientCommand({ kind: "focus", selector: "#query" }),
