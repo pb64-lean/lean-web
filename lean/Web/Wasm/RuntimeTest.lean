@@ -43,6 +43,8 @@ private def interpreter : EffectInterpreter effects where
 inductive Msg where
   | cancel
   | unwatch
+  | burst
+  | tick
   | cancelled
   | completed (value : String)
   | changed (value : String)
@@ -68,6 +70,11 @@ private def component : Component effects Unit Nat Msg Unit (Html Msg) where
   update _ state
     | .cancel => { state, plan := .single (.cancel ⟨"work"⟩) }
     | .unwatch => { state, plan := .single (.removeSubscription ⟨"watch"⟩) }
+    | .burst => { state, plan := ⟨[
+        .start ⟨"first"⟩ { task := .pure .tick },
+        .start ⟨"second"⟩ { task := .pure .tick }
+      ]⟩ }
+    | .tick => .stay (state + 1)
     | .cancelled => .stay (state + 10)
     | .completed _ => .stay (state + 1)
     | .changed _ => .stay (state + 100)
@@ -109,6 +116,10 @@ private def runtimeChecks : IO Unit := do
   let completion ← IO.ofExcept (effect.resume (.success 1 .unit))
   let completed ← IO.ofExcept (description.update initial.model completion)
   assertEqual "task continuation remains in Lean" completed.model.component.state 1
+  let limited := Runtime.description { settings with maxImmediateMessages := 1 }
+  ensure (match limited.update initial.model (.application .burst) with
+    | .error _ => true
+    | .ok _ => false) "Immediate message budget was reused across sibling tasks"
 
 private def browserChecks : IO Unit := do
   let task ← IO.ofExcept (Browser.interpreter.task .monotonicNanos)

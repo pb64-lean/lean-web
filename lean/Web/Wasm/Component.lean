@@ -116,11 +116,15 @@ private def preparePlan (settings : Settings effects Input Props Model Msg Outpu
         prepared := { prepared with state := removeCurrent prepared.state }
   return prepared
 
-private partial def applyStep (settings : Settings effects Input Props Model Msg Output)
+private structure Applied (effects : EffectSig) (Input Props Model Msg Output : Type) where
+  transition : LeanWasm.Application.Transition (State effects Input Props Model Msg)
+    (Message effects Input Msg) Output
+  remaining : Nat
+
+private partial def applyStepWithFuel (settings : Settings effects Input Props Model Msg Output)
     (fuel : Nat) (state : State effects Input Props Model Msg)
     (step : Step effects (ComponentState Props Model) Msg Output) :
-    Except String (LeanWasm.Application.Transition (State effects Input Props Model Msg)
-      (Message effects Input Msg) Output) := do
+    Except String (Applied effects Input Props Model Msg Output) := do
   let prepared ← preparePlan settings { state with component := step.state } step.plan
   let mut transition : LeanWasm.Application.Transition (State effects Input Props Model Msg)
       (Message effects Input Msg) Output := {
@@ -134,21 +138,29 @@ private partial def applyStep (settings : Settings effects Input Props Model Msg
     if remaining == 0 then throw "Component immediate message limit exceeded"
     remaining := remaining - 1
     let next := settings.component.transition transition.model.component (.message message)
-    let result ← applyStep settings remaining transition.model next
+    let result ← applyStepWithFuel settings remaining transition.model next
+    remaining := result.remaining
     transition := {
-      model := result.model
-      effects := transition.effects ++ result.effects
-      cancelEffects := transition.cancelEffects ++ result.cancelEffects
-      outputs := transition.outputs ++ result.outputs
+      model := result.transition.model
+      effects := transition.effects ++ result.transition.effects
+      cancelEffects := transition.cancelEffects ++ result.transition.cancelEffects
+      outputs := transition.outputs ++ result.transition.outputs
     }
-  return transition
+  return { transition, remaining }
+
+private def applyStep (settings : Settings effects Input Props Model Msg Output)
+    (state : State effects Input Props Model Msg)
+    (step : Step effects (ComponentState Props Model) Msg Output) :
+    Except String (LeanWasm.Application.Transition (State effects Input Props Model Msg)
+      (Message effects Input Msg) Output) := do
+  return (← applyStepWithFuel settings settings.maxImmediateMessages state step).transition
 
 private def activate (settings : Settings effects Input Props Model Msg Output) (input : Input) :
     Except String (LeanWasm.Application.Transition (State effects Input Props Model Msg)
       (Message effects Input Msg) Output) :=
   let props := settings.input input
   let component := settings.component.initialState props
-  applyStep settings settings.maxImmediateMessages { input, component } {
+  applyStep settings { input, component } {
     state := component
     plan := settings.component.activate component.props component.state
   }
@@ -162,7 +174,7 @@ private def continueTask (settings : Settings effects Input Props Model Msg Outp
   let state := { state with tasks := withoutTask state.tasks key }
   match task with
   | .pure message =>
-      applyStep settings settings.maxImmediateMessages state
+      applyStep settings state
         (settings.component.transition state.component (.message message))
   | .request operation next => return {
       model := { state with tasks := state.tasks.push active }
@@ -174,17 +186,17 @@ private def update (settings : Settings effects Input Props Model Msg Output)
       (LeanWasm.Application.Transition (State effects Input Props Model Msg)
         (Message effects Input Msg) Output)
   | .application message =>
-      applyStep settings settings.maxImmediateMessages state
+      applyStep settings state
         (settings.component.transition state.component (.message message))
   | .receive input =>
       let state := { state with input }
-      applyStep settings settings.maxImmediateMessages state
+      applyStep settings state
         (settings.component.transition state.component (.props (settings.input input)))
   | .binding source => do
       match ← dispatchBinding (settings.component.view state.component.props state.component.state) source with
       | [] => return .pure state
       | [message] =>
-          applyStep settings settings.maxImmediateMessages state
+      applyStep settings state
             (settings.component.transition state.component (.message message))
       | _ => throw "One browser binding selected more than one component message"
   | .task key task => continueTask settings state key task
