@@ -457,8 +457,8 @@
     },
     "@@lean-wasm+//bazel/lean_wasm:extensions.bzl%lean_wasm": {
       "general": {
-        "bzlTransitiveDigest": "VbYBKSIu6Kc6oQrvPMgczxS3lAglVwNoYfqht62kFns=",
-        "usagesDigest": "kz3NamlCu1AuLcmKNIuYxpeotGvB0QZO9n9OvHYOIN8=",
+        "bzlTransitiveDigest": "90fN83imqViJmq3bLzKrMjO/4p8PYoYUYdWPjCxF2Pk=",
+        "usagesDigest": "JJ5/qDLiP/tMb+KLXFIk74gDfpbPGeUGcNtDDlKMxZk=",
         "recordedFileInputs": {},
         "recordedDirentsInputs": {},
         "envVariables": {},
@@ -472,7 +472,8 @@
                 "@@lean-wasm+//bazel/lean_wasm:patches/0002-emscripten-event-loop-stub-abi.patch",
                 "@@lean-wasm+//bazel/lean_wasm:patches/0003-emscripten-os-group-stub-abi.patch",
                 "@@lean-wasm+//bazel/lean_wasm:patches/0004-emscripten-temp-path-stub-abi.patch",
-                "@@lean-wasm+//bazel/lean_wasm:patches/0005-wasm-erased-argument-abi.patch"
+                "@@lean-wasm+//bazel/lean_wasm:patches/0005-wasm-erased-argument-abi.patch",
+                "@@lean-wasm+//bazel/lean_wasm:patches/0006-32bit-boxed-values.patch"
               ],
               "host_lean": "@@rules_lean++lean+lean4_toolchain//:bin/lean",
               "profile": "single_threaded"

@@ -41,10 +41,48 @@ private def controlInput :=
   "\"capabilities\":{\"draft\":\"text\",\"selection\":\"utf16\"}}," ++
   "\"inputType\":\"insertText\",\"data\":\"r\"}}"
 
+inductive ButtonState where
+  | ready
+  | saved
+  deriving DecidableEq
+
+inductive ButtonMsg where
+  | activate (state : ButtonState)
+  deriving DecidableEq
+
+private def buttonLabel : ButtonState → String
+  | .ready => "Save"
+  | .saved => "Saved"
+
+private def buttonBinding (state : ButtonState) : Html.EventBinding ButtonMsg := {
+    eventType := .click
+    policy := { preventDefault := true }
+    handle := fun _ => some (.activate state)
+  }
+
+private def button (state : ButtonState) : Html ButtonMsg :=
+  .element ⟨.html, "button"⟩ [] [] [buttonBinding state] [.text (buttonLabel state)]
+
+set_option maxRecDepth 100000 in
+theorem button_semantics_reach_wire (state : ButtonState) (encoded : Codec.Value)
+    (success : encodeViewValue (button state) = .ok encoded) :
+    buttonTextAndEvent? encoded =
+      some (buttonLabel state, bindingEventAddress "root" 0) := by
+  exact encodeViewValue_singleButton (buttonLabel state) (buttonBinding state) encoded success
+
+set_option maxRecDepth 100000 in
+theorem button_wire_event_reaches_same_handler (state : ButtonState) :
+    dispatchBindingInput (button state)
+      (.event (bindingEventAddress "root" 0) Browser.eventInputEmpty) = [.activate state] := by
+  exact dispatchBindingInput_singleButton (buttonBinding state) [.text (buttonLabel state)]
+    Browser.eventInputEmpty (.activate state) (by simp [buttonBinding, Browser.eventMessages])
+
 private def ensure (condition : Bool) (message : String) : IO Unit :=
   unless condition do throw (IO.userError message)
 
 def run : IO Unit := do
+  for state in [ButtonState.ready, .saved] do
+    let _ ← IO.ofExcept (encodeViewValue (button state))
   let encoded ← IO.ofExcept (encodeViewText view)
   ensure ((encoded.splitOn "root/0:event:0").length > 1 && (encoded.splitOn "root/1:control").length > 1)
     "Encoded view omitted binding addresses"
@@ -54,5 +92,8 @@ def run : IO Unit := do
     "Control input did not preserve its editing snapshot"
 
 end Web.Wasm.Test
+
+#print axioms Web.Wasm.Test.button_semantics_reach_wire
+#print axioms Web.Wasm.Test.button_wire_event_reaches_same_handler
 
 def main : IO Unit := Web.Wasm.Test.run

@@ -146,6 +146,14 @@ lean_library(
     ],
 )
 
+lean_test(
+    name = "wasm_test",
+    visibility = ["//:__pkg__"],
+    srcs = ["WasmTest.lean"],
+    strip_module_prefix = "examples",
+    deps = [":WasmProgram"],
+)
+
 lean_wasm_binary(
     name = "program_wasm",
     bundle_id = "lean-web.workspace",

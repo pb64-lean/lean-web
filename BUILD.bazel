@@ -42,6 +42,7 @@ lean_lsp_server(
         "//examples/Workspace:client_test",
         "//examples/Workspace:app_test",
         "//examples/Workspace:model_test",
+        "//examples/Workspace:wasm_test",
         "//integration/BenchmarkFixture:Program",
         "//integration/BenchmarkFixture:ssr_native",
         "//integration/BrowserFixture:Provider",
@@ -110,6 +111,7 @@ lean_lsp_server(
         "//lean/Web/Syntax:css_test",
         "//lean/Web/Test:web_test",
         "//lean/Web/Worker:worker_test",
+        "//lean/Web/Wasm:view_test",
     ],
 )
 

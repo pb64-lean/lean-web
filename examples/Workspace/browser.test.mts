@@ -57,7 +57,10 @@ for (const engine of ["chromium", "firefox", "webkit"] as const) {
         globalThis.harborPolicyErrors = [];
         document.addEventListener("securitypolicyviolation", event => harborPolicyErrors.push(event.violatedDirective));
       });
+      const wasmResponse = page.waitForResponse(response =>
+        new URL(response.url()).pathname.endsWith("/assets/program_wasm.wasm"));
       await ready(page, server.url + "/projects/1");
+      assert.equal((await wasmResponse).ok(), true);
       assert.equal(await page.locator("h1").textContent(), "Website redesign");
       assert.equal(await page.locator("[data-task-row]").count(), 6);
       await page.locator("#global-search").fill("homepage");

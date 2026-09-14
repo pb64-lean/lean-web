@@ -187,20 +187,52 @@ private def ownMessages (path : String) (view : Html Msg) (input : BindingInput)
       if bindingFormAddress path == address then (binding.handle payload).toList else []
   | _, _ => []
 
-private partial def bindingMessages (path : String) (view : Html Msg) (input : BindingInput) : List Msg :=
+private def bindingAddress : BindingInput → String
+  | .event address _ | .control address _ | .form address _ => address
+
+private def addressWithin (path address : String) : Bool :=
+  address == path || address.startsWith (path ++ "/") || address.startsWith (path ++ ":")
+
+private def bindingMessages (path : String) (view : Html Msg) (input : BindingInput) : List Msg :=
   let own := ownMessages path view input
-  own ++ match view with
+  if !own.isEmpty then own
+  else if !addressWithin path (bindingAddress input) then []
+  else match view with
     | .element _ _ _ _ children | .fragment children =>
-        children.mapIdx (fun index child => bindingMessages (bindingChildPath path index) child input) |>.flatten
+        children.attach.mapIdx
+          (fun index child => bindingMessages (bindingChildPath path index) child.val input) |>.flatten
     | .conditional _ condition whenTrue whenFalse =>
         bindingMessages (bindingChildPath path 0) (if condition then whenTrue else whenFalse) input
     | .keyed _ children =>
-        children.mapIdx (fun index child => bindingMessages (bindingChildPath path index) child.2 input) |>.flatten
+        children.attach.mapIdx
+          (fun index child => bindingMessages (bindingChildPath path index) child.val.2 input) |>.flatten
     | .component _ content | .located _ content | .control _ content | .form _ content =>
         bindingMessages (bindingChildPath path 0) content input
     | .text _ | .foreign _ | .raw _ => []
+termination_by sizeOf view
+decreasing_by
+  all_goals
+    first
+    | decreasing_tactic
+    | split <;> decreasing_tactic
+    | simp_wf
+      have h := List.sizeOf_lt_of_mem child.property
+      rcases child with ⟨child, hmem⟩
+      cases child <;> simp_all [Prod.mk.sizeOf_spec] <;> omega
+
+def dispatchBindingInput (view : Html Msg) (input : BindingInput) : List Msg :=
+  bindingMessages "root" view input
 
 def dispatchBinding (view : Html Msg) (text : String) : Except String (List Msg) := do
-  return bindingMessages "root" view (← decodeBindingInput text)
+  return dispatchBindingInput view (← decodeBindingInput text)
+
+theorem dispatchBindingInput_singleButton
+    (binding : Html.EventBinding Msg) (children : List (Html Msg)) (input : Browser.EventInput)
+    (message : Msg) (handled : Browser.eventMessages binding input = #[message]) :
+    dispatchBindingInput
+      (Html.element ⟨.html, "button"⟩ [] [] [binding] children)
+      (.event (bindingEventAddress "root" 0) input) =
+        [message] := by
+  simp [dispatchBindingInput, bindingMessages, ownMessages, handled]
 
 end Web.Wasm
