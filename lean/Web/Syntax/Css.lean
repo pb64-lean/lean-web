@@ -1,7 +1,6 @@
-import Lean
 import Css.Model
 
-open Lean Elab Term
+open Lean
 
 namespace Web.Syntax
 
@@ -14,7 +13,7 @@ scoped syntax "include" "(" term ")" : cssEntry
 scoped syntax (name := cssTerm) "css!" "{" sepBy(cssEntry, ";", ";", allowTrailingSep) "}" : term
 
 private def expandDeclarations (fields : Array (TSyntax `cssEntry)) :
-    TermElabM (Array (TSyntax `term)) :=
+    MacroM (Array (TSyntax `term)) :=
   fields.mapM fun field => withRef field do
     match field with
     | `(cssEntry| $name:ident := $value) =>
@@ -22,13 +21,12 @@ private def expandDeclarations (fields : Array (TSyntax `cssEntry)) :
         `(Web.Css.Property.set $property $value)
     | `(cssEntry| $kind:ident ($value)) =>
         if kind.getId != `declaration then
-          throwErrorAt kind "Expected declaration (value) or property := value"
+          Macro.throwErrorAt kind "Expected declaration (value) or property := value"
         pure value
-    | _ => throwErrorAt field "Expected a CSS declaration"
+    | _ => Macro.throwErrorAt field "Expected a CSS declaration"
 
-@[term_elab cssTerm] def elaborateCss : TermElab := fun stx expectedType => do
-  let `(css! {$nodes;*}) := stx | throwUnsupportedSyntax
-  let chunks ← nodes.getElems.mapM fun node => withRef node do
+private def elaborateCss (nodes : Array (TSyntax `cssEntry)) : MacroM (TSyntax `term) := do
+  let chunks ← nodes.mapM fun node => withRef node do
     match node with
     | `(cssEntry| $kind:ident ($value) {$children;*}) =>
         match kind.getId with
@@ -41,10 +39,12 @@ private def expandDeclarations (fields : Array (TSyntax `cssEntry)) :
         | `media => `([Web.Css.Rule.media $value (css! {$children;*})])
         | `supports => `([Web.Css.Rule.supports $value (css! {$children;*})])
         | `layer => `([Web.Css.Rule.layer $value (css! {$children;*})])
-        | _ => throwErrorAt kind "Expected rule, selectors, media, supports, or layer"
+        | _ => Macro.throwErrorAt kind "Expected rule, selectors, media, supports, or layer"
     | `(cssEntry| include ($rules)) => pure rules
-    | _ => throwErrorAt node "Expected a CSS rule or include (rules)"
-  let expanded ← `((List.flatten [$chunks,*] : Web.Css.Stylesheet))
-  withRef stx <| elabTerm expanded expectedType
+    | _ => Macro.throwErrorAt node "Expected a CSS rule or include (rules)"
+  `((List.flatten [$chunks,*] : Web.Css.Stylesheet))
+
+macro_rules
+  | `(css! {$nodes;*}) => elaborateCss nodes.getElems
 
 end Web.Syntax
