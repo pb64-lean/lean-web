@@ -63,8 +63,8 @@ test("native preview exits cleanly on SIGTERM and releases its listener", { time
   const server = await serveStatic(outputs.static);
   try {
     assert.equal((await wire(server, "/")).status, 200);
-    assert.deepEqual(await server.close(), { code: 0, signal: null });
-    assert.deepEqual(await server.close(), { code: 0, signal: null });
+    assert.deepEqual(await server.close(), { code: 0, signal: null, stderr: "" });
+    assert.deepEqual(await server.close(), { code: 0, signal: null, stderr: "" });
     await assert.rejects(wire(server, "/"));
   } finally { await server.close(); }
 });
