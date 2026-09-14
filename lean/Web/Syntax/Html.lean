@@ -145,18 +145,17 @@ private def element (name : TSyntax `term) (fields : Array (TSyntax `htmlField))
   let htmlElement := qualified `Web.Html.element
   `($htmlElement $name [$attributes,*] [$properties,*] [$events,*] [$children,*])
 
-private partial def positionAt (source : String) (stop cursor : String.Pos.Raw)
-    (line column : Nat) : Nat × Nat :=
-  if cursor.byteIdx >= stop.byteIdx || cursor.atEnd source then (line, column)
-  else
-    let character := cursor.get source
-    if character == '\n' then positionAt source stop (cursor.next source) (line + 1) 0
-    else positionAt source stop (cursor.next source) line (column + 1)
+private def positionAt (source : String) (stop : String.Pos.Raw) : Nat × Nat :=
+  let state := source.foldl (init := (0, 1, 0)) fun (byteIdx, line, column) character =>
+    if byteIdx >= stop.byteIdx then (byteIdx, line, column)
+    else if character == '\n' then (byteIdx + character.utf8Size, line + 1, 0)
+    else (byteIdx + character.utf8Size, line, column + 1)
+  (state.2.1, state.2.2)
 
 private def sourcePosition (stx : Syntax) : Nat × Nat :=
   match stx.getHeadInfo with
   | .original leading pos _ _ =>
-      positionAt leading.str pos 0 1 0
+      positionAt leading.str pos
   | _ => (0, 0)
 
 private def sourceFile : MacroM String := do

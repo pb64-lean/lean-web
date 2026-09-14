@@ -25,6 +25,11 @@ private def page (value : String) : Html Message := html! div [id := "root", opt
   keyed "items" {"a" => "A", "b" => {label 4}}
 }
 
+private def unicodeNode : Html Message := /- λ -/ html! div {}
+
+private def multilineNode : Html Message :=
+  html! div {}
+
 component! Counter where
   effects := EffectSig.empty
   props := Nat
@@ -130,6 +135,12 @@ def run : IO Unit := do
     assertEqual "source file" (source.file.endsWith "SyntaxTest.lean") true
     assertEqual "source line" (decide (source.line > 0)) true
   | _ => throw <| IO.userError "missing source metadata"
+  match unicodeNode, multilineNode with
+  | .located unicodeSource _, .located multilineSource _ =>
+    assertEqual "Unicode source column" unicodeSource.column 56
+    assertEqual "multiline source line" multilineSource.line (unicodeSource.line + 3)
+    assertEqual "multiline source column" multilineSource.column 8
+  | _, _ => throw <| IO.userError "missing source metadata"
   match (page "draft").interpret with
   | .element _ attributes _ _ (_ :: .element _ _ properties [binding] [] :: _) =>
     assertEqual "optional attribute absence" (attributes.map Html.Attribute.serializedValue) [some "root", none]
