@@ -8,6 +8,14 @@ export interface WasmViewOptions {
 
 type WireObject = { [name: string]: unknown };
 
+function selectionPayload(value: { start: number; stop: number | null; direction: string } | null): WireObject | null {
+  return value === null ? null : {
+    start: String(value.start),
+    stop: String(value.stop ?? value.start),
+    direction: value.direction,
+  };
+}
+
 function object(value: unknown, label: string): WireObject {
   if (value === null || typeof value !== "object" || Array.isArray(value)) throw new TypeError(`${label} must be an object`);
   return value as WireObject;
@@ -37,7 +45,7 @@ function eventPayload(snapshot: EventSnapshot): WireObject {
     inputType: snapshot.inputType,
     data: snapshot.data,
     compositionData: snapshot.data ?? "",
-    selection: snapshot.selection,
+    selection: selectionPayload(snapshot.selection),
   };
 }
 
@@ -45,6 +53,10 @@ function controlPayload(input: ControlObservation): WireObject {
   return {
     ...input,
     serial: String(input.serial),
+    snapshot: {
+      ...input.snapshot,
+      selection: selectionPayload(input.snapshot.selection),
+    },
   };
 }
 
@@ -63,7 +75,7 @@ function bindingInput(kind: string, binding: string, payload: unknown): string {
   return JSON.stringify({ kind, binding, payload });
 }
 
-export function decodeWasmView(source: string, send: WasmBindingSender, options: WasmViewOptions = {}): HostView {
+export function decodeWasmView(source: string | unknown, send: WasmBindingSender, options: WasmViewOptions = {}): HostView {
   if (typeof send !== "function") throw new TypeError("Wasm view input sender must be callable");
   const report = (error: unknown) => {
     try {
@@ -135,5 +147,5 @@ export function decodeWasmView(source: string, send: WasmBindingSender, options:
     }
     return result as unknown as HostView;
   };
-  return decode(JSON.parse(source));
+  return decode(typeof source === "string" ? JSON.parse(source) : source);
 }

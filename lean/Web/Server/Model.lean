@@ -143,7 +143,7 @@ def Response.validate (response : Response) (limits : Limits := {}) : Except Fai
     | _ => Failure.response
   let mut headers := response.headers
   for (name, value) in [("cache-control", "no-store"), ("x-content-type-options", "nosniff"), ("referrer-policy", "same-origin"),
-      ("content-security-policy", "default-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'")] do
+      ("content-security-policy", "default-src 'self'; script-src 'self' blob: 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'")] do
     if (headers.values name).isEmpty then headers := headers ++ [(name, value)]
   return { response with headers }
 

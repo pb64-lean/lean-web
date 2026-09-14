@@ -6,12 +6,18 @@ lean_library(
     name = "Wasm",
     srcs = [
         "Input.lean",
+        "Application.lean",
+        "Component.lean",
+        "Http.lean",
         "View.lean",
     ],
     strip_module_prefix = "lean/Web",
     deps = [
         "//lean/Web/Browser:Browser",
+        "//lean/Web/Browser/Application:Application",
         "//lean/Web/Codec",
+        "//lean/Web/Http",
+        "@lean-wasm//lean/LeanWasm:Application",
     ],
 )
 

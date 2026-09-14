@@ -139,6 +139,7 @@ ts_project(
         "timer-provider.mts",
         "tree.mts",
         "wasm-view.mts",
+        "wasm-application.mts",
     ],
     declaration = True,
     extends = "//:tsconfig",

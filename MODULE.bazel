@@ -32,6 +32,12 @@ git_override(
     remote = "https://github.com/pb64-lean/lean-process.git",
 )
 
+bazel_dep(name = "lean-wasm", version = "0.1.0")
+local_path_override(
+    module_name = "lean-wasm",
+    path = "../lean-wasm",
+)
+
 git_override(
     module_name = "http2-lean",
     commit = "4dfaa5686ccdc3e90251d7146496a9708d2752d1",
@@ -74,6 +80,26 @@ register_toolchains(
     "@lean4_toolchain//:all",
     dev_dependency = True,
 )
+
+wasm_runtime = use_extension(
+    "@lean-wasm//bazel/lean_wasm:extensions.bzl",
+    "lean_wasm",
+    dev_dependency = True,
+)
+wasm_runtime.runtime(
+    name = "lean_web_wasm_runtime",
+    host_lean = "@lean4_toolchain//:bin/lean",
+    nix_file = "@lean-wasm//bazel/lean_wasm:runtime.nix",
+    nix_file_deps = [
+        "@lean-wasm//bazel/lean_wasm:patches/0001-emscripten-pthreads-follow-multi-thread.patch",
+        "@lean-wasm//bazel/lean_wasm:patches/0002-emscripten-event-loop-stub-abi.patch",
+        "@lean-wasm//bazel/lean_wasm:patches/0003-emscripten-os-group-stub-abi.patch",
+        "@lean-wasm//bazel/lean_wasm:patches/0004-emscripten-temp-path-stub-abi.patch",
+        "@lean-wasm//bazel/lean_wasm:patches/0005-wasm-erased-argument-abi.patch",
+    ],
+)
+use_repo(wasm_runtime, "lean_web_wasm_runtime")
+register_toolchains("@lean_web_wasm_runtime//:toolchain", dev_dependency = True)
 
 node = use_extension("@rules_nodejs//nodejs:extensions.bzl", "node")
 node.toolchain(node_version = "22.16.0")

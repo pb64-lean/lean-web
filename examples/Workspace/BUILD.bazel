@@ -1,4 +1,5 @@
 load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
+load("@lean-wasm//bazel/lean_wasm:defs.bzl", "lean_wasm_binary")
 load("@rules_lean//lean:defs.bzl", "lean_library", "lean_test")
 load(
     "//bazel/lean_web:defs.bzl",
@@ -7,6 +8,8 @@ load(
     "lean_js_module",
     "lean_stylesheet",
     "static_site",
+    "wasm_browser_entry",
+    "wasm_static_site",
 )
 
 lean_library(
@@ -121,13 +124,48 @@ lean_stylesheet(
 )
 
 browser_entry(
-    name = "main",
+    name = "main_js",
     module = ":program",
     styles = [":styles"],
 )
 
 static_site(
+    name = "dist_js",
+    entry = ":main_js",
+    source_maps = True,
+    template = "page.html",
+)
+
+lean_library(
+    name = "WasmProgram",
+    srcs = ["Wasm.lean"],
+    strip_module_prefix = "examples",
+    deps = [
+        ":Main",
+        "//lean/Web/Wasm",
+    ],
+)
+
+lean_wasm_binary(
+    name = "program_wasm",
+    bundle_id = "lean-web.workspace",
+    capabilities = ["fetch"],
+    dispatch_function = "lean_web_workspace_dispatch",
+    dispatch_mode = "io",
+    entry_module = "Workspace.Wasm",
+    lean = ":WasmProgram",
+    uses_lean_api = False,
+)
+
+wasm_browser_entry(
+    name = "main",
+    bundle = ":program_wasm",
+    styles = [":styles"],
+)
+
+wasm_static_site(
     name = "dist",
+    bundle = ":program_wasm",
     entry = ":main",
     source_maps = True,
     template = "page.html",

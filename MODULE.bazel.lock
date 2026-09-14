@@ -455,6 +455,44 @@
         ]
       }
     },
+    "@@lean-wasm+//bazel/lean_wasm:extensions.bzl%lean_wasm": {
+      "general": {
+        "bzlTransitiveDigest": "VbYBKSIu6Kc6oQrvPMgczxS3lAglVwNoYfqht62kFns=",
+        "usagesDigest": "kz3NamlCu1AuLcmKNIuYxpeotGvB0QZO9n9OvHYOIN8=",
+        "recordedFileInputs": {},
+        "recordedDirentsInputs": {},
+        "envVariables": {},
+        "generatedRepoSpecs": {
+          "lean_web_wasm_runtime": {
+            "repoRuleId": "@@lean-wasm+//bazel/lean_wasm:repositories.bzl%lean_wasm_nix_runtime_repository",
+            "attributes": {
+              "nix_file": "@@lean-wasm+//bazel/lean_wasm:runtime.nix",
+              "nix_file_deps": [
+                "@@lean-wasm+//bazel/lean_wasm:patches/0001-emscripten-pthreads-follow-multi-thread.patch",
+                "@@lean-wasm+//bazel/lean_wasm:patches/0002-emscripten-event-loop-stub-abi.patch",
+                "@@lean-wasm+//bazel/lean_wasm:patches/0003-emscripten-os-group-stub-abi.patch",
+                "@@lean-wasm+//bazel/lean_wasm:patches/0004-emscripten-temp-path-stub-abi.patch",
+                "@@lean-wasm+//bazel/lean_wasm:patches/0005-wasm-erased-argument-abi.patch"
+              ],
+              "host_lean": "@@rules_lean++lean+lean4_toolchain//:bin/lean",
+              "profile": "single_threaded"
+            }
+          }
+        },
+        "recordedRepoMappingEntries": [
+          [
+            "",
+            "lean-wasm",
+            "lean-wasm+"
+          ],
+          [
+            "",
+            "lean4_toolchain",
+            "rules_lean++lean+lean4_toolchain"
+          ]
+        ]
+      }
+    },
     "@@pybind11_bazel+//:python_configure.bzl%extension": {
       "general": {
         "bzlTransitiveDigest": "c9ZWWeXeu6bctL4/SsY2otFWyeFN0JJ20+ymGyJZtWk=",

@@ -223,6 +223,41 @@ def static_site(name, entry, template, srcs = [], worker_entries = {}, source_ma
         **kwargs
     )
 
+def wasm_static_site(name, entry, bundle, template, srcs = [], worker_entries = {}, source_maps = False,
+                     publish_source_maps = False, hydration_schemas = [], public_assets = {}, **kwargs):
+    bundle_label = Label(bundle)
+    files = {
+        "module": bundle_label.name + ".mjs",
+        "wasm": bundle_label.name + ".wasm",
+        "types": bundle_label.name + ".d.mts",
+        "manifest": bundle_label.name + ".manifest.json",
+    }
+    assets = dict(public_assets)
+    internal = {"visibility": ["//visibility:private"]}
+    if "testonly" in kwargs:
+        internal["testonly"] = kwargs["testonly"]
+    for output_group, destination in files.items():
+        target = name + "_" + output_group
+        native.filegroup(
+            name = target,
+            srcs = [bundle],
+            output_group = output_group,
+            **internal
+        )
+        assets[":" + target] = "assets/" + destination
+    static_site(
+        name = name,
+        entry = entry,
+        template = template,
+        srcs = srcs,
+        worker_entries = worker_entries,
+        source_maps = source_maps,
+        publish_source_maps = publish_source_maps,
+        hydration_schemas = hydration_schemas,
+        public_assets = assets,
+        **kwargs
+    )
+
 def _static_preview_impl(name, visibility, site, args, env, **kwargs):
     native_binary(
         name = name,
