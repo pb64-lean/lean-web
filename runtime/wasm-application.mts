@@ -40,9 +40,23 @@ interface ApplicationView {
   readonly title: string;
   readonly dialogs: readonly DialogDescription[];
   readonly routeFocus: string;
+  readonly keyboardRules: readonly KeyboardRule[];
   readonly preferenceKeys: readonly string[];
   readonly modalBackground: string;
   readonly modalBodyClass: string;
+}
+
+interface KeyboardRule {
+  readonly keys: readonly string[];
+  readonly control: boolean | null;
+  readonly metaKey: boolean | null;
+  readonly alt: boolean | null;
+  readonly shift: boolean | null;
+  readonly editing: boolean | null;
+  readonly composing: boolean | null;
+  readonly repeated: boolean | null;
+  readonly preventDefault: boolean;
+  readonly stopPropagation: boolean;
 }
 
 interface ClientCommand {
@@ -71,7 +85,9 @@ function applicationView(input: unknown): ApplicationView {
     if (typeof field !== "string") throw new TypeError(`The Wasm application view field ${name} must be text`);
     return field;
   };
-  if (!Array.isArray(value.dialogs) || !Array.isArray(value.preferenceKeys)) throw new TypeError("The Wasm application view arrays are invalid");
+  if (!Array.isArray(value.dialogs) || !Array.isArray(value.keyboardRules) || !Array.isArray(value.preferenceKeys)) {
+    throw new TypeError("The Wasm application view arrays are invalid");
+  }
   const dialogs = value.dialogs.map((input, index) => {
     if (input === null || typeof input !== "object" || Array.isArray(input)) throw new TypeError(`Dialog ${index} must be an object`);
     const dialog = input as { [name: string]: unknown };
@@ -80,6 +96,20 @@ function applicationView(input: unknown): ApplicationView {
     }
     return dialog as unknown as DialogDescription;
   });
+  const keyboardRules = value.keyboardRules.map((input, index) => {
+    if (input === null || typeof input !== "object" || Array.isArray(input)) throw new TypeError(`Keyboard rule ${index} must be an object`);
+    const rule = input as { [name: string]: unknown };
+    if (!Array.isArray(rule.keys) || rule.keys.length === 0 || !rule.keys.every(key => typeof key === "string")) {
+      throw new TypeError(`Keyboard rule ${index} keys must be a nonempty text array`);
+    }
+    for (const name of ["control", "metaKey", "alt", "shift", "editing", "composing", "repeated"]) {
+      if (rule[name] !== null && typeof rule[name] !== "boolean") throw new TypeError(`Keyboard rule ${index} field ${name} must be boolean or null`);
+    }
+    for (const name of ["preventDefault", "stopPropagation"]) {
+      if (typeof rule[name] !== "boolean") throw new TypeError(`Keyboard rule ${index} field ${name} must be boolean`);
+    }
+    return rule as unknown as KeyboardRule;
+  });
   if (!value.preferenceKeys.every(item => typeof item === "string")) throw new TypeError("Preference keys must be text");
   return Object.freeze({
     html: value.html,
@@ -87,6 +117,7 @@ function applicationView(input: unknown): ApplicationView {
     title: text("title"),
     dialogs: Object.freeze(dialogs),
     routeFocus: text("routeFocus"),
+    keyboardRules: Object.freeze(keyboardRules),
     preferenceKeys: Object.freeze([...value.preferenceKeys] as string[]),
     modalBackground: text("modalBackground"),
     modalBodyClass: text("modalBodyClass"),
@@ -235,13 +266,24 @@ export async function startWasmBrowserApplication(
         event.preventDefault(); first.focus();
       }
     }
+    const keyboard = {
+      key: event.key, control: event.ctrlKey, metaKey: event.metaKey, alt: event.altKey,
+      shift: event.shiftKey, editing: Boolean((event.target as Element | null)?.closest?.("input,textarea,select,[contenteditable=true]")),
+      composing: event.isComposing, repeated: event.repeat,
+    };
+    const rule = currentView?.keyboardRules.find(candidate => candidate.keys.includes(keyboard.key) &&
+      (candidate.control === null || candidate.control === keyboard.control) &&
+      (candidate.metaKey === null || candidate.metaKey === keyboard.metaKey) &&
+      (candidate.alt === null || candidate.alt === keyboard.alt) &&
+      (candidate.shift === null || candidate.shift === keyboard.shift) &&
+      (candidate.editing === null || candidate.editing === keyboard.editing) &&
+      (candidate.composing === null || candidate.composing === keyboard.composing) &&
+      (candidate.repeated === null || candidate.repeated === keyboard.repeated));
+    if (rule?.preventDefault) event.preventDefault();
+    if (rule?.stopPropagation) event.stopPropagation();
     void client.dispatch({
       kind: "keyboard",
-      value: {
-        key: event.key, control: event.ctrlKey, metaKey: event.metaKey, alt: event.altKey,
-        shift: event.shiftKey, editing: Boolean((event.target as Element | null)?.closest?.("input,textarea,select,[contenteditable=true]")),
-        composing: event.isComposing, repeated: event.repeat,
-      },
+      value: keyboard,
     }).catch(report);
   };
   const releaseBrowser = () => {

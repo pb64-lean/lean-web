@@ -29,6 +29,39 @@ structure KeyboardResult (Msg : Type) where
   stopPropagation : Bool := false
   commands : Array (Command Msg) := #[]
 
+/-- Exact key names plus optional boolean constraints; `none` accepts either boolean value. -/
+structure KeyboardPattern where
+  keys : Array String
+  control : Option Bool := none
+  metaKey : Option Bool := none
+  alt : Option Bool := none
+  shift : Option Bool := none
+  editing : Option Bool := none
+  composing : Option Bool := none
+  repeated : Option Bool := none
+
+/-- The first matching rule supplies both immediate browser policy and the later Lean commands. -/
+structure KeyboardRule (Msg : Type) where
+  pattern : KeyboardPattern
+  result : KeyboardResult Msg
+
+private def matchesOption (expected : Option Bool) (actual : Bool) : Bool :=
+  expected.map (· == actual) |>.getD true
+
+def KeyboardPattern.matches (pattern : KeyboardPattern) (value : Keyboard) : Bool :=
+  pattern.keys.contains value.key &&
+    matchesOption pattern.control value.control &&
+    matchesOption pattern.metaKey value.metaKey &&
+    matchesOption pattern.alt value.alt &&
+    matchesOption pattern.shift value.shift &&
+    matchesOption pattern.editing value.editing &&
+    matchesOption pattern.composing value.composing &&
+    matchesOption pattern.repeated value.repeated
+
+def applyKeyboardRules (rules : Array (KeyboardRule Msg)) (value : Keyboard) :
+    Option (KeyboardResult Msg) :=
+  (rules.find? fun rule => rule.pattern.matches value).map KeyboardRule.result
+
 structure Dialog where
   key : String
   selector : String
@@ -48,7 +81,11 @@ structure Description (Props State Msg Output : Type) where
   preferenceKeys : Array String := #[]
   restorePreference : String → Option String → Array Msg := fun _ _ => #[]
   presentation : State → Presentation
-  keyboard : State → Keyboard → KeyboardResult Msg := fun _ _ => {}
+  /--
+  Keyboard handling is declarative so every host can apply cancellation while the native event is
+  active, before commands enter an asynchronous Lean queue.
+  -/
+  keyboardRules : State → Array (KeyboardRule Msg) := fun _ => #[]
   output : State → Output → Array (Command Msg) := fun _ _ => #[]
   modalBackground : String := ""
   modalBodyClass : String := ""
@@ -67,7 +104,7 @@ def restorePreference (app : Description Props State Msg Output) (key : String) 
   app.restorePreference key values[0]?
 def presentation (app : Description Props State Msg Output) (state : State) : Presentation := app.presentation state
 def onKeyboard (app : Description Props State Msg Output) (state : State) (value : Keyboard) : KeyboardResult Msg :=
-  app.keyboard state value
+  (applyKeyboardRules (app.keyboardRules state) value).getD {}
 def output (app : Description Props State Msg Output) (state : State) (value : Output) : Array (Command Msg) :=
   app.output state value
 def modalBackground (app : Description Props State Msg Output) : String := app.modalBackground

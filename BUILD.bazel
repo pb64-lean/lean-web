@@ -111,6 +111,7 @@ lean_lsp_server(
         "//lean/Web/Syntax:css_test",
         "//lean/Web/Test:web_test",
         "//lean/Web/Worker:worker_test",
+        "//lean/Web/Wasm:http_test",
         "//lean/Web/Wasm:view_test",
     ],
 )

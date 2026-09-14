@@ -18,6 +18,11 @@ private def headers (values : HttpLean.Headers) : Except String Std.Http.Headers
     result := result.insert name value
   return result
 
+private def retry : Remote.Retry → LeanWasm.Browser.FetchRetryMode
+  | .never => .never
+  | .read _ => .read
+  | .keyed _ => .keyed
+
 def hostCall (operation : Web.Http.Operation) : Except String LeanWasm.Browser.HostCall := do
   let _ ← operation.client.prepare operation.request
   let request : Std.Http.Request ByteArray := {
@@ -28,11 +33,22 @@ def hostCall (operation : Web.Http.Operation) : Except String LeanWasm.Browser.H
     }
     body := operation.request.body
   }
-  return .fetch { url := operation.request.url, request }
+  return .fetch {
+    url := operation.request.url
+    request
+    policy := some {
+      timeoutMs := operation.client.timeoutMs.toUInt64
+      cancellation := .abort
+      retry := retry operation.client.retry
+      attempts := operation.client.retry.attempts.toUInt32
+    }
+  }
 
 private def transportFailure (error : LeanWasm.Browser.HostError) : Remote.TransportFailure :=
   match error.code with
   | .cancelled | .disposed => .cancelled
+  | .timeout => .timeout
+  | .network => .network error.message
   | .malformed => .policy error.message
   | .unavailable | .invalidHandle | .hostException => .network error.message
 

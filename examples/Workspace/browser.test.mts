@@ -106,7 +106,17 @@ for (const engine of ["chromium", "firefox", "webkit"] as const) {
       await page.locator("[data-dialog]").waitFor({ state: "detached" });
       await page.getByRole("button", { name: "Publish the release notes", exact: true }).click();
       await page.getByRole("button", { name: "Delete", exact: true }).click();
-      await page.keyboard.press("Escape");
+      const escapePolicy = await page.locator('[data-dialog="delete"] button').first().evaluate(node => {
+        let propagated = false;
+        const listener = () => { propagated = true; };
+        window.addEventListener("keydown", listener, { once: true });
+        const event = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+        const accepted = node.dispatchEvent(event);
+        window.removeEventListener("keydown", listener);
+        return { accepted, defaultPrevented: event.defaultPrevented, propagated };
+      });
+      assert.deepEqual(escapePolicy, { accepted: false, defaultPrevented: true, propagated: false });
+      await page.locator('[data-dialog="delete"]').waitFor({ state: "detached" });
       assert.equal(await page.locator('[data-dialog="delete"]').count(), 0);
       assert.equal(await page.locator('[data-dialog="editor"]').count(), 1);
       await page.locator('[data-dialog="editor"] button:focus').waitFor();

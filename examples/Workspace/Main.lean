@@ -16,19 +16,45 @@ def presentation (model : Model) : Browser.Application.Presentation := {
     (if model.deleteCandidate.isSome then #[{
       key := "delete", selector := "[data-dialog=delete]", fallbackFocus := "h1" }] else #[]) }
 
-def keyboard (model : Model) (event : Browser.Application.Keyboard) : Browser.Application.KeyboardResult Msg := Id.run do
-  if event.composing || event.repeated then return {}
+def keyboardRules (model : Model) : Array (Browser.Application.KeyboardRule Msg) :=
   if model.editor.isSome || model.deleteCandidate.isSome then
-    if event.key == "Escape" then return {
-      preventDefault := true, stopPropagation := true
-      commands := #[.send (if model.deleteCandidate.isSome then .cancelDelete else .cancelEditor)] }
-    return {}
-  if (event.control || event.metaKey) && event.key.toLower == "k" then
-    return { preventDefault := true, commands := #[.focus "#global-search"] }
-  if event.editing || event.metaKey || event.control || event.alt then return {}
-  if event.key == "/" then return { preventDefault := true, commands := #[.focus "#global-search"] }
-  if event.key.toLower == "n" then return { preventDefault := true, commands := #[.send .newTask] }
-  return {}
+    #[{
+      pattern := { keys := #["Escape"], composing := some false, repeated := some false }
+      result := {
+        preventDefault := true
+        stopPropagation := true
+        commands := #[.send (if model.deleteCandidate.isSome then .cancelDelete else .cancelEditor)]
+      }
+    }]
+  else
+    let searchable (control metaKey : Bool) : Browser.Application.KeyboardRule Msg := {
+      pattern := {
+        keys := #["k", "K"]
+        control := some control
+        metaKey := some metaKey
+        composing := some false
+        repeated := some false
+      }
+      result := { preventDefault := true, commands := #[.focus "#global-search"] }
+    }
+    let plain (keys : Array String) (commands : Array (Browser.Application.Command Msg)) :
+        Browser.Application.KeyboardRule Msg := {
+      pattern := {
+        keys
+        control := some false
+        metaKey := some false
+        alt := some false
+        editing := some false
+        composing := some false
+        repeated := some false
+      }
+      result := { preventDefault := true, commands }
+    }
+    #[searchable true false, searchable false true,
+      plain #["/"] #[.focus "#global-search"], plain #["n", "N"] #[.send .newTask]]
+
+def keyboard (model : Model) (event : Browser.Application.Keyboard) : Browser.Application.KeyboardResult Msg :=
+  (Browser.Application.applyKeyboardRules (keyboardRules model) event).getD {}
 
 def application : Browser.Application.Description Props (ComponentState Props Model) Msg String where
   host := "#app"
@@ -39,7 +65,7 @@ def application : Browser.Application.Description Props (ComponentState Props Mo
   restorePreference key value :=
     if key == "harbor.layout" && value == some "board" then #[.setLayout "board"] else #[]
   presentation current := presentation current.state
-  keyboard current event := keyboard current.state event
+  keyboardRules current := keyboardRules current.state
   output _ value :=
     if value.startsWith "route:" then #[.navigate (String.ofList (value.toList.drop 6))]
     else if value.startsWith "layout:" then #[.store "harbor.layout" (String.ofList (value.toList.drop 7))]

@@ -26,19 +26,25 @@ def run : IO Unit := do
   equal "closed presentation" (presentation model).dialogs.size 0
   equal "nested dialog order" ((presentation nested).dialogs.map (·.key)) #["editor", "delete"]
   equal "new task shortcut" (actionNames (keyboard model (key "n"))) #["new"]
+  equal "uppercase new task shortcut" (actionNames (keyboard model (key "N"))) #["new"]
+  equal "new task shortcut prevents browser default" (keyboard model (key "n")).preventDefault true
   equal "editing does not trigger shortcut" (actionNames (keyboard model { key "n" with editing := true })) #[]
   equal "composition does not trigger shortcut" (actionNames (keyboard model { key "n" with composing := true })) #[]
   equal "repeat does not create another editor" (actionNames (keyboard model { key "n" with repeated := true })) #[]
   equal "control search works within inputs" (actionNames (keyboard model { key "k" with control := true, editing := true })) #["#global-search"]
+  equal "meta search works within inputs" (actionNames (keyboard model { key "K" with metaKey := true, editing := true })) #["#global-search"]
   equal "dialog suppresses search shortcut" (actionNames (keyboard editor { key "k" with control := true })) #[]
   equal "escape closes top dialog" (actionNames (keyboard nested (key "Escape"))) #["close-delete"]
   equal "escape closes editor" (actionNames (keyboard editor (key "Escape"))) #["close-editor"]
   equal "escape blocks propagation" (keyboard nested (key "Escape")).stopPropagation true
+  equal "escape prevents browser default" (keyboard nested (key "Escape")).preventDefault true
   equal "invalid stored preference ignored" (application.restorePreference "harbor.layout" (some "broken")).size 0
   equal "foreign preference ignored" (application.restorePreference "other" (some "board")).size 0
   equal "board preference restored" ((application.restorePreference "harbor.layout" (some "board")).map fun message =>
     match message with | .setLayout value => value | _ => "unexpected") #["board"]
   let current : ComponentState Props Model := ⟨⟨"/", "2028-02-09"⟩, model⟩
+  equal "application dispatch uses its keyboard rules"
+    (actionNames (Browser.Application.onKeyboard application current (key "n"))) #["new"]
   equal "navigation output becomes typed host command" ((application.output current "route:/tasks").map Browser.Application.commandKind) #["navigate"]
   equal "preference key owned by Lean" ((application.output current "layout:board").map Browser.Application.commandFirst) #["harbor.layout"]
 

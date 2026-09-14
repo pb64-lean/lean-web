@@ -23,6 +23,23 @@ structure Settings (Props Model Msg Output : Type) where
 
 private def boolText (value : Bool) : String := if value then "true" else "false"
 
+private def optionBoolText : Option Bool → String
+  | none => "null"
+  | some value => boolText value
+
+private def keyboardRule (value : Web.Browser.Application.KeyboardRule Msg) : String :=
+  let pattern := value.pattern
+  "{\"keys\":[" ++ String.intercalate "," (pattern.keys.toList.map LeanWasm.Wire.jsonString) ++ "]" ++
+    ",\"control\":" ++ optionBoolText pattern.control ++
+    ",\"metaKey\":" ++ optionBoolText pattern.metaKey ++
+    ",\"alt\":" ++ optionBoolText pattern.alt ++
+    ",\"shift\":" ++ optionBoolText pattern.shift ++
+    ",\"editing\":" ++ optionBoolText pattern.editing ++
+    ",\"composing\":" ++ optionBoolText pattern.composing ++
+    ",\"repeated\":" ++ optionBoolText pattern.repeated ++
+    ",\"preventDefault\":" ++ boolText value.result.preventDefault ++
+    ",\"stopPropagation\":" ++ boolText value.result.stopPropagation ++ "}"
+
 private def environmentCodec : LeanWasm.Application.Codec Environment where
   encode value :=
     "{\"path\":" ++ LeanWasm.Wire.jsonString value.path ++
@@ -177,6 +194,8 @@ private def encodeView
     ",\"title\":" ++ LeanWasm.Wire.jsonString presentation.title ++
     ",\"dialogs\":[" ++ String.intercalate "," (presentation.dialogs.toList.map dialog) ++ "]" ++
     ",\"routeFocus\":" ++ LeanWasm.Wire.jsonString application.routeFocus ++
+    ",\"keyboardRules\":[" ++ String.intercalate ","
+      ((application.keyboardRules state).toList.map keyboardRule) ++ "]" ++
     ",\"preferenceKeys\":[" ++ String.intercalate ","
       (application.preferenceKeys.toList.map LeanWasm.Wire.jsonString) ++ "]" ++
     ",\"modalBackground\":" ++ LeanWasm.Wire.jsonString application.modalBackground ++
@@ -206,7 +225,7 @@ def description (settings : Settings Props Model Msg Output) :
             Web.Browser.Application.Command.send
           finish base settings.application 1024 { state, commands }
       | .keyboard input =>
-          let result := settings.application.keyboard state input
+          let result := Web.Browser.Application.onKeyboard settings.application state input
           finish base settings.application 1024 { state, commands := result.commands.toList }
     view := fun state => return encodeView settings.application (← base.view state) state
     subscriptions := fun state => (base.subscriptions state).map mapSubscription
