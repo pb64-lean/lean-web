@@ -41,6 +41,7 @@ for (const { engine, directory, execution } of configurations) {
     await page.goto(server.url + "/");
     await page.locator("#clock-ready").filter({ hasText: /^true$/ }).waitFor();
     assert.equal(await page.locator("#fixture").getAttribute("data-runtime"), execution);
+    assert.equal(await page.evaluate(() => localStorage.getItem("lean-web.configuration-boundary")), "ready");
 
     await page.locator("#draft").fill("draft 🦀é");
     await page.locator("#draft-value").filter({ hasText: /^draft 🦀é$/ }).waitFor();

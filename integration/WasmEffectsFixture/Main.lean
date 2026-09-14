@@ -68,6 +68,10 @@ inductive Msg where
   | navigate (path : String)
   | failed (message : String)
 
+inductive Output where
+  | navigate (path : String)
+  | configurationBoundary
+
 private def clock : Task effects Msg :=
   (Web.Wasm.Browser.monotonicNanos.bind fun result => .pure <| match result with
     | .ok _ => .clockReady
@@ -164,8 +168,11 @@ private def view (environment : Wasm.Application.Environment) (model : Model) : 
   }
 
 private def update (_ : Wasm.Application.Environment) (model : Model) : Msg →
-    Step effects Model Msg String
-  | .clockReady => .stay { model with clockReady := true }
+    Step effects Model Msg Output
+  | .clockReady => {
+      state := { model with clockReady := true }
+      outputs := List.replicate 1025 .configurationBoundary
+    }
   | .timerFinished => .stay model
   | .timerCancelled => .stay { model with cancellations := model.cancellations + 1 }
   | .replaceTimer => { state := model, plan := .single (.start ⟨"timer"⟩ timerStart) }
@@ -203,10 +210,10 @@ private def update (_ : Wasm.Application.Environment) (model : Model) : Msg →
       plan := .single (.cancel ⟨"race"⟩)
     }
   | .edit input => .stay { model with draft := Forms.reduce {} model.draft input }
-  | .navigate path => { state := model, outputs := [path] }
+  | .navigate path => { state := model, outputs := [.navigate path] }
   | .failed message => .stay { model with error := message }
 
-def component : Component effects Wasm.Application.Environment Model Msg String (Html Msg) where
+def component : Component effects Wasm.Application.Environment Model Msg Output (Html Msg) where
   init environment := { path := environment.path }
   receive _ environment model := .stay { model with path := environment.path }
   update := update
@@ -219,7 +226,7 @@ def routes : Wasm.Application.RoutePolicy := .patterns #[
 ]
 
 def application : Browser.Application.Description Wasm.Application.Environment
-    (ComponentState Wasm.Application.Environment Model) Msg String where
+    (ComponentState Wasm.Application.Environment Model) Msg Output where
   host := "#app"
   props := fun environment => {
     path := environment.path
@@ -229,13 +236,16 @@ def application : Browser.Application.Description Wasm.Application.Environment
   }
   route := routes.accepts
   presentation _ := { title := "Generic Wasm effects" }
-  output _ path := #[.navigate path]
+  output _
+    | .navigate path => #[.navigate path]
+    | .configurationBoundary => #[.store "lean-web.configuration-boundary" "ready"]
 
-def settings : Wasm.Application.Settings effects Wasm.Application.Environment Model Msg String where
+def settings : Wasm.Application.Settings effects Wasm.Application.Environment Model Msg Output where
   component := component
   interpreter := Wasm.EffectInterpreter.sum Wasm.Browser.interpreter Wasm.Browser.Events.interpreter
   application := application
   routes := routes
   props := id
+  maxOutputsPerFrame := 1030
 
 end Web.Integration.WasmEffectsFixture
