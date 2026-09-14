@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
@@ -69,4 +71,50 @@ test("a downstream browser entry bundles the SDK runtime, stylesheet, and assets
   assert.ok(sources.includes("web:///runtime/application.mjs"));
   assert.ok(sources.includes("web:///styles.css"));
   assert.ok(sources.every(source => source.startsWith("web:///") || source.startsWith("lean:///")));
+});
+
+test("the public Wasm application rules produce a site served by native Lean", async () => {
+  const root = new URL("./wasm_dist/", import.meta.url);
+  const assets = JSON.parse(await readFile(new URL("manifests/assets.json", root), "utf8")) as {
+    entry: string;
+    workers: {[name: string]: string};
+    assets: {path: string}[];
+  };
+  const html = await readFile(new URL("public/index.html", root), "utf8");
+  assert.ok(html.includes(assets.entry));
+  assert.ok(html.includes("Downstream application"));
+  assert.equal(Object.keys(assets.workers).length, 1);
+  assert.ok(assets.assets.some(asset => asset.path.endsWith(".wasm")));
+
+  const preview = spawn(process.env.DOWNSTREAM_WASM_PREVIEW!, [process.env.DOWNSTREAM_WASM_SITE!, "0"], {
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let output = "", errors = "";
+  preview.stderr.on("data", chunk => { errors += chunk; });
+  try {
+    const url = await new Promise<string>((resolve, reject) => {
+      const timeout = setTimeout(() => reject(new Error("Native preview startup timed out: " + errors)), 15000);
+      preview.once("exit", code => {
+        clearTimeout(timeout);
+        reject(new Error("Native preview exited " + code + ": " + errors));
+      });
+      preview.stdout.on("data", chunk => {
+        output += chunk;
+        const line = output.split("\n")[0];
+        if (!output.includes("\n")) return;
+        clearTimeout(timeout);
+        resolve(line);
+      });
+    });
+    const response = await fetch(url + "/");
+    assert.equal(response.status, 200);
+    assert.match(await response.text(), /Downstream application/);
+  } finally {
+    if (preview.exitCode === null) {
+      const exited = once(preview, "exit");
+      preview.kill("SIGTERM");
+      await exited;
+    }
+  }
+  assert.equal(errors, "");
 });

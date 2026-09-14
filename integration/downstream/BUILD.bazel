@@ -3,10 +3,12 @@ load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
 load(
     "@lean_web//bazel/lean_web:defs.bzl",
     "browser_entry",
+    "lean_document",
     "lean_js_module",
     "lean_stylesheet",
     "static_preview",
     "static_site",
+    "wasm_application",
 )
 load("@lean_web_npm//:defs.bzl", "npm_link_all_packages")
 load("@rules_lean//lean:defs.bzl", "lean_library", "lean_lsp_server", "lean_test")
@@ -69,8 +71,14 @@ js_test(
         ":browser_test_ts",
         ":dist",
         ":styles",
+        ":wasm_dist",
+        ":wasm_preview",
     ],
     entry_point = "browser.test.mjs",
+    env = {
+        "DOWNSTREAM_WASM_PREVIEW": "$(rootpath :wasm_preview)",
+        "DOWNSTREAM_WASM_SITE": "$(rootpath :wasm_dist)",
+    },
 )
 
 lean_stylesheet(
@@ -97,6 +105,27 @@ static_site(
 static_preview(
     name = "preview",
     site = ":dist",
+)
+
+lean_document(
+    name = "wasm_page",
+    declaration = "Downstream.page",
+    imports = ["BrowserFixture"],
+    deps = [":BrowserFixture"],
+)
+
+wasm_application(
+    name = "wasm_dist",
+    bundle_id = "lean-web.downstream",
+    declaration = "Downstream.wasmSettings",
+    deps = [":BrowserFixture"],
+    imports = ["BrowserFixture"],
+    template = ":wasm_page",
+)
+
+static_preview(
+    name = "wasm_preview",
+    site = ":wasm_dist",
 )
 
 ts_project(

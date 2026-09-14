@@ -29,6 +29,8 @@ def component : Web.Component Web.EffectSig.empty Unit Unit Unit Empty (Web.Html
   update _ _ _ := .stay ()
   view _ _ := html! span [] { "Downstream application" }
 
+def routes : Web.Wasm.Application.RoutePolicy := .patterns #[{ segments := #[] }]
+
 def appInit (props : Unit) := component.initialState props
 def appView (state : Web.ComponentState Unit Unit) := component.view state.props state.state
 def appActivate (state : Web.ComponentState Unit Unit) := component.activate state.props state.state
@@ -38,8 +40,17 @@ def appReceive (state : Web.ComponentState Unit Unit) (props : Unit) := componen
 def application : Web.Browser.Application.Description Unit (Web.ComponentState Unit Unit) Unit Empty where
   host := "#app"
   props _ := ()
-  route _ := true
+  route := routes.accepts
   presentation _ := { title := "Downstream application" }
+
+def wasmSettings : Web.Wasm.Application.Settings Web.EffectSig.empty Unit Unit Unit Empty where
+  component := component
+  interpreter := Web.Wasm.EffectInterpreter.empty
+  application := application
+  routes := routes
+
+def page : Web.Render.Document :=
+  Web.Render.Document.application "Downstream application" "app"
 
 open Web.Css
 

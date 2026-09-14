@@ -15,6 +15,12 @@ local_path_override(
     path = "../..",
 )
 
+bazel_dep(name = "lean-wasm", version = "0.1.0")
+local_path_override(
+    module_name = "lean-wasm",
+    path = "../../../lean-wasm",
+)
+
 typescript = use_extension("@aspect_rules_ts//ts:extensions.bzl", "typescript")
 typescript.deps(version_from = "@lean_web//:package.json")
 use_repo(typescript, "npm_typescript")
@@ -68,5 +74,30 @@ use_repo(lean, "lean4_toolchain")
 
 register_toolchains(
     "@lean4_toolchain//:all",
+    dev_dependency = True,
+)
+
+wasm_runtime = use_extension(
+    "@lean-wasm//bazel/lean_wasm:extensions.bzl",
+    "lean_wasm",
+    dev_dependency = True,
+)
+wasm_runtime.runtime(
+    name = "lean_web_downstream_wasm_runtime",
+    host_lean = "@lean4_toolchain//:bin/lean",
+    nix_file = "@lean-wasm//bazel/lean_wasm:runtime.nix",
+    nix_file_deps = [
+        "@lean-wasm//bazel/lean_wasm:patches/0001-emscripten-pthreads-follow-multi-thread.patch",
+        "@lean-wasm//bazel/lean_wasm:patches/0002-emscripten-event-loop-stub-abi.patch",
+        "@lean-wasm//bazel/lean_wasm:patches/0003-emscripten-os-group-stub-abi.patch",
+        "@lean-wasm//bazel/lean_wasm:patches/0004-emscripten-temp-path-stub-abi.patch",
+        "@lean-wasm//bazel/lean_wasm:patches/0005-wasm-erased-argument-abi.patch",
+        "@lean-wasm//bazel/lean_wasm:patches/0006-32bit-boxed-values.patch",
+    ],
+)
+use_repo(wasm_runtime, "lean_web_downstream_wasm_runtime")
+
+register_toolchains(
+    "@lean_web_downstream_wasm_runtime//:toolchain",
     dev_dependency = True,
 )
