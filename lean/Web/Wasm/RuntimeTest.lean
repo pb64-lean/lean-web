@@ -45,6 +45,9 @@ inductive Msg where
   | unwatch
   | burst
   | tick
+  | replaceEffects
+  | startFirst
+  | startSecond
   | cancelled
   | completed (value : String)
   | changed (value : String)
@@ -75,6 +78,15 @@ private def component : Component effects Unit Nat Msg Unit (Html Msg) where
         .start ⟨"second"⟩ { task := .pure .tick }
       ]⟩ }
     | .tick => .stay (state + 1)
+    | .replaceEffects => { state, plan := ⟨[
+        .start ⟨"first-ready"⟩ { task := .pure .startFirst },
+        .start ⟨"second-ready"⟩ { task := .pure .startSecond }
+      ]⟩ }
+    | .startFirst | .startSecond => { state, plan := .single (.start ⟨"replacement"⟩ {
+        task := (Task.perform (effects := effects) .delay).bind fun result => .pure <| match result with
+          | .ok value => .completed value
+          | .error error => .failed error
+      }) }
     | .cancelled => .stay (state + 10)
     | .completed _ => .stay (state + 1)
     | .changed _ => .stay (state + 100)
@@ -120,6 +132,10 @@ private def runtimeChecks : IO Unit := do
   ensure (match limited.update initial.model (.application .burst) with
     | .error _ => true
     | .ok _ => false) "Immediate message budget was reused across sibling tasks"
+  let replaced ← IO.ofExcept (description.update initial.model (.application .replaceEffects))
+  assertEqual "same-transition replacement emits one final effect" replaced.effects.size 1
+  assertEqual "same-transition replacement does not cancel an unissued effect"
+    replaced.cancelEffects #[]
 
 private def browserChecks : IO Unit := do
   let task ← IO.ofExcept (Browser.interpreter.task .monotonicNanos)

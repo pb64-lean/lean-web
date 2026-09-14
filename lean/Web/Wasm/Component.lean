@@ -121,6 +121,28 @@ private structure Applied (effects : EffectSig) (Input Props Model Msg Output : 
     (Message effects Input Msg) Output
   remaining : Nat
 
+private def mergeTransition
+    (left right : LeanWasm.Application.Transition (State effects Input Props Model Msg)
+      (Message effects Input Msg) Output) :
+    LeanWasm.Application.Transition (State effects Input Props Model Msg)
+      (Message effects Input Msg) Output := Id.run do
+  let mut effects := left.effects
+  let mut cancellations := left.cancelEffects
+  for key in right.cancelEffects do
+    let queued := effects.any (·.key == key)
+    effects := effects.filter (·.key != key)
+    if !queued && !cancellations.contains key then
+      cancellations := cancellations.push key
+  for effect in right.effects do
+    effects := effects.filter (·.key != effect.key)
+    effects := effects.push effect
+  return {
+    model := right.model
+    effects
+    cancelEffects := cancellations
+    outputs := left.outputs ++ right.outputs
+  }
+
 private partial def applyStepWithFuel (settings : Settings effects Input Props Model Msg Output)
     (fuel : Nat) (state : State effects Input Props Model Msg)
     (step : Step effects (ComponentState Props Model) Msg Output) :
@@ -140,12 +162,7 @@ private partial def applyStepWithFuel (settings : Settings effects Input Props M
     let next := settings.component.transition transition.model.component (.message message)
     let result ← applyStepWithFuel settings remaining transition.model next
     remaining := result.remaining
-    transition := {
-      model := result.transition.model
-      effects := transition.effects ++ result.transition.effects
-      cancelEffects := transition.cancelEffects ++ result.transition.cancelEffects
-      outputs := transition.outputs ++ result.transition.outputs
-    }
+    transition := mergeTransition transition result.transition
   return { transition, remaining }
 
 private def applyStep (settings : Settings effects Input Props Model Msg Output)
