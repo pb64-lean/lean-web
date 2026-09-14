@@ -74,7 +74,7 @@ def _wasm_browser_entry_impl(ctx):
     wasm_runtime = _find_source(ctx.attr._wasm_runtime, "index.mjs")
     configuration = json.encode(_relative(output, ctx.file.configuration))
     styles = "\n".join(["import %s;" % json.encode(_relative(output, style)) for style in ctx.files.styles])
-    startup = """const hostSelector = %s;
+    startup = """const hostSelector = configuration.host;
 const host = document.querySelector(hostSelector);
 if (host === null) throw new Error(`The Lean application host ${hostSelector} is missing`);
 host.setAttribute("aria-busy", "true");
@@ -89,7 +89,7 @@ const startupFailure = error => {
   message.textContent = `Unable to start application: ${error instanceof Error ? error.message : String(error)}`;
   host.replaceChildren(message);
 };
-""" % json.encode(ctx.attr.host)
+"""
     if ctx.attr.execution == "worker":
         source = """import configuration from %s;
 import { startWasmBrowserApplication } from %s;
@@ -225,7 +225,6 @@ _wasm_browser_entry = rule(
         "bundle": attr.label(mandatory = True, providers = [LeanWasmBundleInfo]),
         "configuration": attr.label(mandatory = True, allow_single_file = [".json"]),
         "execution": attr.string(default = "main", values = ["main", "worker"]),
-        "host": attr.string(default = "#app"),
         "styles": attr.label_list(allow_files = [".css"]),
         "worker_name": attr.string(default = "application"),
         "_runtime": attr.label(default = Label("//runtime:wasm-application.mjs"), allow_single_file = True),
@@ -271,7 +270,7 @@ _wasm_worker_entry = rule(
     },
 )
 
-def wasm_browser_entry(name, bundle, configuration, styles = [], execution = "main", worker_name = "application", **kwargs):
+def _make_wasm_browser_entry(name, bundle, configuration, styles = [], execution = "main", worker_name = "application", **kwargs):
     _wasm_browser_entry(
         name = name,
         bundle = bundle,
@@ -427,7 +426,6 @@ def wasm_application(
         template,
         styles = [],
         execution = "worker",
-        host = "#app",
         bundle_id = "",
         capabilities = [],
         source_maps = False,
@@ -492,12 +490,11 @@ def wasm_application(
         **internal
     )
     worker_name = "application"
-    wasm_browser_entry(
+    _make_wasm_browser_entry(
         name = name + "_entry",
         bundle = ":" + name + "_bundle",
         configuration = ":" + name + "_configuration",
         execution = execution,
-        host = host,
         styles = styles,
         worker_name = worker_name,
         **internal

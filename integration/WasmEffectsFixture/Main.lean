@@ -227,7 +227,7 @@ def routes : Wasm.Application.RoutePolicy := .patterns #[
 
 def application : Browser.Application.Description Wasm.Application.Environment
     (ComponentState Wasm.Application.Environment Model) Msg Output where
-  host := "#app"
+  host := "#wasm-effects-root"
   props := fun environment => {
     path := environment.path
     year := environment.year

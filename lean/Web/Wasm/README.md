@@ -89,9 +89,14 @@ static_preview(
 
 The default `execution = "worker"` runs the Lean dispatcher in a module worker.
 Set `execution = "main"` when the application must run the dispatcher on the
-window thread. The `host` selector must identify the mount element emitted by
-the Lean document. Source maps are generated only when `source_maps = True` and
-are included in the public site only when `publish_source_maps = True`.
+window thread. `application.host` must identify the mount element emitted by
+the Lean document; the generated host reads that selector from the same Lean
+settings declaration. Source maps are generated only when `source_maps = True`
+and are included in the public site only when `publish_source_maps = True`.
+
+`Web.Wasm.Application.Environment.runtime` contains the loaded runtime metadata.
+Set `Settings.props` when application props need that extended environment; the
+default adapter supplies the base `Web.Browser.Application.Environment`.
 
 Build and serve the generated directory with the native Lean preview server:
 

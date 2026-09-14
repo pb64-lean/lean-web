@@ -252,7 +252,7 @@ private def configurationChecks : IO Unit := do
   let configured : Application.Settings effects Unit Nat Msg Unit := {
     component, interpreter
     application := {
-      host := "#app", props := fun _ => (), route := fun _ => true
+      host := "#configuration-root", props := fun _ => (), route := fun _ => true
       presentation := fun _ => { title := "Configured" }
     }
     routes := .any
@@ -265,6 +265,8 @@ private def configurationChecks : IO Unit := do
   let .object values ← IO.ofExcept (LeanWasm.Json.Parser.parse source)
     | throw (IO.userError "Application configuration must be a JSON object")
   let get := fun name => (values.find? (·.1 == name)).map (fun pair => pair.2.encode)
+  assertEqual "Application host reaches browser configuration"
+    (get "host") (some "\"#configuration-root\"")
   assertEqual "Input limit permits UTF-8 expansion" (get "maxInputBytes") (some "4000")
   assertEqual "Output limit permits UTF-8 expansion" (get "maxOutputBytes") (some "8000")
   assertEqual "Host parser permits UTF-16 expansion" (get "maxJsonChars") (some "4000")

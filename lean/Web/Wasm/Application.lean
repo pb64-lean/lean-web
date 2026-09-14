@@ -129,8 +129,9 @@ def configuration (settings : Settings effects Props Model Msg Output) : Except 
   ]
   if values.any (fun (_, value) => value > 9007199254740991) then
     throw "Browser application limits must be safe JavaScript integers"
-  return "{" ++ String.intercalate "," (values.map fun (name, value) =>
-    LeanWasm.Wire.jsonString name ++ ":" ++ toString value) ++ "}"
+  return "{\"host\":" ++ LeanWasm.Wire.jsonString settings.application.host ++ "," ++
+    String.intercalate "," (values.map fun (name, value) =>
+      LeanWasm.Wire.jsonString name ++ ":" ++ toString value) ++ "}"
 
 private def boolText (value : Bool) : String := if value then "true" else "false"
 

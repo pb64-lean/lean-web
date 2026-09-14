@@ -129,7 +129,7 @@ for (const { engine, directory, execution } of configurations) {
     await page.locator("#replace-timer").click();
     await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: false })));
     await page.locator("#fixture").waitFor({ state: "detached" });
-    assert.equal(await page.locator("#app").textContent(), "");
+    assert.equal(await page.locator("#wasm-effects-root").textContent(), "");
     assert.deepEqual(pageErrors, []);
     assert.deepEqual(requestFailures, []);
   });
