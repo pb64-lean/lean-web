@@ -5,6 +5,7 @@ load(
     "//bazel/lean_web:defs.bzl",
     "browser_entry",
     "browser_test",
+    "lean_document",
     "lean_js_module",
     "lean_stylesheet",
     "static_site",
@@ -123,6 +124,20 @@ lean_stylesheet(
     deps = [":Styles"],
 )
 
+lean_library(
+    name = "Page",
+    srcs = ["Page.lean"],
+    strip_module_prefix = "examples",
+    deps = ["//lean/Web/Render"],
+)
+
+lean_document(
+    name = "page",
+    declaration = "Web.Examples.Workspace.document",
+    imports = ["Workspace.Page"],
+    deps = [":Page"],
+)
+
 browser_entry(
     name = "main_js",
     module = ":program",
@@ -133,7 +148,7 @@ static_site(
     name = "dist_js",
     entry = ":main_js",
     source_maps = True,
-    template = "page.html",
+    template = ":page",
 )
 
 lean_library(
@@ -176,7 +191,7 @@ wasm_static_site(
     bundle = ":program_wasm",
     entry = ":main",
     source_maps = True,
-    template = "page.html",
+    template = ":page",
     visibility = ["//examples/Workspace/Server:__subpackages__"],
 )
 
