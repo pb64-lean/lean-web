@@ -167,7 +167,12 @@ private def renderBody (options : Options) : BodyItem → Except Diagnostic Stri
 def application (title root : String) (metadata : List Metadata := []) : Web.Render.Document := {
   title
   metadata := .viewport :: metadata
-  body := [.mount { id := root }, .entry]
+  body := [.mount {
+    id := root
+    children := [
+      .element ⟨.html, "p"⟩ [.text ⟨none, "role"⟩ (some "status")] [] [] [.text "Loading application…"]
+    ]
+  }, .entry]
 }
 
 def renderTemplate (page : Web.Render.Document) (options : Options := {}) : Except Diagnostic String := do

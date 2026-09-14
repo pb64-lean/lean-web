@@ -1,0 +1,106 @@
+load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
+load("@rules_lean//lean:defs.bzl", "lean_library", "lean_test")
+load("//bazel/lean_web:defs.bzl", "browser_test", "lean_document", "lean_stylesheet", "static_preview", "wasm_application")
+
+lean_library(
+    name = "Model",
+    srcs = ["Model.lean"],
+    strip_module_prefix = "examples",
+    deps = ["//lean/Web/Forms"],
+)
+
+lean_test(
+    name = "model_test",
+    srcs = ["ModelTest.lean"],
+    strip_module_prefix = "examples",
+    deps = [":Model"],
+    visibility = ["//:__pkg__"],
+)
+
+lean_library(
+    name = "App",
+    srcs = ["View.lean", "App.lean"],
+    strip_module_prefix = "examples",
+    deps = [":Model", "//lean/Web/Forms:Controls", "//lean/Web/Syntax", "//lean/Web/Wasm", "@lean-wasm//lean/LeanWasm:Conformance"],
+)
+
+lean_library(
+    name = "Main",
+    srcs = ["Main.lean"],
+    strip_module_prefix = "examples",
+    deps = [":App", "//lean/Web/Wasm"],
+    visibility = ["//:__pkg__"],
+)
+
+lean_library(
+    name = "Styles",
+    srcs = ["Styles.lean"],
+    strip_module_prefix = "examples",
+    deps = ["//lean/Web/Css"],
+    visibility = ["//:__pkg__"],
+)
+
+lean_stylesheet(
+    name = "styles",
+    declaration = "Web.Examples.Counter.styles",
+    imports = ["Counter.Styles"],
+    deps = [":Styles"],
+)
+
+lean_library(
+    name = "Page",
+    srcs = ["Page.lean"],
+    strip_module_prefix = "examples",
+    deps = ["//lean/Web/Render"],
+    visibility = ["//:__pkg__"],
+)
+
+lean_document(
+    name = "page",
+    declaration = "Web.Examples.Counter.page",
+    imports = ["Counter.Page"],
+    deps = [":Page"],
+)
+
+wasm_application(
+    name = "dist",
+    imports = ["Counter.Main"],
+    declaration = "Web.Examples.Counter.settings",
+    deps = [":Main"],
+    template = ":page",
+    styles = [":styles"],
+    bundle_id = "lean-web.counter",
+    capabilities = ["dom", "monotonic-clock"],
+)
+
+static_preview(
+    name = "serve",
+    site = ":dist",
+    args = ["--host", "0.0.0.0"],
+)
+
+ts_project(
+    name = "browser_test_ts",
+    testonly = True,
+    srcs = ["browser.test.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        "//:node_modules/@types/node",
+        "//:node_modules/playwright-core",
+        "//runtime/Test:browser",
+    ],
+)
+
+browser_test(
+    name = "browser_test",
+    size = "large",
+    src = "browser.test.mjs",
+    data = [":browser_test_ts", ":serve", ":dist", "//runtime/Test:browser"],
+    env = {
+        "LEAN_WEB_COUNTER_SERVER": "$(rootpath :serve)",
+        "LEAN_WEB_COUNTER_SITE": "$(rootpath :dist)",
+    },
+)
