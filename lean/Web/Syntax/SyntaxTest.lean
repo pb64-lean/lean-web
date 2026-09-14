@@ -53,6 +53,10 @@ example (value : String) :
       Html.Tree.element ⟨.html, "div"⟩ [.text ⟨none, "id"⟩ (some value)] [] [] [.text "text"] := by
   simp [Html.interpret]
 
+example : (html! section { p { "Text", br }, input [type := "text"] } : Html Message).interpret =
+    (html! section [] { p [] { "Text", br [] {} }, input [type := "text"] {} } : Html Message).interpret := by
+  simp [Html.interpret]
+
 /-- error: Unknown HTML element 'misspelled'; use custom (elementName) for an explicit extension or namespace -/
 #guard_msgs in
 #check (html! misspelled [] {} : Html Message)

@@ -1,7 +1,4 @@
-import Lean
-import Html.Model
-
-open Lean Elab Term
+open Lean
 
 namespace Web.Syntax
 
@@ -12,8 +9,13 @@ declare_syntax_cat htmlKeyedChild
 scoped syntax str : htmlNode
 scoped syntax "{" term "}" : htmlNode
 scoped syntax ident "[" htmlField,* "]" "{" htmlNode,* "}" : htmlNode
+scoped syntax ident "{" htmlNode,* "}" : htmlNode
+scoped syntax ident "[" htmlField,* "]" : htmlNode
+scoped syntax ident : htmlNode
 scoped syntax "section" "[" htmlField,* "]" "{" htmlNode,* "}" : htmlNode
+scoped syntax "section" "{" htmlNode,* "}" : htmlNode
 scoped syntax "custom" "(" term ")" "[" htmlField,* "]" "{" htmlNode,* "}" : htmlNode
+scoped syntax "custom" "(" term ")" "{" htmlNode,* "}" : htmlNode
 scoped syntax "fragment" "{" htmlNode,* "}" : htmlNode
 scoped syntax str "=>" htmlNode : htmlKeyedChild
 scoped syntax "keyed" str "{" htmlKeyedChild,* "}" : htmlNode
@@ -58,22 +60,29 @@ private def htmlElements : List String :=
    "tbody", "td", "template", "textarea", "tfoot", "th", "thead", "time", "title", "tr",
    "track", "u", "ul", "var", "video", "wbr"]
 
-private def namedElement (name : TSyntax `ident) : TermElabM (TSyntax `term) := do
+private def qualified (name : Name) : TSyntax `ident := ⟨mkIdent name⟩
+
+private def namedElement (name : TSyntax `ident) : MacroM (TSyntax `term) := do
   let value := name.getId.toString
   if !htmlElements.contains value then
-    throwErrorAt name "Unknown HTML element '{value}'; use custom (elementName) for an explicit extension or namespace"
+    Macro.throwErrorAt name s!"Unknown HTML element '{value}'; use custom (elementName) for an explicit extension or namespace"
   let literal := Syntax.mkStrLit value
-  `((⟨Web.Html.Namespace.html, $literal⟩ : Web.Html.ElementName))
+  let html := qualified `Web.Html.Namespace.html
+  let elementName := qualified `Web.Html.ElementName
+  `((⟨$html, $literal⟩ : $elementName))
 
-private def namedEvent (name : TSyntax `ident) : TermElabM (TSyntax `term) := do
+private def namedEvent (name : TSyntax `ident) : MacroM (TSyntax `term) := do
   let value := name.getId.toString
   if !["click", "submit", "input", "beforeInput", "change", "keyDown", "keyUp", "focus", "blur",
       "compositionStart", "compositionUpdate", "compositionEnd"].contains value then
-    throwErrorAt name "Unknown event '{value}'; use event (binding) for an explicit extension"
+    Macro.throwErrorAt name s!"Unknown event '{value}'; use event (binding) for an explicit extension"
   pure ⟨mkIdentFrom name (`Web.Html.EventType ++ name.getId)⟩
 
 private def expandFields (fields : Array (TSyntax `htmlField)) :
-    TermElabM (Array (TSyntax `term) × Array (TSyntax `term) × Array (TSyntax `term)) := do
+    MacroM (Array (TSyntax `term) × Array (TSyntax `term) × Array (TSyntax `term)) := do
+  let attributeText := qualified `Web.Html.Attribute.text
+  let attributeBoolean := qualified `Web.Html.Attribute.boolean
+  let eventBinding := qualified `Web.Html.EventBinding
   let mut attributes := #[]
   let mut properties := #[]
   let mut events := #[]
@@ -81,47 +90,47 @@ private def expandFields (fields : Array (TSyntax `htmlField)) :
   for field in fields do
     let (category, key, value) ← match field with
       | `(htmlField| class := $value) =>
-        pure ("attribute", "class", ← `(Web.Html.Attribute.text ⟨none, "class"⟩ (some $value)))
+        pure ("attribute", "class", ← `($attributeText ⟨none, "class"⟩ (some $value)))
       | `(htmlField| for := $value) =>
-        pure ("attribute", "for", ← `(Web.Html.Attribute.text ⟨none, "for"⟩ (some $value)))
+        pure ("attribute", "for", ← `($attributeText ⟨none, "for"⟩ (some $value)))
       | `(htmlField| open := $value) =>
-        pure ("attribute", "open", ← `(Web.Html.Attribute.boolean ⟨none, "open"⟩ $value))
+        pure ("attribute", "open", ← `($attributeBoolean ⟨none, "open"⟩ $value))
       | `(htmlField| $name:ident := $value) =>
         let key := name.getId.toString
         let literal := Syntax.mkStrLit key
         if booleanAttributes.contains key then
-          pure ("attribute", key, ← `(Web.Html.Attribute.boolean ⟨none, $literal⟩ $value))
+          pure ("attribute", key, ← `($attributeBoolean ⟨none, $literal⟩ $value))
         else if textAttributes.contains key then
-          pure ("attribute", key, ← `(Web.Html.Attribute.text ⟨none, $literal⟩ (some $value)))
-        else throwErrorAt name "Unknown attribute '{key}'; use attr \"name\" := value or attribute (value) for an explicit extension"
+          pure ("attribute", key, ← `($attributeText ⟨none, $literal⟩ (some $value)))
+        else Macro.throwErrorAt name s!"Unknown attribute '{key}'; use attr \"name\" := value or attribute (value) for an explicit extension"
       | `(htmlField| optional $name:ident := $value) =>
         let key := name.getId.toString
         if !textAttributes.contains key then
-          throwErrorAt name "Optional attributes require a known textual name"
-        pure ("attribute", key, ← `(Web.Html.Attribute.text ⟨none, $(Syntax.mkStrLit key)⟩ $value))
+          Macro.throwErrorAt name "Optional attributes require a known textual name"
+        pure ("attribute", key, ← `($attributeText ⟨none, $(Syntax.mkStrLit key)⟩ $value))
       | `(htmlField| prop $name:ident := $value) =>
         let key := name.getId.toString
         if !["value", "checked", "selected", "disabled", "readOnly", "tabIndex"].contains key then
-          throwErrorAt name "Unknown property '{key}'; use property (value) for an explicit extension"
+          Macro.throwErrorAt name s!"Unknown property '{key}'; use property (value) for an explicit extension"
         let constructor := mkIdentFrom name (`Web.Html.Property ++ name.getId)
         pure ("property", key, ← `($constructor $value))
       | `(htmlField| on $name:ident := $handler) =>
         let eventType ← namedEvent name
-        pure ("event", name.getId.toString, ← `(({ eventType := $eventType, handle := $handler } : Web.Html.EventBinding _)))
+        pure ("event", name.getId.toString, ← `(({ eventType := $eventType, handle := $handler } : $eventBinding _)))
       | `(htmlField| on $name:ident with $policy := $handler) =>
         let eventType ← namedEvent name
-        pure ("event", name.getId.toString, ← `(({ eventType := $eventType, policy := $policy, handle := $handler } : Web.Html.EventBinding _)))
+        pure ("event", name.getId.toString, ← `(({ eventType := $eventType, policy := $policy, handle := $handler } : $eventBinding _)))
       | `(htmlField| attr $name:str := $value) =>
-        pure ("attribute", name.getString, ← `(Web.Html.Attribute.text ⟨none, $name⟩ (some $value)))
+        pure ("attribute", name.getString, ← `($attributeText ⟨none, $name⟩ (some $value)))
       | `(htmlField| boolAttr $name:str := $value) =>
-        pure ("attribute", name.getString, ← `(Web.Html.Attribute.boolean ⟨none, $name⟩ $value))
+        pure ("attribute", name.getString, ← `($attributeBoolean ⟨none, $name⟩ $value))
       | `(htmlField| attribute ($value)) => pure ("attribute", "", value)
       | `(htmlField| property ($value)) => pure ("property", "", value)
       | `(htmlField| event ($value)) => pure ("event", "", value)
-      | _ => throwUnsupportedSyntax
+      | _ => Macro.throwErrorAt field "Unsupported HTML field"
     if key != "" then
       let identity := category ++ ":" ++ key.toLower
-      if seen.contains identity then throwErrorAt field "Duplicate {category} '{key}'"
+      if seen.contains identity then Macro.throwErrorAt field s!"Duplicate {category} '{key}'"
       seen := identity :: seen
     match category with
     | "attribute" => attributes := attributes.push value
@@ -130,40 +139,81 @@ private def expandFields (fields : Array (TSyntax `htmlField)) :
   pure (attributes, properties, events)
 
 private def element (name : TSyntax `term) (fields : Array (TSyntax `htmlField))
-    (children : Array (TSyntax `htmlNode)) : TermElabM (TSyntax `term) := do
+    (children : Array (TSyntax `htmlNode)) : MacroM (TSyntax `term) := do
   let (attributes, properties, events) ← expandFields fields
   let children ← children.mapM fun child => `(html! $child)
-  `(Web.Html.element $name [$attributes,*] [$properties,*] [$events,*] [$children,*])
+  let htmlElement := qualified `Web.Html.element
+  `($htmlElement $name [$attributes,*] [$properties,*] [$events,*] [$children,*])
 
-@[term_elab htmlTerm] def elaborateHtml : TermElab := fun stx expectedType => do
-  let `(html! $node) := stx | throwUnsupportedSyntax
+private partial def positionAt (source : String) (stop cursor : String.Pos.Raw)
+    (line column : Nat) : Nat × Nat :=
+  if cursor.byteIdx >= stop.byteIdx || cursor.atEnd source then (line, column)
+  else
+    let character := cursor.get source
+    if character == '\n' then positionAt source stop (cursor.next source) (line + 1) 0
+    else positionAt source stop (cursor.next source) line (column + 1)
+
+private def sourcePosition (stx : Syntax) : Nat × Nat :=
+  match stx.getHeadInfo with
+  | .original leading pos _ _ =>
+      positionAt leading.str pos 0 1 0
+  | _ => (0, 0)
+
+private def sourceFile : MacroM String := do
+  let context : Macro.Context ← read
+  let moduleName := match context.quotContext with
+    | .str (.num parentName _) "_hygCtx" => parentName
+    | name => name
+  pure ((moduleName.toString (escape := false)).replace "." "/" ++ ".lean")
+
+private def elaborateHtml (node : TSyntax `htmlNode) : MacroM (TSyntax `term) := do
   let expanded ← match node with
-    | `(htmlNode| $value:str) => `(Web.Html.text $value)
+    | `(htmlNode| $value:str) =>
+      let htmlText := qualified `Web.Html.text
+      `($htmlText $value)
     | `(htmlNode| {$value}) => pure value
     | `(htmlNode| $name:ident [$fields,*] {$children,*}) =>
       element (← namedElement name) fields.getElems children.getElems
+    | `(htmlNode| $name:ident {$children,*}) =>
+      element (← namedElement name) #[] children.getElems
+    | `(htmlNode| $name:ident [$fields,*]) =>
+      element (← namedElement name) fields.getElems #[]
+    | `(htmlNode| $name:ident) => element (← namedElement name) #[] #[]
     | `(htmlNode| section [$fields,*] {$children,*}) =>
-      element (← `((⟨Web.Html.Namespace.html, "section"⟩ : Web.Html.ElementName))) fields.getElems children.getElems
+      let html := qualified `Web.Html.Namespace.html
+      let elementName := qualified `Web.Html.ElementName
+      element (← `((⟨$html, "section"⟩ : $elementName))) fields.getElems children.getElems
+    | `(htmlNode| section {$children,*}) =>
+      let html := qualified `Web.Html.Namespace.html
+      let elementName := qualified `Web.Html.ElementName
+      element (← `((⟨$html, "section"⟩ : $elementName))) #[] children.getElems
     | `(htmlNode| custom ($name) [$fields,*] {$children,*}) =>
       element name fields.getElems children.getElems
+    | `(htmlNode| custom ($name) {$children,*}) =>
+      element name #[] children.getElems
     | `(htmlNode| fragment {$children,*}) =>
       let children ← children.getElems.mapM fun child => `(html! $child)
-      `(Web.Html.fragment [$children,*])
+      let htmlFragment := qualified `Web.Html.fragment
+      `($htmlFragment [$children,*])
     | `(htmlNode| keyed $identity:str {$entries,*}) =>
       let mut seen : List String := []
       let mut pairs := #[]
       for entry in entries.getElems do
-        let `(htmlKeyedChild| $key:str => $child) := entry | throwUnsupportedSyntax
-        if seen.contains key.getString then throwErrorAt key "Duplicate key '{key.getString}'"
+        let `(htmlKeyedChild| $key:str => $child) := entry | Macro.throwErrorAt entry "Unsupported keyed child"
+        if seen.contains key.getString then Macro.throwErrorAt key s!"Duplicate key '{key.getString}'"
         seen := key.getString :: seen
         pairs := pairs.push (← `(($key, html! $child)))
-      `(Web.Html.keyed $identity [$pairs,*])
-    | _ => throwUnsupportedSyntax
-  let file := Syntax.mkStrLit (← getFileName)
-  let position := (← getFileMap).toPosition (node.raw.getPos?.getD 0)
-  let line := Syntax.mkNumLit (toString position.line)
-  let column := Syntax.mkNumLit (toString position.column)
-  let located ← `(Web.Html.located ⟨$file, $line, $column⟩ $expanded)
-  withRef node <| elabTerm located expectedType
+      let htmlKeyed := qualified `Web.Html.keyed
+      `($htmlKeyed $identity [$pairs,*])
+    | _ => Macro.throwErrorAt node "Unsupported HTML syntax"
+  let file := Syntax.mkStrLit (← sourceFile)
+  let position := sourcePosition node
+  let line := Syntax.mkNumLit (toString position.1)
+  let column := Syntax.mkNumLit (toString position.2)
+  let htmlLocated := qualified `Web.Html.located
+  `($htmlLocated ⟨$file, $line, $column⟩ $expanded)
+
+macro_rules
+  | `(html! $node:htmlNode) => elaborateHtml node
 
 end Web.Syntax
