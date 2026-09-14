@@ -45,6 +45,8 @@ structure Settings (effects : EffectSig) (Input Props Model Msg Output : Type) w
   maxOutputsPerFrame : Nat := 1024
   maxImmediateMessages : Nat := 1024
   maxRetainedViews : Nat := 1025
+  maxInputChars : Nat := 16 * 1024 * 1024
+  maxFrameChars : Nat := 16 * 1024 * 1024
 
 private def withoutTask (tasks : Array (ActiveTask Msg)) (key : OperationKey) :
     Array (ActiveTask Msg) :=
@@ -322,6 +324,8 @@ def transitionDescription (settings : Settings effects Input Props Model Msg Out
   maxSubscriptions := settings.maxSubscriptions
   maxRetainedBindings := settings.maxRetainedBindings
   maxOutputsPerFrame := settings.maxOutputsPerFrame
+  maxInputChars := settings.maxInputChars
+  maxFrameChars := settings.maxFrameChars
 
 def description (settings : Settings effects Input Props Model Msg Output) :
     LeanWasm.Application.Description (State effects Input Props Model Msg) Input

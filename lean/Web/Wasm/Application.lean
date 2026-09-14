@@ -101,6 +101,36 @@ structure Settings (effects : EffectSig) (Props Model Msg Output : Type) where
   maxImmediateMessages : Nat := 1024
   maxApplicationMessages : Nat := 1024
   maxRetainedViews : Nat := 1025
+  maxInputChars : Nat := 16 * 1024 * 1024
+  maxFrameChars : Nat := 16 * 1024 * 1024
+
+/-- Browser limits derived at build time from the application settings. -/
+def configuration (settings : Settings effects Props Model Msg Output) : Except String String := do
+  if settings.maxRetainedViews < 2 then
+    throw "Browser applications require at least two retained views"
+  if settings.maxInputChars == 0 || settings.maxFrameChars == 0 then
+    throw "Browser application input and frame limits must be positive"
+  let inputBytes := 4 * settings.maxInputChars
+  let outputBytes := 4 * settings.maxFrameChars
+  if inputBytes > 4294967295 || outputBytes > 4294967295 then
+    throw "Browser application byte limits must fit wasm32"
+  let queued := settings.maxRetainedViews - 1
+  -- Lean counts Unicode scalars, JavaScript counts UTF-16 units, and workers encode JSON in UTF-8.
+  let values : List (String × Nat) := [
+    ("maxInputBytes", inputBytes),
+    ("maxOutputBytes", outputBytes),
+    ("maxMessageBytes", 8 * max settings.maxInputChars settings.maxFrameChars + 65536),
+    ("maxJsonChars", 2 * settings.maxFrameChars),
+    ("maxSubscriptions", max 1 settings.maxSubscriptions),
+    ("maxEffects", max 1 settings.maxPendingEffects),
+    ("maxOutputs", max 1 settings.maxOutputsPerFrame),
+    ("maxQueuedCommands", queued),
+    ("maxWaitingCompletions", max 1 (settings.maxPendingEffects + queued))
+  ]
+  if values.any (fun (_, value) => value > 9007199254740991) then
+    throw "Browser application limits must be safe JavaScript integers"
+  return "{" ++ String.intercalate "," (values.map fun (name, value) =>
+    LeanWasm.Wire.jsonString name ++ ":" ++ toString value) ++ "}"
 
 private def boolText (value : Bool) : String := if value then "true" else "false"
 
@@ -380,6 +410,8 @@ def description (settings : Settings effects Props Model Msg Output) :
     maxOutputsPerFrame := settings.maxOutputsPerFrame
     maxImmediateMessages := settings.maxImmediateMessages
     maxRetainedViews := settings.maxRetainedViews
+    maxInputChars := settings.maxInputChars
+    maxFrameChars := settings.maxFrameChars
   }
   let base := Runtime.transitionDescription runtimeSettings
   {
@@ -413,6 +445,8 @@ def description (settings : Settings effects Props Model Msg Output) :
     maxSubscriptions := settings.maxSubscriptions
     maxRetainedBindings := settings.maxRetainedBindings
     maxOutputsPerFrame := settings.maxOutputsPerFrame
+    maxInputChars := settings.maxInputChars
+    maxFrameChars := settings.maxFrameChars
   }
 
 def create (settings : Settings effects Props Model Msg Output) : IO

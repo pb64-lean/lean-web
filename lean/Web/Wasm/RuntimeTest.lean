@@ -248,11 +248,43 @@ private def routeChecks : IO Unit := do
   ensure (match invalid.validate with | .error _ => true | .ok _ => false)
     "Invalid route literal was accepted"
 
+private def configurationChecks : IO Unit := do
+  let configured : Application.Settings effects Unit Nat Msg Unit := {
+    component, interpreter
+    application := {
+      host := "#app", props := fun _ => (), route := fun _ => true
+      presentation := fun _ => { title := "Configured" }
+    }
+    routes := .any
+    maxOutputsPerFrame := 1500
+    maxRetainedViews := 33
+    maxInputChars := 1000
+    maxFrameChars := 2000
+  }
+  let source ← IO.ofExcept (Application.configuration configured)
+  let .object values ← IO.ofExcept (LeanWasm.Json.Parser.parse source)
+    | throw (IO.userError "Application configuration must be a JSON object")
+  let get := fun name => (values.find? (·.1 == name)).map (fun pair => pair.2.encode)
+  assertEqual "Input limit permits UTF-8 expansion" (get "maxInputBytes") (some "4000")
+  assertEqual "Output limit permits UTF-8 expansion" (get "maxOutputBytes") (some "8000")
+  assertEqual "Host parser permits UTF-16 expansion" (get "maxJsonChars") (some "4000")
+  assertEqual "Worker limit includes encoded envelope" (get "maxMessageBytes") (some "81536")
+  assertEqual "Custom output limit reaches host configuration" (get "maxOutputs") (some "1500")
+  assertEqual "Queue fits retained views" (get "maxQueuedCommands") (some "32")
+  let description := Application.description configured
+  assertEqual "Lean input limit is retained" description.maxInputChars 1000
+  assertEqual "Lean frame limit is retained" description.maxFrameChars 2000
+  ensure (!(Application.configuration { configured with maxInputChars := 1073741824 }).isOk)
+    "Configuration allowed input bytes beyond wasm32"
+  ensure (!(Application.configuration { configured with maxRetainedViews := 1 }).isOk)
+    "Configuration allowed a queue larger than retained views"
+
 def run : IO Unit := do
   runtimeChecks
   bindingChecks
   browserChecks
   routeChecks
+  configurationChecks
 
 end Web.Wasm.RuntimeTest
 
