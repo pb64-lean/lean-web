@@ -11,7 +11,7 @@ def htmlKind : Html Msg → String
   | .conditional .. => "conditional"
   | .keyed .. => "keyed"
   | .component .. => "component"
-  | .foreign _ => "foreign"
+  | .foreign _ _ => "foreign"
   | .raw _ => "raw"
   | .located .. => "located"
   | .control .. => "control"
@@ -23,7 +23,7 @@ def htmlText : Html Msg → String
 
 def htmlTag : Html Msg → String
   | .element name .. => name.localName
-  | .foreign boundary => boundary.host.localName
+  | .foreign boundary _ => boundary.host.localName
   | .raw boundary => boundary.host.localName
   | _ => ""
 
@@ -35,7 +35,7 @@ private def namespaceUri : Html.Namespace → String
 
 def htmlNamespace : Html Msg → String
   | .element name .. => namespaceUri name.space
-  | .foreign boundary => namespaceUri boundary.host.space
+  | .foreign boundary _ => namespaceUri boundary.host.space
   | .raw boundary => namespaceUri boundary.host.space
   | _ => ""
 
@@ -52,7 +52,7 @@ def htmlKeys : Html Msg → Array String
 
 def htmlIdentity : Html Msg → String
   | .conditional identity .. | .keyed identity _ => identity
-  | .foreign boundary => boundary.identity
+  | .foreign boundary _ => boundary.identity
   | .raw boundary => boundary.identity
   | .control binding _ => binding.identity
   | .form binding _ => binding.identity
@@ -75,18 +75,18 @@ def htmlComponentKey : Html Msg → String
   | _ => ""
 
 def htmlAdapter : Html Msg → String
-  | .foreign boundary => boundary.adapter
+  | .foreign boundary _ => boundary.adapter
   | _ => ""
 
 def htmlAttributes : Html Msg → Array Html.Attribute
   | .element _ attributes .. => attributes.toArray
-  | .foreign boundary => boundary.attributes.toArray
+  | .foreign boundary _ => boundary.attributes.toArray
   | .raw boundary => boundary.attributes.toArray
   | _ => #[]
 
 def htmlProperties : Html Msg → Array Html.Property
   | .element _ _ properties .. => properties.toArray
-  | .foreign boundary => boundary.properties.toArray
+  | .foreign boundary _ => boundary.properties.toArray
   | _ => #[]
 
 def htmlEvents : Html Msg → Array (Html.EventBinding Msg)

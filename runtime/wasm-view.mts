@@ -227,7 +227,16 @@ export function decodeWasmView(source: string | unknown, send: WasmBindingSender
       }) } as unknown as HostView;
     }
     if (kind === "component" || kind === "located") return { ...view, view: decode(view.view) } as HostView;
-    if (kind === "foreign" || kind === "raw") return view as unknown as HostView;
+    if (kind === "foreign") {
+      const binding = view.binding;
+      if (binding !== null && typeof binding !== "string") throw new TypeError("Foreign binding must be text or null");
+      const { binding: _, ...fields } = view;
+      return { ...fields, ...(typeof binding === "string" ? { handler(value: unknown) {
+        deliver("foreign", binding, value);
+        return null;
+      } } : {}) } as unknown as HostView;
+    }
+    if (kind === "raw") return view as unknown as HostView;
     if (kind !== "element") throw new TypeError(`Unknown Wasm view kind ${kind}`);
     const result = { ...view };
     if (!Array.isArray(view.children)) throw new TypeError("Element children must be an array");

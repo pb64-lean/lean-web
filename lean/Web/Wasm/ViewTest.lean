@@ -7,6 +7,7 @@ inductive Msg where
   | pressed
   | edited (value : String)
   | immediate (value : String)
+  | foreign (value : String)
   deriving BEq, Repr
 
 private def attr (name value : String) : Html.Attribute := .text ⟨none, name⟩ (some value)
@@ -71,6 +72,16 @@ private def immediateInput (outcome : String) :=
   "\"button\":\"0\",\"key\":\"\",\"code\":\"\",\"repeating\":false,\"composing\":false," ++
   "\"value\":\"\",\"inputType\":\"\",\"data\":null,\"compositionData\":\"\",\"selection\":null}," ++
   "\"outcome\":" ++ outcome ++ "}}"
+
+private def foreignView : Html Msg :=
+  .foreign {
+    identity := "picker"
+    adapter := "picker"
+    host := ⟨.html, "section"⟩
+  } (.typed Codec.string Codec.string "alpha" fun value => some (.foreign value))
+
+private def foreignInput (value : String) :=
+  "{\"kind\":\"foreign\",\"binding\":\"root:foreign\",\"payload\":\"" ++ value ++ "\"}"
 
 inductive ButtonState where
   | ready
@@ -146,6 +157,18 @@ def run : IO Unit := do
   match encodeViewText opaqueView with
   | .error _ => pure ()
   | .ok _ => throw (IO.userError "Wasm encoding silently discarded an opaque immediate selector")
+  let foreignEncoded ← IO.ofExcept (encodeViewText foreignView)
+  ensure ((foreignEncoded.splitOn "\"props\":\"alpha\"").length > 1 &&
+      (foreignEncoded.splitOn "root:foreign").length > 1)
+    "Encoded foreign view omitted typed props or its callback address"
+  let foreignHandlers := compileBindingHandlers foreignView
+  ensure ((← IO.ofExcept (dispatchBindingHandlers foreignHandlers (foreignInput "beta"))) ==
+      [.foreign "beta"])
+    "Foreign result did not reach its retained typed Lean callback"
+  match dispatchBindingHandlers foreignHandlers
+      "{\"kind\":\"foreign\",\"binding\":\"root:foreign\",\"payload\":false}" with
+  | .error _ => pure ()
+  | .ok _ => throw (IO.userError "Foreign callback accepted a value outside its codec")
 
 end Web.Wasm.Test
 

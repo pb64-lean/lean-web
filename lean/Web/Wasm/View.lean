@@ -59,6 +59,7 @@ def bindingEventAddress (path : String) (index : Nat) : String :=
 
 def bindingControlAddress (path : String) : String := path ++ ":control"
 def bindingFormAddress (path : String) : String := path ++ ":form"
+def bindingForeignAddress (path : String) : String := path ++ ":foreign"
 def bindingChildPath (path : String) (index : Nat) : String := path ++ "/" ++ toString index
 
 private def immediateField : Html.Immediate.EventField → String
@@ -198,12 +199,14 @@ private def encodeAt (path : String) : Html Msg → Except String Value
       return .object [field "kind" (.string "component"), field "slot" (.string boundary.slot),
         field "componentType" (.string boundary.componentType), field "key" (.string boundary.key),
         field "view" content]
-  | .foreign boundary =>
+  | .foreign boundary binding =>
       .ok (.object [field "kind" (.string "foreign"), field "identity" (.string boundary.identity),
         field "adapter" (.string boundary.adapter), field "tag" (.string boundary.host.localName),
         field "namespace" (.string (namespaceUri boundary.host.space)),
         field "attributes" (.array (boundary.attributes.map encodeAttribute)),
-        field "properties" (.object (boundary.properties.map property))])
+        field "properties" (.object (boundary.properties.map property)),
+        field "props" binding.props,
+        field "binding" (if binding.handle.isSome then .string (bindingForeignAddress path) else .null)])
   | .raw boundary =>
       let (mode, input, sanitizer) := match boundary.source with
         | .deliberatelyTrusted markup => ("trusted", markup, "")

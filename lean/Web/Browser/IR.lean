@@ -12,7 +12,7 @@ def treeHtml : Html.Tree Msg → Html Msg
   | .branch identity condition child => .conditional identity condition (treeHtml child) (treeHtml child)
   | .keyed identity children => .keyed identity (children.map fun child => (child.1, treeHtml child.2))
   | .component boundary child => .component boundary (treeHtml child)
-  | .foreign boundary => .foreign boundary
+  | .foreign boundary binding => .foreign boundary binding
   | .raw boundary => .raw boundary
   | .control binding child => .control binding (treeHtml child)
   | .form binding child => .form binding (treeHtml child)
@@ -47,7 +47,7 @@ def irKind : IR.View Msg → String
   | .conditional .. => "conditional"
   | .keyed .. => "keyed"
   | .component .. => "component"
-  | .foreign _ => "foreign"
+  | .foreign _ _ => "foreign"
   | .control .. => "control"
   | .form .. => "form"
 

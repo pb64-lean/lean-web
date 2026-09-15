@@ -68,6 +68,13 @@ def run : IO Unit := do
   let invalidElement : Html Message := .element ⟨.html, "button"⟩ [] [] [invalid] []
   assertEqual "passive cancellation rejection" (validate invalidElement)
     [⟨[], .passiveCancellation ⟨.html, "button"⟩ .click⟩]
+  let emptyControl : Html Message := .control {
+    identity := ""
+    state := { snapshot := { draft := .text "" } }
+    handle := fun _ => none
+  } (.element ⟨.html, "input"⟩ [] [] [] [])
+  assertEqual "empty control identity rejection" emptyControl.validate
+    [⟨[], .invalidControl ""⟩]
   match interpret (page true) with
   | .element outer _ _ _ [.element inner _ _ _ [.element controlName attributes properties events []], _] =>
     assertEqual "outer namespace" outer.space .svg

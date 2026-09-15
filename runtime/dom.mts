@@ -3,7 +3,7 @@ import { verifyHydration, hydrationPaths, HydrationError } from "./hydration-dom
 import { rawHostSupported, rawSource, prepareRawHtml } from "./raw-html.mjs";
 import type { Owner, Outcome } from "./effects.mjs";
 import type { SchedulerContext } from "./scheduler.mjs";
-import type { ControlCapabilities, ControlObservation, ControlSnapshot, Composition, DraftsSnapshot, DraftSnapshot, EarlyFormTracker, EventBinding, EventPolicy, EventSnapshot, FormInput, ForeignAdapters, HydrationOptions, ImmediateRequest, RendererOptions, Scalar, SelectionSnapshot, ViewPath, ViewSource } from "./dom-types.mjs";
+import type { ControlCapabilities, ControlObservation, ControlSnapshot, Composition, DraftsSnapshot, DraftSnapshot, EarlyFormTracker, EventBinding, EventPolicy, EventSnapshot, FormInput, ForeignAdapters, ForeignContext, HydrationOptions, ImmediateRequest, RendererOptions, Scalar, SelectionSnapshot, ViewPath, ViewSource } from "./dom-types.mjs";
 import type { BrowserEvent, Draft, Entry, InternalBinding, ParentNode, PatchInput, RenderNode, ResetGroup, SparsePatch, ViewData } from "./dom-internal.mjs";
 export type * from "./dom-types.mjs";
 
@@ -311,7 +311,9 @@ function normalize(input: unknown, adapters: ForeignAdapters, path: ViewPath = [
     case "foreign": {
       const adapter = adapters instanceof Map ? adapters.get(view.adapter) : own(adapters, view.adapter) ? adapters[view.adapter] : undefined;
       if (!adapter || typeof adapter.mount !== "function" || typeof adapter.dispose !== "function") fail("unknown-adapter", `Foreign adapter ${view.adapter} must supply mount and dispose`);
-      result = { kind, identity: identity(), adapter: view.adapter, implementation: adapter, ...element(), props: view.props };
+      if (view.handler !== undefined && typeof view.handler !== "function") fail("invalid-foreign", "A foreign callback must be callable");
+      result = { kind, identity: identity(), adapter: view.adapter, implementation: adapter, ...element(), props: view.props,
+        ...(view.handler === undefined ? {} : { handler: view.handler }) };
       break;
     }
     case "raw": {
@@ -1146,7 +1148,11 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
     } else if (view.kind === "foreign") {
       setAttributes(entry, view);
       setProperties(entry, view);
-      if (!entry.hydrationPending) view.implementation.update?.(entry.handle, view.props, entry.node, entry.api);
+      if (!entry.hydrationPending) {
+        entry.foreignView = view;
+        entry.foreignVersion = (entry.foreignVersion ?? 0) + 1;
+        view.implementation.update?.(entry.handle, view.props, entry.node, entry.api);
+      }
     } else if (view.kind === "raw") {
       setAttributes(entry, view);
       if (!hydrating) setRaw(entry, view);
@@ -1371,23 +1377,41 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
     return result;
   }
 
-  function setupForeign(entry: Entry, adoption: boolean): void {
-    const view = entry.view;
-    foreignEntries.add(entry);
-    entry.api = freeze({ owner: view.owner ?? context?.root,
+  function deliverForeign(entry: Entry, view: ViewData, message: unknown): boolean {
+    if (!live(entry) || !host.contains(entry.node)) return false;
+    if (view.handler) { view.handler(message); return true; }
+    if (context?.enqueue) return context.enqueue({ target: view.owner ?? context.root, message });
+    options.enqueue?.(message, view.owner);
+    return true;
+  }
+
+  function foreignContext(entry: Entry): ForeignContext {
+    return freeze({
+      get owner() { return entry.foreignView?.owner ?? context?.root; },
       onCleanup(fn: () => unknown) {
+        const view = entry.foreignView!;
         if (!live(entry)) throw new DomError("inactive-foreign", "The foreign boundary is inactive", view.path, view.source);
         if (typeof fn !== "function") throw new DomError("invalid-cleanup", "A cleanup must be callable", view.path, view.source);
         return cleanup(entry, fn);
       },
       emit(message: unknown) {
-        if (!live(entry) || !host.contains(entry.node)) return false;
-        if (context?.enqueue) return context.enqueue({ target: entry.view.owner ?? context.root, message });
-        options.enqueue?.(message, entry.view.owner);
-        return true;
+        return deliverForeign(entry, entry.foreignView!, message);
+      },
+      capture() {
+        const version = entry.foreignVersion;
+        const view = entry.foreignView!;
+        return (message: unknown) => entry.foreignVersion === version && deliverForeign(entry, view, message);
       },
       isLive: () => live(entry) && host.contains(entry.node),
     });
+  }
+
+  function setupForeign(entry: Entry, adoption: boolean): void {
+    const view = entry.view;
+    foreignEntries.add(entry);
+    entry.foreignView = view;
+    entry.foreignVersion = 0;
+    entry.api = foreignContext(entry);
     try {
       entry.handle = (adoption ? view.implementation.hydrate ?? view.implementation.mount : view.implementation.mount)(entry.node, view.props, entry.api);
       cleanup(entry, () => view.implementation.dispose(entry.handle, entry.node));

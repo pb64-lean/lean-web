@@ -13,7 +13,7 @@ inductive Html (Msg : Type) where
   | conditional (identity : String) (condition : Bool) (whenTrue whenFalse : Html Msg)
   | keyed (identity : String) (children : List (String × Html Msg))
   | component (boundary : Html.ComponentBoundary) (content : Html Msg)
-  | foreign (boundary : Html.ForeignBoundary)
+  | foreign (boundary : Html.ForeignBoundary) (binding : Html.ForeignBinding Msg := {})
   | raw (boundary : Html.Raw.Boundary)
   | located (source : Html.SourceLocation) (content : Html Msg)
   | control (binding : Html.ControlBinding Msg) (content : Html Msg)
@@ -30,7 +30,7 @@ inductive Tree (Msg : Type) where
   | branch (identity : String) (condition : Bool) (content : Tree Msg)
   | keyed (identity : String) (children : List (String × Tree Msg))
   | component (boundary : ComponentBoundary) (content : Tree Msg)
-  | foreign (boundary : ForeignBoundary)
+  | foreign (boundary : ForeignBoundary) (binding : ForeignBinding Msg := {})
   | raw (boundary : Raw.Boundary)
   | control (binding : ControlBinding Msg) (content : Tree Msg)
   | form (binding : FormBinding Msg) (content : Tree Msg)
@@ -45,7 +45,7 @@ def interpret : Html Msg → Tree Msg
   | .keyed identity children =>
       .keyed identity (children.map fun child => (child.1, interpret child.2))
   | .component boundary content => .component boundary (interpret content)
-  | .foreign boundary => .foreign boundary
+  | .foreign boundary binding => .foreign boundary binding
   | .raw boundary => .raw boundary
   | .located _ content => interpret content
   | .control binding content => .control binding (interpret content)
@@ -106,7 +106,7 @@ def validate : Html Msg → List ValidationError
         prependPath child.1 (validate child.2))
   | .component boundary content =>
       prependPath boundary.slot (prependPath boundary.key (validate content))
-  | .foreign boundary =>
+  | .foreign boundary _ =>
       (contentIssues boundary.host boundary.attributes boundary.properties).map
         fun issue => ⟨[], .content issue⟩
   | .raw boundary =>
@@ -114,7 +114,8 @@ def validate : Html Msg → List ValidationError
         (contentIssues boundary.host boundary.attributes []).map fun issue => ⟨[], .content issue⟩
   | .located _ content => validate content
   | .control binding content =>
-      let errors := match content with
+      let errors := if binding.identity.isEmpty then [⟨[], .invalidControl binding.identity⟩]
+        else match content with
         | .element name _ _ _ _ =>
             if name.space == .html && ["input", "textarea", "select"].contains name.localName then []
             else [⟨[], .invalidControl binding.identity⟩]
@@ -145,7 +146,7 @@ def Tree.textContent : Tree Msg → String
       String.join (children.map textContent)
   | .branch _ _ content | .component _ content | .control _ content | .form _ content => textContent content
   | .keyed _ children => String.join (children.map fun child => textContent child.2)
-  | .foreign _ | .raw _ => ""
+  | .foreign _ _ | .raw _ => ""
 termination_by tree => sizeOf tree
 decreasing_by
   all_goals

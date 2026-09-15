@@ -14,6 +14,7 @@ inductive BindingInput where
       (outcome : ImmediateOutcome)
   | control (binding : String) (input : Forms.Observation)
   | form (binding : String) (input : Forms.FormInput)
+  | foreign (binding : String) (value : Codec.Value)
 
 private def textError (error : Codec.Error) : String := reprStr error
 
@@ -191,6 +192,7 @@ def decodeBindingInput (text : String) : Except String BindingInput := do
         (← decodeImmediateOutcome (← valueField "outcome" immediate))
   | "control" => return .control binding (← decodeObservation payload)
   | "form" => return .form binding (← decodeForm payload)
+  | "foreign" => return .foreign binding payload
   | _ => throw "Unknown binding input kind"
 
 private def ownMessages (path : String) (view : Html Msg) (input : BindingInput) : List Msg :=
@@ -210,10 +212,18 @@ private def ownMessages (path : String) (view : Html Msg) (input : BindingInput)
       if bindingControlAddress path == address then (binding.handle (.observe payload)).toList else []
   | .form binding _, .form address payload =>
       if bindingFormAddress path == address then (binding.handle payload).toList else []
+  | .foreign _ binding, .foreign address payload =>
+      if bindingForeignAddress path != address then [] else
+        match binding.handle with
+        | none => []
+        | some handle => match (handle payload).toOption with
+          | some message => message.toList
+          | none => []
   | _, _ => []
 
 def BindingInput.address : BindingInput → String
-  | .event address _ | .immediate address _ _ _ | .control address _ | .form address _ => address
+  | .event address _ | .immediate address _ _ _ | .control address _ | .form address _ |
+      .foreign address _ => address
 
 private def addressWithin (path address : String) : Bool :=
   address == path || address.startsWith (path ++ "/") || address.startsWith (path ++ ":")
@@ -233,7 +243,7 @@ private def bindingMessages (path : String) (view : Html Msg) (input : BindingIn
           (fun index child => bindingMessages (bindingChildPath path index) child.val.2 input) |>.flatten
     | .component _ content | .located _ content | .control _ content | .form _ content =>
         bindingMessages (bindingChildPath path 0) content input
-    | .text _ | .foreign _ | .raw _ => []
+    | .text _ | .foreign _ _ | .raw _ => []
 termination_by sizeOf view
 decreasing_by
   all_goals
@@ -255,6 +265,7 @@ inductive BindingHandler (Msg : Type) where
   | event (address : String) (binding : Html.EventBinding Msg)
   | control (address : String) (binding : Html.ControlBinding Msg)
   | form (address : String) (binding : Html.FormBinding Msg)
+  | foreign (address : String) (handle : Codec.Value → Except Codec.Error (Option Msg))
 
 private def BindingHandler.messages (handler : BindingHandler Msg)
     (input : BindingInput) : Except String (List Msg) :=
@@ -271,6 +282,9 @@ private def BindingHandler.messages (handler : BindingHandler Msg)
       pure <| if expected == actual then (binding.handle (.observe payload)).toList else []
   | .form expected binding, .form actual payload =>
       pure <| if expected == actual then (binding.handle payload).toList else []
+  | .foreign expected handle, .foreign actual payload => do
+      if expected != actual then return []
+      return (← handle payload |>.mapError textError).toList
   | _, _ => pure []
 
 private def bindingHandlers (path : String) (view : Html Msg) : List (BindingHandler Msg) :=
@@ -296,7 +310,9 @@ private def bindingHandlers (path : String) (view : Html Msg) : List (BindingHan
   | .form binding content =>
       BindingHandler.form (bindingFormAddress path) binding ::
         bindingHandlers (bindingChildPath path 0) content
-  | .text _ | .foreign _ | .raw _ => []
+  | .foreign _ binding =>
+      binding.handle.map (BindingHandler.foreign (bindingForeignAddress path)) |>.toList
+  | .text _ | .raw _ => []
 termination_by sizeOf view
 decreasing_by
   all_goals

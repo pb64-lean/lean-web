@@ -1,3 +1,4 @@
+import Codec.Types
 import Forms.Types
 import Html.Immediate
 
@@ -162,6 +163,26 @@ structure ForeignBoundary where
   attributes : List Attribute := []
   properties : List Property := []
   deriving DecidableEq, Repr
+
+structure ForeignBinding (Msg : Type) where
+  props : Codec.Value := .null
+  handle : Option (Codec.Value → Except Codec.Error (Option Msg)) := none
+
+namespace ForeignBinding
+
+def withProps (codec : Web.Codec Props) (value : Props) : ForeignBinding Msg where
+  props := codec.encode value
+
+def typed (propsCodec : Web.Codec Props) (resultCodec : Web.Codec Result)
+    (props : Props) (handle : Result → Option Msg) : ForeignBinding Msg where
+  props := propsCodec.encode props
+  handle := some fun value => (resultCodec.decode value).map handle
+
+def map (f : α → β) (binding : ForeignBinding α) : ForeignBinding β :=
+  { binding with handle := binding.handle.map fun handle value =>
+      (handle value).map fun message => message.map f }
+
+end ForeignBinding
 
 structure SourceLocation where
   file : String

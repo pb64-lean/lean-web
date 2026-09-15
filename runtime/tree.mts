@@ -65,6 +65,10 @@ function foreignAdapters(adapters: ForeignAdapters = {}): ForeignAdapters {
     const wrap = (context: ForeignContext): ForeignContext => {
       if (!contexts.has(context)) contexts.set(context, Object.freeze({ ...context,
         emit: (value: unknown) => context.isLive() && context.emit({ [foreignMessage]: true, value }),
+        capture() {
+          const emit = context.capture();
+          return (value: unknown) => context.isLive() && emit({ [foreignMessage]: true, value });
+        },
       }));
       return contexts.get(context)!;
     };

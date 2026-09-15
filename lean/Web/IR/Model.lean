@@ -34,7 +34,7 @@ inductive View (Msg : Type) where
   | conditional (identity : String) (condition : Bool) (whenTrue whenFalse : View Msg)
   | keyed (identity : String) (children : List (String × View Msg))
   | component (boundary : Html.ComponentBoundary) (content : View Msg)
-  | foreign (boundary : Html.ForeignBoundary)
+  | foreign (boundary : Html.ForeignBoundary) (binding : Html.ForeignBinding Msg := {})
   | dynamic (content : Html Msg)
   | located (source : Html.SourceLocation) (content : View Msg)
   | control (binding : Html.ControlBinding Msg) (content : View Msg)
@@ -51,7 +51,7 @@ def View.interpret : View Msg → Html.Tree Msg
   | .keyed identity children =>
       .keyed identity (children.map fun child => (child.1, interpret child.2))
   | .component boundary content => .component boundary (interpret content)
-  | .foreign boundary => .foreign boundary
+  | .foreign boundary binding => .foreign boundary binding
   | .dynamic content => content.interpret
   | .located _ content => interpret content
   | .control binding content => .control binding (interpret content)
@@ -78,7 +78,7 @@ def lower : Html Msg → View Msg
   | .keyed identity children =>
       .keyed identity (children.map fun child => (child.1, lower child.2))
   | .component boundary content => .component boundary (lower content)
-  | .foreign boundary => .foreign boundary
+  | .foreign boundary binding => .foreign boundary binding
   | .located source content => .located source (lower content)
   | .control binding content => .control binding (lower content)
   | .form binding content => .form binding (lower content)

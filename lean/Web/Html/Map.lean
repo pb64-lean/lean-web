@@ -13,7 +13,7 @@ def map (f : α → β) : Html α → Html β
   | .keyed identity children =>
       .keyed identity (children.map fun child => (child.1, map f child.2))
   | .component boundary content => .component boundary (map f content)
-  | .foreign boundary => .foreign boundary
+  | .foreign boundary binding => .foreign boundary (binding.map f)
   | .raw boundary => .raw boundary
   | .located source content => .located source (map f content)
   | .control binding content => .control (binding.map f) (map f content)

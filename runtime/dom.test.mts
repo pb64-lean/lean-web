@@ -8,7 +8,7 @@ type Snapshot = ReturnType<typeof snapshotControl>;
 interface Observation {kind: string; serial: bigint; snapshot: Snapshot;}
 interface FormObservation {controls: {observation: Observation}[]; submitter: {name: string; value: string; action: string; method: string; enctype: string; target: string};}
 interface EventSnapshot {value: string; selection: {start: number; stop: number; direction: string};}
-interface ForeignContext {emit(value: unknown): boolean; onCleanup(cleanup: () => void): void;}
+interface ForeignContext {emit(value: unknown): boolean; capture(): (value: unknown) => boolean; onCleanup(cleanup: () => void): void;}
 
 const text = (value: string) => ({ kind: "text" as const, value });
 const element = <Child = never, Extra extends object = {}>(tag: string, children: Child[] = [], rest: Extra = {} as Extra) => ({ kind: "element" as const, tag, children, ...rest });
@@ -649,6 +649,29 @@ export async function runDomTests() {
     r.dispose();
     equal(actions.join(","), "mount:a,update:b,dispose,release:second,release:first", "Cleanup is idempotent and reverses acquisition order");
     equal(emit(1), false, "Disposed foreign callbacks are excluded");
+  });
+
+  await test("foreign callbacks use current handlers while captured senders reject stale generations", (host, renderer) => {
+    let context!: ForeignContext;
+    let captured!: (value: unknown) => boolean;
+    const messages: string[] = [];
+    const r = renderer({ foreignAdapters: {
+      widget: {
+        mount(_node: Element, _props: unknown, api: ForeignContext) { context = api; captured = api.capture(); },
+        update() {},
+        dispose() {},
+      },
+    } });
+    const view = (version: string) => ({ kind: "foreign" as const, identity: "widget", adapter: "widget", tag: "section",
+      props: { version }, handler(value: unknown) { messages.push(`${version}:${String(value)}`); } });
+    r.commit(r.prepare(view("first")));
+    r.commit(r.prepare(view("second")));
+    equal(captured("old"), false, "A sender captured before an update is rejected");
+    equal(context.emit("new"), true, "A permanent mount listener uses the current handler");
+    equal(messages.join(","), "second:new", "Only the currently displayed handler receives callbacks");
+    r.dispose();
+    equal(captured("late"), false, "Disposed captured callbacks are rejected");
+    equal(context.emit("late"), false, "Disposed permanent callbacks are rejected");
   });
 
   await test("partial foreign mount failure releases every registered resource", (host, renderer) => {

@@ -68,3 +68,22 @@ assert.throws(() => decodeWasmView({
     { predicate: [], operation: { kind: "writeClipboard", value: [{ kind: "field", field: "unknown" }] } },
   ] }],
 }, () => {}), /unknown/);
+
+const foreignSent: string[] = [];
+const foreign = decodeWasmView({
+  kind: "foreign", identity: "picker", adapter: "picker", tag: "section",
+  namespace: "http://www.w3.org/1999/xhtml", attributes: [], properties: {},
+  props: { choices: ["alpha", "beta"], selected: "alpha" }, binding: "root:foreign",
+}, input => { foreignSent.push(input); });
+assert.equal(foreign.kind, "foreign");
+if (foreign.kind !== "foreign") throw new Error("Expected foreign view");
+assert.deepEqual(foreign.props, { choices: ["alpha", "beta"], selected: "alpha" });
+foreign.handler?.({ selected: "beta", index: 1 });
+await Promise.resolve();
+assert.deepEqual(JSON.parse(foreignSent[0]), {
+  kind: "foreign", binding: "root:foreign", payload: { selected: "beta", index: 1 },
+});
+assert.throws(() => decodeWasmView({
+  kind: "foreign", identity: "picker", adapter: "picker", tag: "section",
+  namespace: "http://www.w3.org/1999/xhtml", attributes: [], properties: {}, props: null, binding: 3,
+}, () => {}), /text or null/);

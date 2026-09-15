@@ -231,7 +231,7 @@ private def render (fuel : Nat) (context : Context) (view : Html Msg) (static : 
   | .component boundary content =>
       let content ← render fuel { context with path := context.path ++ [boundary.slot, boundary.key] } content static
       return wrap "component" [boundary.slot, boundary.componentType, boundary.key] content
-  | .foreign boundary =>
+  | .foreign boundary _ =>
       let content ← render (Msg := Msg) fuel context (.element boundary.host boundary.attributes boundary.properties [] []) static
       return (if static then "" else comment (marker "foreign" [boundary.identity, boundary.adapter])) ++ content
   | .raw boundary =>

@@ -17,7 +17,7 @@ lean_library(
         "Types.lean",
     ],
     strip_module_prefix = "lean/Web",
-    deps = ["//lean/Web/Forms:Types"],
+    deps = ["//lean/Web/Codec", "//lean/Web/Forms:Types"],
 )
 
 lean_test(

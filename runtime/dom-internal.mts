@@ -29,6 +29,7 @@ export interface ViewData {
   adapter: string;
   implementation: ForeignAdapter;
   props: unknown;
+  handler?: (value: unknown) => unknown;
   raw: ReturnType<typeof rawSource>;
   server: "reject" | "placeholder";
   template?: Template;
@@ -89,6 +90,8 @@ export interface Entry {
   hydrationPending?: "mount" | "hydrate" | null;
   handle?: unknown;
   api: ForeignContext;
+  foreignView?: ViewData;
+  foreignVersion?: number;
   parent?: Node;
   emptyBefore?: Node | null;
   hydrationSnapshot?: ControlSnapshot;

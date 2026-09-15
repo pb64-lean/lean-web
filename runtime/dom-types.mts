@@ -123,13 +123,14 @@ export type HostView =
   | (BaseView & { kind: "conditional"; identity: string; condition: boolean; whenTrue: HostView; whenFalse: HostView })
   | (BaseView & { kind: "keyed"; identity: string; children: readonly { key: string; view: HostView }[] })
   | (BaseView & { kind: "component"; slot: string; componentType: string; key: string; view: HostView })
-  | (ElementFields & { kind: "foreign"; identity: string; adapter: string; props?: unknown })
+  | (ElementFields & { kind: "foreign"; identity: string; adapter: string; props?: unknown; handler?(value: unknown): unknown })
   | (ElementFields & { kind: "raw"; identity: string; raw: RawSource; server?: "reject" | "placeholder" })
   | (BaseView & { kind: "located"; view: HostView });
 export interface ForeignContext {
   owner: Owner | null | undefined;
   onCleanup(cleanup: () => unknown): () => unknown;
   emit(message: unknown): boolean;
+  capture(): (message: unknown) => boolean;
   isLive(): boolean;
 }
 export interface ForeignAdapter<Handle = unknown, Props = unknown> {
