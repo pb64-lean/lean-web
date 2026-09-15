@@ -1,5 +1,6 @@
 import Render.Page
 import Render.ModelTheorems
+import Forms.Controls
 
 open Web Web.Render
 
@@ -25,6 +26,14 @@ private def serialization : IO Unit := do
   ensure (textarea == "<textarea>\n\n&lt;&amp;</textarea>") "Textarea initial LF or RCDATA escaping changed"
   let pre ← success (html (element "pre" [.text "\nline"]))
   ensure (pre == "<pre><!--web:text-->\nline</pre>") "The pre marker must precede the first LF"
+  let staticPre ← success (staticHtml (staticElement "pre" [.fragment [.text "\nline"]]))
+  ensure (staticPre == "<pre>\n\nline</pre>") "Static pre initial LF changed"
+  let nestedList := element "ul" [element "li" [.text "parent", element "ul" [element "li" [.text "child"]]]]
+  let nestedDefinitions := element "dl" [element "dd" [element "dl" [element "dt" [.text "term"], element "dd" [.text "meaning"]]]]
+  for view in [nestedList, nestedDefinitions] do
+    discard <| success (html view)
+    discard <| success (staticHtml view)
+  rejected (element "ul" [element "li" [element "li" []]]) "element-context"
   let table ← success (html (element "table" [element "tbody" [element "tr" [element "td" [.text "cell"]]]]))
   ensure (table.contains "<tbody><tr><td>") "Explicit table groups were changed"
   rejected (element "table" [element "tr" []]) "element-context"
@@ -39,7 +48,8 @@ private def serialization : IO Unit := do
   rejected (element "textarea" [.fragment [.text "marker"]]) "text-element-children"
   rejected (element "style" [.text "</StYlE><script>x</script>"]) "raw-text-end"
   rejected (element "input" [.text "lost"]) "void-children"
-  rejected (.element ⟨.html, "input"⟩ [] [.value "draft"] [] []) "value-default-mismatch"
+  let inferredInput ← success (html (.element ⟨.html, "input"⟩ [] [.value "draft"] [] [] : Html Unit))
+  ensure (inferredInput == "<input value=\"draft\">") "Live input values must supply HTML defaults"
   let input ← success (html (.element ⟨.html, "input"⟩ [.text ⟨none, "value"⟩ (some "draft")] [.value "draft"] [] [] : Html Unit))
   ensure (input == "<input value=\"draft\">") "A declared native default should serialize"
   let svg : Html Unit := .element ⟨.svg, "svg"⟩ [.text ⟨none, "viewBox"⟩ (some "0 0 1 1")] [] [] [
@@ -65,8 +75,10 @@ private def serialization : IO Unit := do
   let _ ← success (html (select ["first"] false [option "first" false, option "second" false]))
   let _ ← success (html (select ["second"] false [option "first" true, option "second" true]))
   let _ ← success (html (select ["first", "second"] true [option "first" true, option "second" true]))
-  rejected (select ["second"] false [option "first" false, option "second" false]) "value-default-mismatch"
-  rejected (select [] false [option "first" false]) "value-default-mismatch"
+  let selected ← success (html (select ["second"] false [option "first" false, option "second" false]))
+  ensure (selected.contains "<option value=\"second\" selected=\"\">") "Managed selection did not set the option default"
+  let cleared ← success (html (select [] false [option "first" true]))
+  ensure (!cleared.contains "selected=") "Empty selection retained the declared selection"
   let _ ← success (html (.element ⟨.html, "input"⟩ [.text ⟨none, "checked"⟩ (some "checked")] [.checked true] [] [] : Html Unit))
   ensure (!(html (element "div" []) {} { parent := ⟨.html, "p"⟩ }).isOk) "Insertion context must include its parent"
   rejected (element "template" [element "p" [.text "fallback"]]) "static-only-element"
@@ -81,6 +93,70 @@ private def serialization : IO Unit := do
     "Static noscript content was not serialized"
   ensure (!(staticHtml (staticElement "noscript" [staticElement "noscript" []])).isOk)
     "Nested noscript content was accepted"
+
+private def managedControls : IO Unit := do
+  let binding (identity : String) (draft : Forms.Draft) : Html.ControlBinding Unit := {
+    identity, state := { snapshot := { draft } }, handle := fun _ => none }
+  let text := Forms.textInput (binding "title" (.text "current <title>"))
+  ensure ((← success (staticHtml text)) == "<input value=\"current &lt;title>\">")
+    "Text input snapshot was not serialized"
+  let textarea := Forms.textArea (binding "body" (.text "\ncurrent <body>"))
+  ensure ((← success (staticHtml textarea)) == "<textarea>\n\ncurrent &lt;body&gt;</textarea>")
+    "Textarea snapshot or initial LF was changed"
+  let checked := Forms.checkbox (binding "accepted" (.checked true))
+  ensure ((← success (staticHtml checked)) == "<input type=\"checkbox\" checked=\"\">")
+    "Checked snapshot was not serialized"
+  let unchecked := Forms.checkbox (binding "accepted" (.checked false)) [.boolean ⟨none, "checked"⟩ true]
+  ensure ((← success (staticHtml unchecked)) == "<input type=\"checkbox\">")
+    "Explicit reset state replaced the current checked state"
+  let choice := Forms.select (binding "choice" (.options ["second"])) [("first", "First"), ("second", "Second")]
+  ensure ((← success (staticHtml choice)) ==
+    "<select><option value=\"first\">First</option><option value=\"second\" selected=\"\">Second</option></select>")
+    "Select snapshot was not serialized"
+  let explicit := Forms.textInput (binding "title" (.text "edited"))
+    [.text ⟨none, "value"⟩ (some "reset")]
+  ensure ((← success (staticHtml explicit)) == "<input value=\"edited\">")
+    "Explicit reset state replaced the current text"
+  let inferredOption : Html Unit := .control (binding "choice" (.options ["Second item"]))
+    (element "select" [element "option" [.text "First"], element "optgroup" [
+      element "option" [.text "  Second\n item  "]]])
+  ensure ((← success (staticHtml inferredOption)).contains "<option selected=\"\">  Second\n item  </option>")
+    "An option without a value attribute did not use normalized text"
+
+  let propertyOption (value label : String) : Html Unit :=
+    .element ⟨.html, "option"⟩ [.text ⟨none, "value"⟩ (some "attribute")]
+      [.value "earlier", .value value] [] [.text label]
+  let propertySelect := .control (binding "choice" (.options ["2"]))
+    (element "select" [propertyOption "1" "First", propertyOption "2" "Second"])
+  ensure ((← success (staticHtml propertySelect)) ==
+    "<select><option value=\"1\">First</option><option selected=\"\" value=\"2\">Second</option></select>")
+    "Option properties did not override attributes and earlier properties during selection"
+  let fileInput (draft : Forms.Draft) : Html Unit := .control (binding "upload" draft)
+    (.element ⟨.html, "input"⟩ [.text ⟨none, "type"⟩ (some "file")] [] [] [])
+  ensure ((← success (staticHtml (fileInput (.files [])))) == "<input type=\"file\">")
+    "Empty file input failed server rendering"
+  let selectedFile : Forms.File := {
+    name := "photo.png", mediaType := "image/png", size := 32, lastModified := 0 }
+  ensure (!(staticHtml (fileInput (.files [selectedFile]))).isOk) "Server file selection was manufactured"
+  ensure (!(staticHtml (Forms.textInput (binding "upload" (.files [])))).isOk)
+    "File state was applied to a text input"
+
+private def nativeDefaults : IO Unit := do
+  let current : Html.ControlBinding Unit := {
+    identity := "field", state := { snapshot := { draft := .text "current" } }, handle := fun _ => none }
+  let textarea := Forms.textArea current [] [.customText "defaultValue" "reset"]
+  ensure ((← success (staticHtml textarea)) == "<textarea>current</textarea>")
+    "A reset default displaced the managed textarea value"
+  let initial : Html Unit := .element ⟨.html, "textarea"⟩ [] [.customText "defaultValue" "reset"] [] []
+  ensure ((← success (staticHtml initial)) == "<textarea>reset</textarea>")
+    "A native textarea default was not serialized"
+  let input : Html Unit := .element ⟨.html, "input"⟩ []
+    [.value "current", .customText "defaultValue" "reset"] [] []
+  ensure ((← success (staticHtml input)) == "<input value=\"current\">")
+    "A native reset property must precede the live value"
+  let checkbox : Html Unit := .element ⟨.html, "input"⟩ [.text ⟨none, "type"⟩ (some "checkbox")]
+    [.customBoolean "defaultChecked" true] [] []
+  ensure ((← success (staticHtml checkbox)).contains "checked=\"\"") "Default checked state was lost"
 
 private def envelopes : IO Unit := do
   let envelope : Envelope String Nat := ⟨identity, .restore "</script>🦊" 42, [["component", "counter"]]⟩
@@ -121,20 +197,51 @@ private def documents : IO Unit := do
   let page : Document := {
     base with
     language := "en-US"
-    head := [.modulePreload "/assets/shared.mjs", .styles]
+    htmlAttributes := [
+      .text ⟨none, "dir"⟩ (some "rtl"),
+      .text ⟨none, "data-theme"⟩ (some "night")]
+    bodyAttributes := [.text ⟨none, "class"⟩ (some "application-shell")]
+    entryScript := {
+      crossOrigin := some .anonymous
+      integrity := some "sha384-entry"
+      referrerPolicy := some .strictOriginWhenCrossOrigin
+      nonce := some "entry-nonce"
+    }
+    head := [
+      .modulePreload "/assets/shared.mjs",
+      .classicScript {
+        source := "/assets/legacy.js", deferred := true, integrity := some "sha384-legacy",
+        crossOrigin := some .anonymous
+      },
+      .html (staticElement "style" [.text "body{color:CanvasText}"]),
+      .styles]
     body := [
       .html introduction,
       .mount { id := "application", attributes := [.text ⟨none, "class"⟩ (some "workspace")] },
-      .moduleScript ⟨"/assets/telemetry.mjs", true⟩,
+      .moduleScript { source := "/assets/telemetry.mjs", asynchronous := true },
       .entry
     ]
   }
+  let mapped : Document := { page with head := page.head ++ [Document.HeadItem.dataScript (.importMap (.object [
+    ("imports", .object [("example", .string "/example.mjs")])]))] }
+  let nonced ← success (mapped.withScriptNonce "dGVzdC1ub25jZQ==").renderTemplate
+  ensure (nonced.contains "type=\"importmap\" nonce=\"dGVzdC1ub25jZQ==\"")
+    "The import map did not receive the script nonce"
+  ensure ((nonced.splitOn "nonce=\"dGVzdC1ub25jZQ==\"").length == 5)
+    "The document nonce did not cover all executable scripts"
   let rendered ← success page.renderTemplate
-  ensure (rendered.startsWith "<!doctype html>\n<html lang=\"en-US\">") "Document language was not rendered"
+  ensure (rendered.startsWith "<!doctype html>\n<html lang=\"en-US\" dir=\"rtl\" data-theme=\"night\">")
+    "Document root attributes were not rendered"
+  ensure (rendered.contains "<body class=\"application-shell\">") "Document body attributes were not rendered"
   ensure (rendered.contains "<title>A &lt;title&gt; &amp; value</title>") "Document titles are not escaped"
   ensure (rendered.contains "content=\"A &quot;quoted&quot; &amp; useful page\"") "Document metadata is not escaped"
   ensure (rendered.contains "<meta name=\"color-scheme\" content=\"dark\">") "Color scheme metadata was not rendered"
   ensure (rendered.contains "<div id=\"application\" class=\"workspace\"></div>") "The mount root was not rendered"
+  ensure (rendered.contains "<script src=\"/assets/legacy.js\" crossorigin=\"anonymous\" integrity=\"sha384-legacy\" defer></script>")
+    "Classic script options were not rendered"
+  ensure (rendered.contains "<style>body{color:CanvasText}</style>") "Static head content was not rendered"
+  ensure (rendered.contains (Document.entrySlot ++ "\" crossorigin=\"anonymous\" integrity=\"sha384-entry\" referrerpolicy=\"strict-origin-when-cross-origin\" nonce=\"entry-nonce\""))
+    "Application entry options were not rendered"
   ensure (rendered.contains Document.stylesSlot && rendered.contains Document.entrySlot) "Bundle slots were not rendered"
   match { page with title := Document.entrySlot }.renderTemplate with
   | .error error => ensure (error.code == "document-reserved-slot") "Reserved title content returned the wrong diagnostic"
@@ -169,6 +276,27 @@ private def documents : IO Unit := do
     staticOutput.contains "<noscript><p>Enable JavaScript</p></noscript>")
     "Static document elements were changed"
   ensure (!staticOutput.contains "<!--web:") "Static document content contained hydration markers"
+  let hydrated : Document := {
+    title := "Hydrated"
+    body := [.hydrated identity (element "p" [.text "Restored"])
+      (.object [("value", .string "</script>")])]
+  }
+  let hydratedOutput ← success hydrated.render
+  ensure (hydratedOutput.contains "data-web-root=\"counter\"" &&
+    hydratedOutput.contains "<!--web:text-->Restored" &&
+    hydratedOutput.contains "data-web-envelope=\"counter\"")
+    "Hydrated document content was not rendered"
+  ensure (!hydratedOutput.contains "</script></script>" &&
+    hydratedOutput.contains "\\u003C/script>") "Hydration data was not script-safe"
+  let hydratedTemplate : Web.Render.Document := {
+    title := "Hydrated application", head := [.styles],
+    body := [.hydrated identity (element "p" [.text "Restored"]) (.object []), .entry] }
+  let templateOutput ← success hydratedTemplate.renderTemplate
+  ensure (templateOutput.contains Document.stylesSlot && templateOutput.contains Document.entrySlot &&
+    templateOutput.contains "data-web-root=\"counter\"") "Hydrated root was not accepted in a template"
+  match { hydratedTemplate with body := .mount { id := "other" } :: hydratedTemplate.body }.renderTemplate with
+  | .error error => ensure (error.code == "document-mount-slot") "Multiple application roots used the wrong diagnostic"
+  | .ok _ => throw (IO.userError "Multiple application roots were accepted")
   match (Document.application "App" "app").render with
   | .error error => ensure (error.code == "document-unresolved-slot") "Unresolved slots returned the wrong diagnostic"
   | .ok _ => throw (IO.userError "A template was rendered as a complete document")
@@ -181,9 +309,23 @@ private def documents : IO Unit := do
   match { staticDocument with head := [.dataScript (.importMap (.array []))] }.render with
   | .error error => ensure (error.code == "document-data-script") "Invalid import map returned the wrong diagnostic"
   | .ok _ => throw (IO.userError "A non-object import map was accepted")
+  match { staticDocument with htmlAttributes := [.text ⟨none, "lang"⟩ (some "fr")] }.render with
+  | .error error => ensure (error.code == "duplicate-attr") "Duplicate root language used the wrong diagnostic"
+  | .ok _ => throw (IO.userError "Duplicate root language was accepted")
+  match { staticDocument with bodyAttributes := [.text ⟨none, "onload"⟩ (some "run()") ] }.render with
+  | .error error => ensure (error.code == "invalid-html") "Active body attribute used the wrong diagnostic"
+  | .ok _ => throw (IO.userError "Active body attribute was accepted")
+  match { staticDocument with head := [.html (staticElement "div" [.text "invalid"])] }.render with
+  | .error error => ensure (error.code == "document-head-html") "Flow content used the wrong head diagnostic"
+  | .ok _ => throw (IO.userError "Flow content was accepted in the document head")
+  match { page with entryScript := { nonce := some "" } }.renderTemplate with
+  | .error error => ensure (error.code == "document-script") "Empty nonce used the wrong diagnostic"
+  | .ok _ => throw (IO.userError "An empty script nonce was accepted")
 
 def main : IO Unit := do
   serialization
+  managedControls
+  nativeDefaults
   envelopes
   startupModes
   documents

@@ -28,5 +28,5 @@ lean_test(
     size = "small",
     srcs = ["ModelTest.lean"],
     strip_module_prefix = "lean/Web",
-    deps = [":Render"],
+    deps = [":Render", "//lean/Web/Forms:Controls"],
 )

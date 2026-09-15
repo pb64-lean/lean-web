@@ -75,11 +75,6 @@ def Metadata.colorScheme (scheme : ColorScheme) : Metadata := .named "color-sche
 
 def Metadata.themeColor (color : String) : Metadata := .named "theme-color" color
 
-structure ModuleScript where
-  source : String
-  asynchronous : Bool := false
-  deriving DecidableEq, Repr
-
 inductive LinkRelation where
   | alternate
   | canonical
@@ -119,6 +114,57 @@ inductive FetchPriority where
 def FetchPriority.render : FetchPriority → String
   | .auto => "auto" | .high => "high" | .low => "low"
 
+inductive ReferrerPolicy where
+  | noReferrer
+  | noReferrerWhenDowngrade
+  | origin
+  | originWhenCrossOrigin
+  | sameOrigin
+  | strictOrigin
+  | strictOriginWhenCrossOrigin
+  | unsafeUrl
+  deriving DecidableEq, Repr
+
+def ReferrerPolicy.render : ReferrerPolicy → String
+  | .noReferrer => "no-referrer"
+  | .noReferrerWhenDowngrade => "no-referrer-when-downgrade"
+  | .origin => "origin"
+  | .originWhenCrossOrigin => "origin-when-cross-origin"
+  | .sameOrigin => "same-origin"
+  | .strictOrigin => "strict-origin"
+  | .strictOriginWhenCrossOrigin => "strict-origin-when-cross-origin"
+  | .unsafeUrl => "unsafe-url"
+
+structure ScriptOptions where
+  asynchronous : Bool := false
+  crossOrigin : Option CrossOrigin := none
+  integrity : Option String := none
+  referrerPolicy : Option ReferrerPolicy := none
+  fetchPriority : Option FetchPriority := none
+  nonce : Option String := none
+  deriving DecidableEq, Repr
+
+structure ModuleScript where
+  source : String
+  asynchronous : Bool := false
+  crossOrigin : Option CrossOrigin := none
+  integrity : Option String := none
+  referrerPolicy : Option ReferrerPolicy := none
+  fetchPriority : Option FetchPriority := none
+  nonce : Option String := none
+  deriving DecidableEq, Repr
+
+structure ClassicScript where
+  source : String
+  asynchronous : Bool := false
+  deferred : Bool := false
+  crossOrigin : Option CrossOrigin := none
+  integrity : Option String := none
+  referrerPolicy : Option ReferrerPolicy := none
+  fetchPriority : Option FetchPriority := none
+  nonce : Option String := none
+  deriving DecidableEq, Repr
+
 structure Link where
   relations : List LinkRelation
   href : String
@@ -155,6 +201,7 @@ structure DataScript where
   kind : DataScriptKind
   value : Codec.Value
   limits : Codec.Limits := {}
+  nonce : Option String := none
 
 def DataScript.jsonLd (value : Codec.Value) (limits : Codec.Limits := {}) : DataScript :=
   { kind := .jsonLd, value, limits }
@@ -168,9 +215,11 @@ inductive HeadItem where
   | stylesheet (source : String) (media : Option String := none)
   | modulePreload (source : String)
   | moduleScript (script : ModuleScript)
+  | classicScript (script : ClassicScript)
   | link (link : Link)
   | base (base : Base)
   | dataScript (script : DataScript)
+  | html (content : Html Empty)
 
 structure Mount where
   element : Html.ElementName := ⟨.html, "div"⟩
@@ -182,18 +231,37 @@ inductive BodyItem where
   | html (content : Html Empty)
   | mount (root : Mount)
   | moduleScript (script : ModuleScript)
+  | classicScript (script : ClassicScript)
+  | hydrated (identity : Identity) (view : Html Unit) (envelope : Codec.Value)
   | entry
 
 end Document
 
 structure Document where
   language : String := "en"
+  htmlAttributes : List Html.Attribute := []
   title : String
   metadata : List Document.Metadata := []
   head : List Document.HeadItem := []
+  bodyAttributes : List Html.Attribute := []
+  entryScript : Document.ScriptOptions := {}
   body : List Document.BodyItem
 
 namespace Document
+
+def withScriptNonce (page : Web.Render.Document) (nonce : String) : Web.Render.Document := {
+  page with
+  entryScript := { page.entryScript with nonce := some nonce }
+  head := page.head.map fun item => match item with
+    | .moduleScript script => .moduleScript { script with nonce := some nonce }
+    | .classicScript script => .classicScript { script with nonce := some nonce }
+    | .dataScript script => .dataScript { script with nonce := some nonce }
+    | item => item
+  body := page.body.map fun item => match item with
+    | .moduleScript script => .moduleScript { script with nonce := some nonce }
+    | .classicScript script => .classicScript { script with nonce := some nonce }
+    | item => item
+}
 
 private def issue (code : String) : Diagnostic := ⟨code, [], none⟩
 
@@ -232,10 +300,46 @@ private def renderMetadata (metadata : Metadata) : Except Diagnostic String := d
   return "<meta " ++ fieldName ++ "=\"" ++ escapeAttribute metadata.key ++
     "\" content=\"" ++ escapeAttribute metadata.content ++ "\">"
 
-private def renderScript (script : ModuleScript) : Except Diagnostic String := do
+private def optionalAttribute (name : String) : Option String → String
+  | none => ""
+  | some value => " " ++ name ++ "=\"" ++ escapeAttribute value ++ "\""
+
+private def renderScriptOptions (options : ScriptOptions) : Except Diagnostic String := do
+  if options.integrity.any (fun value => value.isEmpty || !noNull value) ||
+      options.nonce.any (fun value => value.isEmpty || !noNull value) then
+    throw (issue "document-script")
+  return (if options.asynchronous then " async" else "") ++
+    optionalAttribute "crossorigin" (options.crossOrigin.map CrossOrigin.render) ++
+    optionalAttribute "integrity" options.integrity ++
+    optionalAttribute "referrerpolicy" (options.referrerPolicy.map ReferrerPolicy.render) ++
+    optionalAttribute "fetchpriority" (options.fetchPriority.map FetchPriority.render) ++
+    optionalAttribute "nonce" options.nonce
+
+private def renderModuleScript (script : ModuleScript) : Except Diagnostic String := do
   if !validUrl script.source then throw (issue "document-script")
+  let attributes ← renderScriptOptions {
+    asynchronous := script.asynchronous
+    crossOrigin := script.crossOrigin
+    integrity := script.integrity
+    referrerPolicy := script.referrerPolicy
+    fetchPriority := script.fetchPriority
+    nonce := script.nonce
+  }
   return "<script type=\"module\" src=\"" ++ escapeAttribute script.source ++ "\"" ++
-    (if script.asynchronous then " async" else "") ++ "></script>"
+    attributes ++ "></script>"
+
+private def renderClassicScript (script : ClassicScript) : Except Diagnostic String := do
+  if !validUrl script.source then throw (issue "document-script")
+  let attributes ← renderScriptOptions {
+    asynchronous := script.asynchronous
+    crossOrigin := script.crossOrigin
+    integrity := script.integrity
+    referrerPolicy := script.referrerPolicy
+    fetchPriority := script.fetchPriority
+    nonce := script.nonce
+  }
+  return "<script src=\"" ++ escapeAttribute script.source ++ "\"" ++ attributes ++
+    (if script.deferred then " defer" else "") ++ "></script>"
 
 private def LinkRelation.render : LinkRelation → Except Diagnostic String
   | .alternate => pure "alternate"
@@ -251,10 +355,6 @@ private def LinkRelation.render : LinkRelation → Except Diagnostic String
   | .extension name => do
       if !htmlToken name then throw (issue "document-link")
       return name
-
-private def optionalAttribute (name : String) : Option String → String
-  | none => ""
-  | some value => " " ++ name ++ "=\"" ++ escapeAttribute value ++ "\""
 
 private def renderLink (link : Link) : Except Diagnostic String := do
   if link.relations.isEmpty || !validUrl link.href ||
@@ -279,6 +379,7 @@ private def renderBase (base : Base) : Except Diagnostic String := do
     optionalAttribute "target" base.target ++ ">"
 
 private def renderDataScript (script : DataScript) : Except Diagnostic String := do
+  if script.nonce.any (fun value => value.isEmpty || !noNull value) then throw (issue "document-data-script")
   if script.kind != .jsonLd then
     let .object _ := script.value | throw (issue "document-data-script")
   let type := match script.kind with
@@ -288,19 +389,39 @@ private def renderDataScript (script : DataScript) : Except Diagnostic String :=
   let value ← match Codec.serialize script.value script.limits true with
     | .ok value => pure value
     | .error _ => throw (issue "document-data-script")
-  return "<script type=\"" ++ type ++ "\">" ++ value ++ "</script>"
+  return "<script type=\"" ++ type ++ "\"" ++ optionalAttribute "nonce" script.nonce ++ ">" ++ value ++ "</script>"
 
-private def renderHead : HeadItem → Except Diagnostic String
+private def headHtmlAllowedCore (fuel : Nat) (content : Html Empty) : Bool :=
+  match fuel with
+  | 0 => false
+  | fuel + 1 => match content with
+      | .element name _ _ _ _ =>
+          name.space == .html && ["link", "meta", "style", "template", "noscript"].contains name.localName
+      | .fragment children => children.all (headHtmlAllowedCore fuel)
+      | .keyed _ children => children.all fun child => headHtmlAllowedCore fuel child.2
+      | .conditional _ _ whenTrue whenFalse =>
+          headHtmlAllowedCore fuel whenTrue && headHtmlAllowedCore fuel whenFalse
+      | .located _ content => headHtmlAllowedCore fuel content
+      | _ => false
+
+private def headHtmlAllowed (content : Html Empty) : Bool :=
+  headHtmlAllowedCore 128 content
+
+private def renderHead (options : Options) : HeadItem → Except Diagnostic String
   | .styles => pure stylesSlot
   | .stylesheet source media => do
       renderLink { relations := [.stylesheet], href := source, media }
   | .modulePreload source => renderLink { relations := [.modulePreload], href := source }
-  | .moduleScript script => renderScript script
+  | .moduleScript script => renderModuleScript script
+  | .classicScript script => renderClassicScript script
   | .link link => renderLink link
   | .base base => renderBase base
   | .dataScript script => renderDataScript script
+  | .html content => do
+      unless headHtmlAllowed content do throw (issue "document-head-html")
+      staticHtml content options { parent := ⟨.html, "head"⟩, ancestors := ["html"] }
 
-private def renderBody (options : Options) : BodyItem → Except Diagnostic String
+private def renderBody (options : Options) (entryScript : ScriptOptions) : BodyItem → Except Diagnostic String
   | .html content => staticHtml content options { parent := ⟨.html, "body"⟩, ancestors := ["html"] }
   | .mount root => do
       if root.element.space != .html || root.id.isEmpty ||
@@ -310,8 +431,18 @@ private def renderBody (options : Options) : BodyItem → Except Diagnostic Stri
       staticHtml (.element root.element
         (.text ⟨none, "id"⟩ (some root.id) :: root.attributes) [] [] root.children)
         options { parent := ⟨.html, "body"⟩, ancestors := ["html"] }
-  | .moduleScript script => renderScript script
-  | .entry => pure ("<script type=\"module\" src=\"" ++ entrySlot ++ "\"></script>")
+  | .moduleScript script => renderModuleScript script
+  | .classicScript script => renderClassicScript script
+  | .hydrated identity view envelope => do
+      let content ← Web.Render.root identity view options
+      let data ← match Codec.serialize envelope {} true with
+        | .ok value => pure value
+        | .error _ => throw (issue "document-hydration")
+      return content ++ "<script type=\"application/json\" data-web-envelope=\"" ++
+        escapeAttribute identity.root ++ "\">" ++ data ++ "</script>"
+  | .entry => do
+      let attributes ← renderScriptOptions entryScript
+      pure ("<script type=\"module\" src=\"" ++ entrySlot ++ "\"" ++ attributes ++ "></script>")
 
 def application (title root : String) (metadata : List Metadata := []) : Web.Render.Document := {
   title
@@ -339,11 +470,17 @@ private def renderDocument (page : Web.Render.Document) (options : Options) : Ex
   if (page.head.filter fun item => match item with | .base _ => true | _ => false).length > 1 then
     throw (issue "document-base")
   let metadata ← page.metadata.mapM renderMetadata
-  let head ← page.head.mapM renderHead
-  let body ← page.body.mapM (renderBody options)
-  let output := "<!doctype html>\n<html lang=\"" ++ page.language ++ "\"><head>" ++
+  let head ← page.head.mapM (renderHead options)
+  let body ← page.body.mapM (renderBody options page.entryScript)
+  let htmlAttributes ← staticAttributes ⟨.html, "html"⟩
+    (.text ⟨none, "lang"⟩ (some page.language) :: page.htmlAttributes)
+    { parent := ⟨.html, "html"⟩ }
+  let bodyAttributes ← staticAttributes ⟨.html, "body"⟩ page.bodyAttributes
+    { parent := ⟨.html, "html"⟩, ancestors := ["html"] }
+  let output := "<!doctype html>\n<html" ++ htmlAttributes ++ "><head>" ++
     "<meta charset=\"utf-8\">" ++ String.join metadata ++ "<title>" ++
-    escapeText page.title ++ "</title>" ++ String.join head ++ "</head><body>" ++
+    escapeText page.title ++ "</title>" ++ String.join head ++ "</head><body" ++
+    bodyAttributes ++ ">" ++
     String.join body ++ "</body></html>\n"
   if output.utf8ByteSize > options.maxBytes then throw (issue "byte-limit")
   return output
@@ -360,7 +497,8 @@ def render (page : Web.Render.Document) (options : Options := {}) : Except Diagn
 def renderTemplate (page : Web.Render.Document) (options : Options := {}) : Except Diagnostic String := do
   if (page.head.filter fun item => match item with | .styles => true | _ => false).length != 1 then
     throw (issue "document-styles-slot")
-  if (page.body.filter fun item => match item with | .mount _ => true | _ => false).length != 1 then
+  if (page.body.filter fun item => match item with
+      | .mount _ | .hydrated _ _ _ => true | _ => false).length != 1 then
     throw (issue "document-mount-slot")
   if (page.body.filter fun item => match item with | .entry => true | _ => false).length != 1 then
     throw (issue "document-entry-slot")

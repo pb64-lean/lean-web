@@ -71,6 +71,11 @@ private def childNamespace (context : Context) (name : Html.ElementName) : Strin
     else namespaceUri .html
   else namespaceUri parent.space
 
+private def ancestorInScope (context : Context) (names boundaries : List String) : Bool :=
+  ((context.ancestors.takeWhile fun name => !(boundaries ++ ["applet", "caption", "html",
+    "table", "td", "th", "marquee", "object", "template", "foreignObject", "desc", "title",
+    "mi", "mo", "mn", "ms", "mtext", "annotation-xml"]).contains name).any names.contains)
+
 private def elementAllowed (context : Context) (name : Html.ElementName) (static : Bool) : Bool :=
   let tag := name.localName
   let parent := context.parent.localName
@@ -84,8 +89,9 @@ private def elementAllowed (context : Context) (name : Html.ElementName) (static
     !(tag == "noscript" && context.ancestors.contains "noscript") &&
     (if static && tag == "template" then true else
     !(context.ancestors.contains "p" && ["address", "article", "aside", "blockquote", "div", "dl", "fieldset", "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6", "header", "hgroup", "hr", "main", "menu", "nav", "ol", "p", "pre", "section", "table", "ul"].contains tag) &&
-    !(["a", "button", "form", "li", "dt", "dd", "option", "optgroup", "select", "nobr"].contains tag && context.ancestors.contains tag) &&
-    !(["dt", "dd"].contains tag && context.ancestors.any (["dt", "dd"].contains ·)) &&
+    !(["a", "button", "form", "option", "optgroup", "select", "nobr"].contains tag && context.ancestors.contains tag) &&
+    !(tag == "li" && ancestorInScope context ["li"] ["ol", "ul", "menu"]) &&
+    !(["dt", "dd"].contains tag && ancestorInScope context ["dt", "dd"] ["dl"]) &&
     !(["rb", "rtc", "rp", "rt"].contains tag && context.ancestors.any (["rb", "rtc", "rp", "rt"].contains ·)) &&
     !(["h1", "h2", "h3", "h4", "h5", "h6"].contains parent && ["h1", "h2", "h3", "h4", "h5", "h6"].contains tag) &&
     (if parent == "table" then ["caption", "colgroup", "tbody", "thead", "tfoot"].contains tag
@@ -116,45 +122,81 @@ private def serializeAttribute (context : Context) (name : Html.ElementName) (at
     if !noNull value then throw (issue context "null-character")
     return " " ++ fieldName ++ "=\"" ++ escapeAttribute value ++ "\""
 
+def staticAttributes (name : Html.ElementName) (attributes : List Html.Attribute)
+    (context : Context := {}) : Except Diagnostic String := do
+  if !(Html.contentIssues name attributes []).isEmpty then throw (issue context "invalid-html")
+  let names := attributes.map fun attr => match attr with
+    | .text field _ | .boolean field _ => field.localName
+  if (Html.firstDuplicate names).isSome then throw (issue context "duplicate-attr")
+  return String.join (← attributes.mapM (serializeAttribute context name))
+
 private def literalText : List (Html Msg) → Option String
   | [] => some ""
   | [.text value] => some value
   | _ => none
 
-private def optionDefaults (fuel : Nat) (context : Context) (disabled : Bool) (view : Html Msg) :
-    Except Diagnostic (List (String × Bool × Bool)) := do
-  let fuel + 1 := fuel | throw (issue context "depth-limit")
-  match view with
-  | .element name attributes _ _ children =>
-      if !htmlSpace name then throw (issue context "options-element")
-      if name.localName == "option" then
-        let some value := attributeValue attributes "value" | throw (issue context "options-value-attribute")
-        return [(value, (attributeValue attributes "selected").isSome,
-          disabled || (attributeValue attributes "disabled").isSome)]
-      if name.localName != "optgroup" then throw (issue context "options-element")
-      let values ← children.mapM (optionDefaults fuel context (disabled || (attributeValue attributes "disabled").isSome))
-      return values.flatten
-  | .fragment children => return (← children.mapM (optionDefaults fuel context disabled)).flatten
-  | .located _ child => optionDefaults fuel context disabled child
-  | .text value => if whitespace value then pure [] else throw (issue context "options-element")
-  | _ => throw (issue context "options-element")
-termination_by fuel
+private def setAttribute (attributes : List Html.Attribute) (field : String)
+    (value : Option String) : List Html.Attribute :=
+  attributes.filter (fun attr => match attr with
+    | .text name _ | .boolean name _ => name.namespaceUri.isSome || name.localName != field) ++
+    [.text ⟨none, field⟩ value]
 
-private def selectedDefaults (fuel : Nat) (context : Context) (attributes : List Html.Attribute)
-    (children : List (Html Msg)) : Except Diagnostic (List String) := do
-  let defaults := (← children.mapM (optionDefaults fuel context false)).flatten
-  let selected := defaults.filter (·.2.1)
-  if (attributeValue attributes "multiple").isSome then return selected.map (·.1)
-  match selected.getLast? with
-  | some option => return [option.1]
+private def optionText (fuel : Nat) (view : Html Msg) : String :=
+  match fuel with
+  | 0 => ""
+  | fuel + 1 => match view with
+    | .text text => text
+    | .element _ _ _ _ children | .fragment children =>
+        String.join (children.map (optionText fuel))
+    | .conditional _ condition left right => optionText fuel (if condition then left else right)
+    | .keyed _ children => String.join (children.map fun child => optionText fuel child.2)
+    | .component _ child | .located _ child => optionText fuel child
+    | _ => ""
+
+private def optionValue (fuel : Nat) (attributes : List Html.Attribute)
+    (properties : List Html.Property) (children : List (Html Msg)) : String :=
+  let value := properties.foldl (fun current property => match property with
+    | .value value => some value
+    | _ => current) (attributeValue attributes "value")
+  match value with
+  | some value => value
   | none =>
-      let size := ((attributeValue attributes "size").bind String.toNat?).getD 1
-      if size > 1 then return []
-      return ((defaults.find? fun option => !option.2.2).map (·.1)).toList
+    let text := String.join (children.map (optionText fuel))
+    String.intercalate " " ((text.split fun character =>
+      character == ' ' || character == '\t' || character == '\n' || character == '\r' ||
+        character == '\x0c').toList.map (·.toString) |>.filter (!·.isEmpty))
 
-private def properties (context : Context) (name : Html.ElementName) (attributes : List Html.Attribute)
-    (values : List Html.Property) (children : List (Html Msg)) : Except Diagnostic (List Html.Attribute) := do
+private def selectedChildren (fuel : Nat) (selected : List String) (view : Html Msg) : Html Msg :=
+  match fuel with
+  | 0 => view
+  | fuel + 1 => match view with
+    | .element name attributes values events children =>
+        if htmlSpace name && name.localName == "option" then
+          let present := selected.contains (optionValue fuel attributes values children)
+          .element name (setAttribute attributes "selected" (if present then some "" else none))
+            (values.filter fun value => match value with
+              | .selected _ | .customBoolean "defaultSelected" _ => false
+              | _ => true) events children
+        else .element name attributes values events (children.map (selectedChildren fuel selected))
+    | .fragment children => .fragment (children.map (selectedChildren fuel selected))
+    | .conditional identity condition left right =>
+        .conditional identity condition (selectedChildren fuel selected left) (selectedChildren fuel selected right)
+    | .keyed identity children =>
+        .keyed identity (children.map fun (key, child) => (key, selectedChildren fuel selected child))
+    | .component boundary child => .component boundary (selectedChildren fuel selected child)
+    | .located source child => .located source (selectedChildren fuel selected child)
+    | _ => view
+
+private def properties (fuel : Nat) (context : Context) (name : Html.ElementName) (attributes : List Html.Attribute)
+    (values : List Html.Property) (children : List (Html Msg)) : Except Diagnostic (List Html.Attribute × List (Html Msg)) := do
   let mut result := attributes
+  let mut children := children
+  let defaults := values.filter fun value => match value with
+    | .customText "defaultValue" _ | .customBoolean "defaultChecked" _ | .customBoolean "defaultSelected" _ => true
+    | _ => false
+  let values := defaults ++ values.filter (fun value => match value with
+    | .customText "defaultValue" _ | .customBoolean "defaultChecked" _ | .customBoolean "defaultSelected" _ => false
+    | _ => true)
   for property in values do
     let (field, value, live) ← match property with
       | .value value => pure ("value", some value, true)
@@ -163,22 +205,27 @@ private def properties (context : Context) (name : Html.ElementName) (attributes
       | .disabled value => pure ("disabled", if value then some "" else none, false)
       | .readOnly value => pure ("readonly", if value then some "" else none, false)
       | .tabIndex value => pure ("tabindex", some (toString value), false)
+      | .customText "defaultValue" value =>
+          if !htmlSpace name || !["input", "textarea"].contains name.localName then
+            throw (issue context "unrepresentable-property")
+          pure ("value", some value, true)
+      | .customBoolean "defaultChecked" value =>
+          if !htmlSpace name || name.localName != "input" then throw (issue context "unrepresentable-property")
+          pure ("checked", if value then some "" else none, true)
+      | .customBoolean "defaultSelected" value =>
+          if !htmlSpace name || name.localName != "option" then throw (issue context "unrepresentable-property")
+          pure ("selected", if value then some "" else none, true)
       | .customText field value =>
           if ["id", "title", "name", "type", "placeholder", "href", "src", "action", "method", "target", "rel", "role", "className", "htmlFor"].contains field then
             pure (if field == "className" then "class" else if field == "htmlFor" then "for" else field, some value, false)
           else throw (issue context "unrepresentable-property")
       | _ => throw (issue context "unrepresentable-property")
-    if live then
-      if field == "value" && name.localName == "textarea" then
-        if literalText children != value then throw (issue context "value-default-mismatch")
-      else if field == "checked" || field == "selected" then
-        if (attributeValue attributes field).isSome != value.isSome then throw (issue context "value-default-mismatch")
-      else if attributeValue attributes field != value then throw (issue context "value-default-mismatch")
-    else
-      result := result.filter (fun attr => match attr with
-        | .text name _ | .boolean name _ => name.namespaceUri.isSome || name.localName != field)
-      result := result ++ [.text ⟨none, field⟩ value]
-  return result
+    if live && field == "value" && name.localName == "textarea" then
+      children := [.text (value.getD "")]
+    else if live && field == "value" && name.localName == "select" then
+      children := children.map (selectedChildren fuel [value.getD ""])
+    else result := setAttribute result field value
+  return (result, children)
 
 private def render (fuel : Nat) (context : Context) (view : Html Msg) (static : Bool) : Except Diagnostic String := do
   let fuel + 1 := fuel | throw (issue context "depth-limit")
@@ -196,7 +243,7 @@ private def render (fuel : Nat) (context : Context) (view : Html Msg) (static : 
       if !static && htmlSpace name && ["template", "noscript"].contains name.localName then
         throw (issue context "static-only-element")
       if !elementAllowed context name static then throw (issue context "element-context")
-      let attributes ← properties context name attributes values children
+      let (attributes, children) ← properties fuel context name attributes values children
       let names := attributes.map fun attr => match attr with | .text name _ | .boolean name _ => name.localName
       if (Html.firstDuplicate names).isSome then throw (issue context "duplicate-attr")
       let serialized ← attributes.mapM (serializeAttribute context name)
@@ -215,7 +262,9 @@ private def render (fuel : Nat) (context : Context) (view : Html Msg) (static : 
           let childContext := { context with parent := name, ancestors := name.localName :: context.ancestors }
           let parts ← children.mapIdxM fun index child => render fuel { childContext with path := context.path ++ [toString index] } child static
           pure (String.join parts)
-      return opening ++ content ++ "</" ++ name.localName ++ ">"
+      let initialLF := if static && htmlSpace name && name.localName == "pre" && content.startsWith "\n"
+        then "\n" else ""
+      return opening ++ initialLF ++ content ++ "</" ++ name.localName ++ ">"
   | .fragment children =>
       let parts ← children.mapIdxM fun index child => render fuel { context with path := context.path ++ [toString index] } child static
       return wrap "fragment" [] (String.join parts)
@@ -246,19 +295,26 @@ private def render (fuel : Nat) (context : Context) (view : Html Msg) (static : 
       let .element name attributes values events children := content | throw (issue context "control-element")
       if !htmlSpace name || !["input", "textarea", "select"].contains name.localName || binding.identity.isEmpty then
         throw (issue context "control-element")
-      let values ← match binding.state.snapshot.draft with
+      let values := values.filter fun value => match value with
+        | .value _ | .checked _ | .selected _ => false
+        | _ => true
+      let (values, children) ← match binding.state.snapshot.draft with
         | .text value => do
             if name.localName == "select" || (attributeValue attributes "type").map String.toLower == some "file" then
               throw (issue context "control-draft-kind")
-            pure (.value value :: values)
+            pure (.value value :: values, children)
         | .checked value => do
             if name.localName != "input" || !(["checkbox", "radio"].contains ((attributeValue attributes "type").getD "text").toLower) then
               throw (issue context "control-draft-kind")
-            pure (.checked value :: values)
+            pure (.checked value :: values, children)
         | .options selected => do
             if name.localName != "select" then throw (issue context "control-draft-kind")
-            if (← selectedDefaults fuel context attributes children) != selected then throw (issue context "value-default-mismatch")
-            pure values
+            pure (values, children.map (selectedChildren fuel selected))
+        | .files files => do
+            if name.localName != "input" || (attributeValue attributes "type").map String.toLower != some "file" then
+              throw (issue context "control-draft-kind")
+            unless files.isEmpty do throw (issue context "file-control-server-selection")
+            pure (values, children)
       let rendered ← render fuel context (.element name attributes values events children) static
       return (if static then "" else comment (marker "control" [binding.identity])) ++ rendered
   | .form binding content =>
