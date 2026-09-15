@@ -25,7 +25,18 @@ private def authored : Stylesheet := css! {
     layer ("layout") {
       rule (item) { display := .grid }
     }
-  }
+  };
+  container (.feature "inline-size" .greaterEqual (.dimension 30 "rem")) {
+    rule (item) { display := .grid }
+  };
+  scope ({ root := some [item] }) {
+    startingStyle { rule (item) { opacity := 0 } }
+  };
+  property ({
+    name := .named "--accent"
+    grammar := .type "color"
+    inherits := false
+    initialValue := some (.hexColor "336699") })
 }
 
 private def ordinary : Stylesheet := [
@@ -34,7 +45,15 @@ private def ordinary : Stylesheet := [
   .style [item, .type "button"] [padding (px 8)],
   .media (.maxWidth (px 760)) [rule item [display .none]],
   .supports (.declaration (display .grid)) [
-    .layer "layout" [rule item [display .grid]]]
+    .layer "layout" [rule item [display .grid]]],
+  .container none (.feature "inline-size" .greaterEqual (.dimension 30 "rem"))
+    [rule item [display .grid]],
+  .scope { root := some [item] } [.startingStyle [rule item [opacity 0]]],
+  .property {
+    name := .named "--accent"
+    grammar := .type "color"
+    inherits := false
+    initialValue := some (.hexColor "336699") }
 ]
 
 example : authored = ordinary := rfl
@@ -58,5 +77,7 @@ def main : IO Unit := do
     | .error error => throw (IO.userError error)
   unless actual.contains "display:block;display:flex;" do
     throw (IO.userError "CSS notation changed declaration order")
-  unless actual.contains "@media" && actual.contains "@supports" && actual.contains "@layer" do
+  unless actual.contains "@media" && actual.contains "@supports" && actual.contains "@layer" &&
+      actual.contains "@container" && actual.contains "@scope" &&
+      actual.contains "@starting-style" && actual.contains "@property" do
     throw (IO.userError "CSS notation omitted nested rules")

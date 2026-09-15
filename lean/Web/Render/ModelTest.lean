@@ -6,6 +6,8 @@ open Web Web.Render
 private def ensure (condition : Bool) (message : String) : IO Unit :=
   unless condition do throw (IO.userError message)
 private def element (name : String) (children : List (Html Unit)) : Html Unit := .element ⟨.html, name⟩ [] [] [] children
+private def staticElement (name : String) (children : List (Html Empty)) : Html Empty :=
+  .element ⟨.html, name⟩ [] [] [] children
 private def success (value : Except Diagnostic String) : IO String :=
   match value with | .ok value => pure value | .error error => throw (IO.userError (reprStr error))
 private def rejected (view : Html Unit) (code : String) : IO Unit :=
@@ -67,6 +69,18 @@ private def serialization : IO Unit := do
   rejected (select [] false [option "first" false]) "value-default-mismatch"
   let _ ← success (html (.element ⟨.html, "input"⟩ [.text ⟨none, "checked"⟩ (some "checked")] [.checked true] [] [] : Html Unit))
   ensure (!(html (element "div" []) {} { parent := ⟨.html, "p"⟩ }).isOk) "Insertion context must include its parent"
+  rejected (element "template" [element "p" [.text "fallback"]]) "static-only-element"
+  rejected (element "noscript" [.text "Enable scripts"] : Html Unit) "static-only-element"
+  let staticTemplate ← success (staticHtml
+    (staticElement "template" [staticElement "p" [.text "fallback"]]))
+  ensure (staticTemplate == "<template><p>fallback</p></template>")
+    "Static template content included hydration markers"
+  let staticFallback ← success (staticHtml
+    (staticElement "noscript" [staticElement "p" [.text "Enable scripts"]]))
+  ensure (staticFallback == "<noscript><p>Enable scripts</p></noscript>")
+    "Static noscript content was not serialized"
+  ensure (!(staticHtml (staticElement "noscript" [staticElement "noscript" []])).isOk)
+    "Nested noscript content was accepted"
 
 private def envelopes : IO Unit := do
   let envelope : Envelope String Nat := ⟨identity, .restore "</script>🦊" 42, [["component", "counter"]]⟩
@@ -132,6 +146,41 @@ private def documents : IO Unit := do
   match { page with body := [.html reservedText, .mount { id := "application" }, .entry] }.renderTemplate with
   | .error error => ensure (error.code == "document-reserved-slot") "Reserved body text returned the wrong diagnostic"
   | .ok _ => throw (IO.userError "A reserved bundle slot was accepted in body text")
+  let staticDocument := Document.staticPage "Reference" [
+      staticElement "main" [
+        staticElement "template" [staticElement "p" [.text "Reusable"]],
+        staticElement "noscript" [staticElement "p" [.text "Enable JavaScript"]]
+      ]
+    ] [.named "description" "Static & typed"] [
+      .base ⟨"https://example.test/docs/", none⟩,
+      .link (.canonical "guide"),
+      .link (.icon "/icon.svg" (some "image/svg+xml") ["any"]),
+      .link (.preload "/font.woff2" .font),
+      .dataScript (.jsonLd (.object [("name", .string "</script> & safe")])),
+      .dataScript (.importMap (.object [("imports", .object [("library", .string "/library.mjs")])]))
+    ]
+  let staticOutput ← success staticDocument.render
+  ensure (staticOutput.contains "<base href=\"https://example.test/docs/\">") "Document base was omitted"
+  ensure (staticOutput.contains "rel=\"canonical\" href=\"guide\"") "Canonical link was omitted"
+  ensure (staticOutput.contains "rel=\"preload\" href=\"/font.woff2\" as=\"font\"") "Preload destination was omitted"
+  ensure (staticOutput.contains "<script type=\"importmap\">") "Import map was omitted"
+  ensure (staticOutput.contains "\\u003C/script> & safe") "Structured head data was not script-safe"
+  ensure (staticOutput.contains "<template><p>Reusable</p></template>" &&
+    staticOutput.contains "<noscript><p>Enable JavaScript</p></noscript>")
+    "Static document elements were changed"
+  ensure (!staticOutput.contains "<!--web:") "Static document content contained hydration markers"
+  match (Document.application "App" "app").render with
+  | .error error => ensure (error.code == "document-unresolved-slot") "Unresolved slots returned the wrong diagnostic"
+  | .ok _ => throw (IO.userError "A template was rendered as a complete document")
+  match { staticDocument with metadata := [.httpEquiv " refresh " "0; url=/other"] }.render with
+  | .error error => ensure (error.code == "document-metadata") "Refresh metadata returned the wrong diagnostic"
+  | .ok _ => throw (IO.userError "Refresh metadata was accepted")
+  match { staticDocument with head := [.link (.canonical "javascript:alert(1)")] }.render with
+  | .error error => ensure (error.code == "document-link") "Executable link returned the wrong diagnostic"
+  | .ok _ => throw (IO.userError "An executable link was accepted")
+  match { staticDocument with head := [.dataScript (.importMap (.array []))] }.render with
+  | .error error => ensure (error.code == "document-data-script") "Invalid import map returned the wrong diagnostic"
+  | .ok _ => throw (IO.userError "A non-object import map was accepted")
 
 def main : IO Unit := do
   serialization

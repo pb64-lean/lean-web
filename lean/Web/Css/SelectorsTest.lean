@@ -34,6 +34,14 @@ def main : IO Unit := do
   rendered (.lang "en-US") ":lang(\"en-US\")"
   rendered (.dir true) ":dir(rtl)"
   rendered (.compound [item, .pseudoElement "before"]) ".item::before"
+  rendered (.compound [item, .part ["label", "icon"]]) ".item::part(label icon)"
+  rendered (.extensionPseudo "state-ready") ":state-ready"
+  rendered (.extensionPseudoFunction "state" [.ident "ready"]) ":state(ready)"
+  rendered (.extensionPseudoSelectorFunction "host" [item]) ":host(.item)"
+  rendered (.extensionPseudoElement "highlight-name") "::highlight-name"
+  rendered (.extensionPseudoElementFunction "highlight" [.ident "search-result"])
+    "::highlight(search-result)"
+  rendered (.extensionPseudoElementSelectorFunction "slotted" [item]) "::slotted(.item)"
   rendered (.vendorPseudoElement "-webkit-progress-bar") "::-webkit-progress-bar"
   ensure ((Selector.list [item, .type "a"]).toOption == some ".item, a") "Selector order changed"
   for bad in [Selector.compound [], .is [], .where_ [], .not [], .has [],
@@ -41,6 +49,9 @@ def main : IO Unit := do
       .compound [.pseudoElement "before", item], .child (.pseudoElement "before") item,
       .is [.pseudoElement "before"], .has [.has [item]], .relative .child item,
       .pseudo "made-up", .pseudoElement "-webkit-progress-bar", .vendorPseudo "hover",
+      .part [], .part [""], .extensionPseudoFunction "state" [],
+      .extensionPseudoSelectorFunction "host" [], .extensionPseudoElementFunction "highlight" [],
+      .extensionPseudoElementSelectorFunction "slotted" [], .extensionPseudo "",
       .attribute ⟨"disabled", none, .insensitive⟩,
       .className (.named "two classes"), .id (.named "")] do
     ensure (!bad.render.isOk) "Invalid selector accepted"

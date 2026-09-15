@@ -88,6 +88,124 @@ def Supports.render (condition : Supports) (resolve : AssetResolver := noAssets)
   | .or left right => return "(" ++ (← left.render resolve) ++ ") or (" ++ (← right.render resolve) ++ ")"
   | .not child => return "not (" ++ (← child.render resolve) ++ ")"
 
+inductive QueryComparison where
+  | colon
+  | equal
+  | less
+  | lessEqual
+  | greater
+  | greaterEqual
+  deriving DecidableEq, Repr
+
+def QueryComparison.render : QueryComparison → String
+  | .colon => ":"
+  | .equal => " = "
+  | .less => " < "
+  | .lessEqual => " <= "
+  | .greater => " > "
+  | .greaterEqual => " >= "
+
+inductive ContainerCondition where
+  | feature (name : String) (comparison : QueryComparison) (value : Value)
+  | style (declaration : Declaration)
+  | and (left right : ContainerCondition)
+  | or (left right : ContainerCondition)
+  | not (condition : ContainerCondition)
+  deriving Repr
+
+def ContainerCondition.render (condition : ContainerCondition)
+    (resolve : AssetResolver := noAssets) : Except String String := do
+  match condition with
+  | .feature name comparison value =>
+      return "(" ++ (← identifier name) ++ comparison.render ++ (← value.render resolve) ++ ")"
+  | .style declaration =>
+      declaration.validate
+      if declaration.important then throw "Container style queries cannot contain !important"
+      return "style(" ++ (← identifier declaration.name) ++ ":" ++
+        (← declaration.value.render resolve) ++ ")"
+  | .and left right =>
+      return "(" ++ (← left.render resolve) ++ ") and (" ++ (← right.render resolve) ++ ")"
+  | .or left right =>
+      return "(" ++ (← left.render resolve) ++ ") or (" ++ (← right.render resolve) ++ ")"
+  | .not child => return "not (" ++ (← child.render resolve) ++ ")"
+termination_by sizeOf condition
+
+structure Scope where
+  root : Option (List Selector) := none
+  limit : Option (List Selector) := none
+  deriving Repr
+
+def Scope.render (scope : Scope) : Except String String := do
+  let root ← scope.root.mapM Selector.list
+  let limit ← scope.limit.mapM Selector.list
+  match root, limit with
+  | none, none => return ""
+  | some root, none => return " (" ++ root ++ ")"
+  | none, some limit => return " to (" ++ limit ++ ")"
+  | some root, some limit => return " (" ++ root ++ ") to (" ++ limit ++ ")"
+
+inductive PropertySyntax where
+  | universal
+  | type (name : String)
+  | keyword (name : String)
+  | oneOrMore (grammar : PropertySyntax)
+  | commaList (grammar : PropertySyntax)
+  | alternatives (syntaxes : List PropertySyntax)
+
+def PropertySyntax.color : PropertySyntax := .type "color"
+def PropertySyntax.length : PropertySyntax := .type "length"
+def PropertySyntax.lengthPercentage : PropertySyntax := .type "length-percentage"
+def PropertySyntax.number : PropertySyntax := .type "number"
+def PropertySyntax.integer : PropertySyntax := .type "integer"
+def PropertySyntax.percentage : PropertySyntax := .type "percentage"
+def PropertySyntax.angle : PropertySyntax := .type "angle"
+def PropertySyntax.time : PropertySyntax := .type "time"
+def PropertySyntax.customIdent : PropertySyntax := .type "custom-ident"
+def PropertySyntax.transformFunction : PropertySyntax := .type "transform-function"
+def PropertySyntax.transformList : PropertySyntax := .type "transform-list"
+def PropertySyntax.image : PropertySyntax := .type "image"
+def PropertySyntax.url : PropertySyntax := .type "url"
+
+private def PropertySyntax.renderWithin (grammar : PropertySyntax) (topLevel : Bool) : Except String String := do
+  match grammar with
+  | .universal =>
+      if !topLevel then throw "The universal property syntax must stand alone"
+      return "*"
+  | .type name => return "<" ++ (← identifier name) ++ ">"
+  | .keyword name => identifier name
+  | .oneOrMore child => return (← child.renderWithin false) ++ "+"
+  | .commaList child => return (← child.renderWithin false) ++ "#"
+  | .alternatives children =>
+      if children.length < 2 then throw "Property syntax alternatives require at least two choices"
+      return String.intercalate " | " (← children.mapM fun child => child.renderWithin false)
+termination_by sizeOf grammar
+
+def PropertySyntax.render (grammar : PropertySyntax) : Except String String := grammar.renderWithin true
+
+instance : Repr PropertySyntax where
+  reprPrec grammar _ := repr grammar.render
+
+structure RegisteredProperty where
+  name : CustomPropertyName
+  grammar : PropertySyntax
+  inherits : Bool
+  initialValue : Option Value := none
+
+def RegisteredProperty.render (property : RegisteredProperty)
+    (resolve : AssetResolver := noAssets) : Except String String := do
+  let grammar ← property.grammar.render
+  if grammar != "*" && property.initialValue.isNone then
+    throw "Typed registered properties require an initial value"
+  let initial ← match property.initialValue with
+    | none => pure ""
+    | some value => pure ("initial-value:" ++ (← value.render resolve) ++ ";")
+  return "@property " ++ (← property.name.render) ++ "{syntax:" ++
+    (← quoted grammar) ++ ";inherits:" ++
+    (if property.inherits then "true" else "false") ++ ";" ++ initial ++ "}"
+
+instance : Repr RegisteredProperty where
+  reprPrec property _ := repr property.render
+
 structure Keyframe where
   positions : List Decimal
   declarations : List Declaration
@@ -158,6 +276,13 @@ inductive Rule where
   | layerOrder (names : List String)
   | keyframes (name : AnimationName) (frames : List Keyframe)
   | fontFace (face : FontFace)
+  | container (name : Option String) (condition : ContainerCondition) (rules : List Rule)
+  | scope (boundary : Scope) (rules : List Rule)
+  | property (registration : RegisteredProperty)
+  | startingStyle (rules : List Rule)
+  | atRuleStatement (name : String) (prelude : List Value)
+  | atRuleDeclarations (name : String) (prelude : List Value) (values : List Declaration)
+  | atRuleRules (name : String) (prelude : List Value) (rules : List Rule)
 
 abbrev Stylesheet := List Rule
 
@@ -169,6 +294,15 @@ private def layerName (name : String) : Except String String := do
   if parts.any (fun part => ["initial", "inherit", "unset", "revert", "revert-layer", "default"].contains part.toLower) then
     throw "Reserved layer name"
   return String.intercalate "." (← parts.mapM identifier)
+
+private def containerName (name : String) : Except String String := do
+  if ["none", "and", "not", "or", "normal", "default"].contains name.toLower then
+    throw "Reserved container name"
+  identifier name
+
+private def atRulePrelude (values : List Value) (resolve : AssetResolver) : Except String String := do
+  if values.isEmpty then return ""
+  return " " ++ (← (Value.space values).render resolve)
 
 def Rule.render (rule : Rule) (resolve : AssetResolver := noAssets) : Except String String := do
   match rule with
@@ -196,6 +330,26 @@ def Rule.render (rule : Rule) (resolve : AssetResolver := noAssets) : Except Str
           "{" ++ (← declarations frame.declarations resolve) ++ "}"
       return "@keyframes " ++ name ++ "{" ++ String.join frames ++ "}"
   | .fontFace face => face.render resolve
+  | .container name condition rules =>
+      let name ← name.mapM containerName
+      return "@container" ++ (name.map (" " ++ ·)).getD "" ++ " " ++
+        (← condition.render resolve) ++ "{" ++
+        String.join (← rules.mapM fun child => child.render resolve) ++ "}"
+  | .scope boundary rules =>
+      return "@scope" ++ (← boundary.render) ++ "{" ++
+        String.join (← rules.mapM fun child => child.render resolve) ++ "}"
+  | .property registration => registration.render resolve
+  | .startingStyle rules =>
+      return "@starting-style{" ++
+        String.join (← rules.mapM fun child => child.render resolve) ++ "}"
+  | .atRuleStatement name prelude =>
+      return "@" ++ (← identifier name) ++ (← atRulePrelude prelude resolve) ++ ";"
+  | .atRuleDeclarations name prelude values =>
+      return "@" ++ (← identifier name) ++ (← atRulePrelude prelude resolve) ++ "{" ++
+        (← declarations values resolve) ++ "}"
+  | .atRuleRules name prelude rules =>
+      return "@" ++ (← identifier name) ++ (← atRulePrelude prelude resolve) ++ "{" ++
+        String.join (← rules.mapM fun child => child.render resolve) ++ "}"
 termination_by sizeOf rule
 
 instance : Repr Rule where
@@ -207,6 +361,6 @@ def Stylesheet.render (sheet : Stylesheet) (resolve : AssetResolver := noAssets)
 def Stylesheet.validate (sheet : Stylesheet) : Except String Unit := do
   discard <| sheet.render (fun asset => pure asset.name)
 
-def authoringVersion : String := "web-css-1"
+def authoringVersion : String := "web-css-2"
 
 end Web.Css

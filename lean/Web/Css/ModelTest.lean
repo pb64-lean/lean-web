@@ -46,6 +46,44 @@ def main : IO Unit := do
     "@font-face{font-family:\"Example Sans\";src:url(\"fonts/example.woff2\") format(\"woff2\");font-display:swap;font-weight:100 900;}"
   rejected ({ face with weight := some (900, 100) }).render
   rejected ({ face with sources := [] }).render
+  let content := ClassName.named "content"
+  let boundary := ClassName.named "boundary"
+  expect (Rule.container (some "card")
+      (.and (.feature "inline-size" .greaterEqual (.dimension 30 "rem"))
+        (.style (customProperty (.named "--ready") (Value.ident "true"))))
+      [rule content.selector [display .grid]]).render
+    "@container card ((inline-size >= 30rem)) and (style(--ready:true)){.content{display:grid;}}"
+  expect (Rule.scope { root := some [content.selector], limit := some [boundary.selector] }
+      [rule (.part ["label"]) [color red]]).render
+    "@scope (.content) to (.boundary){::part(label){color:rgba(255, 0, 0, 1);}}"
+  expect (Rule.property {
+      name := .named "--accent"
+      grammar := .alternatives [.type "color", .keyword "transparent"]
+      inherits := false
+      initialValue := some (.hexColor "336699")
+    }).render
+    "@property --accent{syntax:\"<color> | transparent\";inherits:false;initial-value:#336699;}"
+  expect (Rule.property {
+      name := .named "--anything", grammar := .universal, inherits := true
+    }).render "@property --anything{syntax:\"*\";inherits:true;}"
+  expect (Rule.startingStyle [rule content.selector [opacity 0]]).render
+    "@starting-style{.content{opacity:0;}}"
+  expect (Rule.atRuleStatement "namespace"
+      [.ident "svg", .url "https://www.w3.org/2000/svg"]).render
+    "@namespace svg url(\"https://www.w3.org/2000/svg\");"
+  expect (Rule.atRuleDeclarations "page" [.ident "chapter"] [extension "size" (.ident "a4")]).render
+    "@page chapter{size:a4;}"
+  expect (Rule.atRuleRules "future-layout" [.ident "compact"]
+      [rule content.selector [display .block]]).render
+    "@future-layout compact{.content{display:block;}}"
+  rejected (Rule.container (some "none") (.feature "width" .greater (px 10).value) []).render
+  rejected (Rule.scope { root := some [] } []).render
+  rejected (Rule.property {
+    name := .named "--length", grammar := .type "length", inherits := false }).render
+  rejected (Rule.property {
+    name := .named "--bad", grammar := .alternatives [.universal, .type "length"],
+    inherits := false, initialValue := some (.dimension 0 "px") }).render
+  rejected (Rule.atRuleStatement "" []).render
   let names ← match classes [item, .named "focus:ring"] with
     | .ok value => pure value
     | .error message => throw (IO.userError message)

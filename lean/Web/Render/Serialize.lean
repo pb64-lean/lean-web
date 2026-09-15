@@ -71,7 +71,7 @@ private def childNamespace (context : Context) (name : Html.ElementName) : Strin
     else namespaceUri .html
   else namespaceUri parent.space
 
-private def elementAllowed (context : Context) (name : Html.ElementName) : Bool :=
+private def elementAllowed (context : Context) (name : Html.ElementName) (static : Bool) : Bool :=
   let tag := name.localName
   let parent := context.parent.localName
   elementName tag && childNamespace context name == namespaceUri name.space &&
@@ -79,7 +79,10 @@ private def elementAllowed (context : Context) (name : Html.ElementName) : Bool 
     !foreignBreakout.contains tag
   else if mathSpace name then tag == tag.toLower && tag != "annotation-xml" && !foreignBreakout.contains tag
   else htmlSpace name && tag == tag.toLower &&
-    !["html", "head", "body", "template", "noscript", "plaintext", "xmp", "noembed", "noframes", "frameset", "frame", "image", "isindex", "listing", "keygen", "basefont", "bgsound"].contains tag &&
+    !["html", "head", "body", "plaintext", "xmp", "noembed", "noframes", "frameset", "frame", "image", "isindex", "listing", "keygen", "basefont", "bgsound"].contains tag &&
+    (static || !["template", "noscript"].contains tag) &&
+    !(tag == "noscript" && context.ancestors.contains "noscript") &&
+    (if static && tag == "template" then true else
     !(context.ancestors.contains "p" && ["address", "article", "aside", "blockquote", "div", "dl", "fieldset", "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6", "header", "hgroup", "hr", "main", "menu", "nav", "ol", "p", "pre", "section", "table", "ul"].contains tag) &&
     !(["a", "button", "form", "li", "dt", "dd", "option", "optgroup", "select", "nobr"].contains tag && context.ancestors.contains tag) &&
     !(["dt", "dd"].contains tag && context.ancestors.any (["dt", "dd"].contains ·)) &&
@@ -92,7 +95,7 @@ private def elementAllowed (context : Context) (name : Html.ElementName) : Bool 
      else if parent == "select" then ["option", "optgroup"].contains tag
      else if parent == "optgroup" then tag == "option"
      else if parent == "option" then false
-     else !["caption", "colgroup", "tbody", "thead", "tfoot", "tr", "td", "th", "col"].contains tag))
+     else !["caption", "colgroup", "tbody", "thead", "tfoot", "tr", "td", "th", "col"].contains tag)))
 
 private def serializeAttribute (context : Context) (name : Html.ElementName) (attr : Html.Attribute) :
     Except Diagnostic String := do
@@ -177,20 +180,22 @@ private def properties (context : Context) (name : Html.ElementName) (attributes
       result := result ++ [.text ⟨none, field⟩ value]
   return result
 
-private def render (fuel : Nat) (context : Context) (view : Html Msg) : Except Diagnostic String := do
+private def render (fuel : Nat) (context : Context) (view : Html Msg) (static : Bool) : Except Diagnostic String := do
   let fuel + 1 := fuel | throw (issue context "depth-limit")
   let wrap (kind : String) (values : List String) (content : String) :=
-    comment (marker kind values) ++ content ++ comment ("/web:" ++ kind)
+    if static then content else comment (marker kind values) ++ content ++ comment ("/web:" ++ kind)
   match view with
   | .text value =>
       if !noNull value then throw (issue context "null-character")
       if htmlSpace context.parent && ["table", "tbody", "thead", "tfoot", "tr", "colgroup"].contains context.parent.localName && !whitespace value then
         throw (issue context "table-text")
-      return comment "web:text" ++ escapeText value
+      return (if static then "" else comment "web:text") ++ escapeText value
   | .element name attributes values events children =>
       if !(Html.contentIssues name attributes values).isEmpty || events.any (fun event => !event.policy.valid) then
         throw (issue context "invalid-html")
-      if !elementAllowed context name then throw (issue context "element-context")
+      if !static && htmlSpace name && ["template", "noscript"].contains name.localName then
+        throw (issue context "static-only-element")
+      if !elementAllowed context name static then throw (issue context "element-context")
       let attributes ← properties context name attributes values children
       let names := attributes.map fun attr => match attr with | .text name _ | .boolean name _ => name.localName
       if (Html.firstDuplicate names).isSome then throw (issue context "duplicate-attr")
@@ -208,34 +213,34 @@ private def render (fuel : Nat) (context : Context) (view : Html Msg) : Except D
           else pure ((if name.localName == "textarea" && value.startsWith "\n" then "\n" else "") ++ escapeText value)
         else do
           let childContext := { context with parent := name, ancestors := name.localName :: context.ancestors }
-          let parts ← children.mapIdxM fun index child => render fuel { childContext with path := context.path ++ [toString index] } child
+          let parts ← children.mapIdxM fun index child => render fuel { childContext with path := context.path ++ [toString index] } child static
           pure (String.join parts)
       return opening ++ content ++ "</" ++ name.localName ++ ">"
   | .fragment children =>
-      let parts ← children.mapIdxM fun index child => render fuel { context with path := context.path ++ [toString index] } child
+      let parts ← children.mapIdxM fun index child => render fuel { context with path := context.path ++ [toString index] } child static
       return wrap "fragment" [] (String.join parts)
   | .conditional identity condition left right =>
-      let content ← render fuel { context with path := context.path ++ [identity] } (if condition then left else right)
+      let content ← render fuel { context with path := context.path ++ [identity] } (if condition then left else right) static
       return wrap "conditional" [identity, if condition then "true" else "false"] content
   | .keyed identity children =>
       if (Html.firstDuplicate (children.map Prod.fst)).isSome then throw (issue context "duplicate-key")
       let parts ← children.mapM fun (key, child) => do
-        let content ← render fuel { context with path := context.path ++ [identity, key] } child
+        let content ← render fuel { context with path := context.path ++ [identity, key] } child static
         return wrap "key" [key] content
       return wrap "keyed" [identity] (String.join parts)
   | .component boundary content =>
-      let content ← render fuel { context with path := context.path ++ [boundary.slot, boundary.key] } content
+      let content ← render fuel { context with path := context.path ++ [boundary.slot, boundary.key] } content static
       return wrap "component" [boundary.slot, boundary.componentType, boundary.key] content
   | .foreign boundary =>
-      let content ← render (Msg := Msg) fuel context (.element boundary.host boundary.attributes boundary.properties [] [])
-      return comment (marker "foreign" [boundary.identity, boundary.adapter]) ++ content
+      let content ← render (Msg := Msg) fuel context (.element boundary.host boundary.attributes boundary.properties [] []) static
+      return (if static then "" else comment (marker "foreign" [boundary.identity, boundary.adapter])) ++ content
   | .raw boundary =>
       unless boundary.valid do throw (issue context "raw-html-boundary")
       if boundary.server == .reject then throw (issue context "raw-html-server")
-      let content ← render (Msg := Msg) fuel context (.element boundary.host boundary.attributes [] [] [])
-      return comment (marker "raw" [boundary.identity]) ++ content
+      let content ← render (Msg := Msg) fuel context (.element boundary.host boundary.attributes [] [] []) static
+      return (if static then "" else comment (marker "raw" [boundary.identity])) ++ content
   | .located source content =>
-      let content ← render fuel { context with source := some source } content
+      let content ← render fuel { context with source := some source } content static
       return wrap "located" [] content
   | .control binding content =>
       let .element name attributes values events children := content | throw (issue context "control-element")
@@ -254,17 +259,22 @@ private def render (fuel : Nat) (context : Context) (view : Html Msg) : Except D
             if name.localName != "select" then throw (issue context "control-draft-kind")
             if (← selectedDefaults fuel context attributes children) != selected then throw (issue context "value-default-mismatch")
             pure values
-      let rendered ← render fuel context (.element name attributes values events children)
-      return comment (marker "control" [binding.identity]) ++ rendered
+      let rendered ← render fuel context (.element name attributes values events children) static
+      return (if static then "" else comment (marker "control" [binding.identity])) ++ rendered
   | .form binding content =>
       let .element name _ _ _ _ := content | throw (issue context "form-element")
       if !htmlSpace name || name.localName != "form" then throw (issue context "form-element")
-      let rendered ← render fuel context content
-      return comment (marker "form" [binding.identity]) ++ rendered
+      let rendered ← render fuel context content static
+      return (if static then "" else comment (marker "form" [binding.identity])) ++ rendered
 termination_by fuel
 
 def html (view : Html Msg) (options : Options := {}) (context : Context := {}) : Except Diagnostic String := do
-  let result ← render options.maxDepth { context with ancestors := context.parent.localName :: context.ancestors } view
+  let result ← render options.maxDepth { context with ancestors := context.parent.localName :: context.ancestors } view false
+  if result.utf8ByteSize > options.maxBytes then throw ⟨"byte-limit", context.path, context.source⟩
+  return result
+
+def staticHtml (view : Html Msg) (options : Options := {}) (context : Context := {}) : Except Diagnostic String := do
+  let result ← render options.maxDepth { context with ancestors := context.parent.localName :: context.ancestors } view true
   if result.utf8ByteSize > options.maxBytes then throw ⟨"byte-limit", context.path, context.source⟩
   return result
 

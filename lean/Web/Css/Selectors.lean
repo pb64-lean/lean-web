@@ -52,6 +52,13 @@ inductive Selector where
   | pseudoElement (name : String)
   | vendorPseudo (name : String)
   | vendorPseudoElement (name : String)
+  | extensionPseudo (name : String)
+  | extensionPseudoFunction (name : String) (arguments : List Value)
+  | extensionPseudoSelectorFunction (name : String) (arguments : List Selector)
+  | extensionPseudoElement (name : String)
+  | extensionPseudoElementFunction (name : String) (arguments : List Value)
+  | extensionPseudoElementSelectorFunction (name : String) (arguments : List Selector)
+  | part (names : List String)
   | is (selectors : List Selector)
   | where_ (selectors : List Selector)
   | not (selectors : List Selector)
@@ -91,11 +98,13 @@ private def isType : Selector → Bool
   | _ => false
 
 private def isPseudoElement : Selector → Bool
-  | .pseudoElement .. | .vendorPseudoElement .. => true
+  | .pseudoElement .. | .vendorPseudoElement .. | .extensionPseudoElement .. |
+      .extensionPseudoElementFunction .. | .extensionPseudoElementSelectorFunction .. | .part .. => true
   | _ => false
 
 private def containsPseudoElement : Selector → Bool
-  | .pseudoElement .. | .vendorPseudoElement .. => true
+  | .pseudoElement .. | .vendorPseudoElement .. | .extensionPseudoElement .. |
+      .extensionPseudoElementFunction .. | .extensionPseudoElementSelectorFunction .. | .part .. => true
   | .compound values | .is values | .where_ values | .not values | .has values =>
       (values.map containsPseudoElement).any id
   | .descendant left right | .child left right | .adjacent left right | .sibling left right =>
@@ -155,6 +164,31 @@ private def Selector.renderWithin (selector : Selector) (allowRelative : Bool) :
   | .vendorPseudoElement name =>
       if !name.startsWith "-" then throw "Vendor pseudo-elements must begin with a hyphen"
       return "::" ++ (← identifier name)
+  | .extensionPseudo name => return ":" ++ (← identifier name)
+  | .extensionPseudoFunction name arguments =>
+      if arguments.isEmpty then throw "Extension pseudo-class functions require arguments"
+      return ":" ++ (← identifier name) ++ "(" ++
+        String.intercalate ", " (← arguments.mapM Value.render) ++ ")"
+  | .extensionPseudoSelectorFunction name arguments =>
+      if arguments.isEmpty then throw "Extension pseudo-class functions require arguments"
+      if arguments.any containsPseudoElement then
+        throw "Pseudo-elements are not accepted inside selector functions"
+      return ":" ++ (← identifier name) ++ "(" ++
+        String.intercalate ", " (← arguments.mapM fun child => child.renderWithin false) ++ ")"
+  | .extensionPseudoElement name => return "::" ++ (← identifier name)
+  | .extensionPseudoElementFunction name arguments =>
+      if arguments.isEmpty then throw "Extension pseudo-element functions require arguments"
+      return "::" ++ (← identifier name) ++ "(" ++
+        String.intercalate ", " (← arguments.mapM Value.render) ++ ")"
+  | .extensionPseudoElementSelectorFunction name arguments =>
+      if arguments.isEmpty then throw "Extension pseudo-element functions require arguments"
+      if arguments.any containsPseudoElement then
+        throw "Pseudo-elements are not accepted inside selector functions"
+      return "::" ++ (← identifier name) ++ "(" ++
+        String.intercalate ", " (← arguments.mapM fun child => child.renderWithin false) ++ ")"
+  | .part names =>
+      if names.isEmpty then throw "::part requires at least one part name"
+      return "::part(" ++ String.intercalate " " (← names.mapM identifier) ++ ")"
   | .is selectors | .where_ selectors | .not selectors | .has selectors =>
       if selectors.isEmpty then throw "Selector functions must not be empty"
       let (name, permitRelative) := match selector with

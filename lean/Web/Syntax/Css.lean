@@ -9,6 +9,7 @@ declare_syntax_cat cssEntry
 scoped syntax ident ":=" term : cssEntry
 scoped syntax ident "(" term ")" : cssEntry
 scoped syntax ident "(" term ")" "{" sepBy(cssEntry, ";", ";", allowTrailingSep) "}" : cssEntry
+scoped syntax "startingStyle" "{" sepBy(cssEntry, ";", ";", allowTrailingSep) "}" : cssEntry
 scoped syntax "include" "(" term ")" : cssEntry
 scoped syntax (name := cssTerm) "css!" "{" sepBy(cssEntry, ";", ";", allowTrailingSep) "}" : term
 
@@ -28,6 +29,9 @@ private def expandDeclarations (fields : Array (TSyntax `cssEntry)) :
 private def elaborateCss (nodes : Array (TSyntax `cssEntry)) : MacroM (TSyntax `term) := do
   let chunks ← nodes.mapM fun node => withRef node do
     match node with
+    | `(cssEntry| startingStyle {$children;*}) =>
+        `([Web.Css.Rule.startingStyle (css! {$children;*})])
+    | `(cssEntry| include ($rules)) => pure rules
     | `(cssEntry| $kind:ident ($value) {$children;*}) =>
         match kind.getId with
         | `rule =>
@@ -39,8 +43,12 @@ private def elaborateCss (nodes : Array (TSyntax `cssEntry)) : MacroM (TSyntax `
         | `media => `([Web.Css.Rule.media $value (css! {$children;*})])
         | `supports => `([Web.Css.Rule.supports $value (css! {$children;*})])
         | `layer => `([Web.Css.Rule.layer $value (css! {$children;*})])
-        | _ => Macro.throwErrorAt kind "Expected rule, selectors, media, supports, or layer"
-    | `(cssEntry| include ($rules)) => pure rules
+        | `container => `([Web.Css.Rule.container none $value (css! {$children;*})])
+        | `scope => `([Web.Css.Rule.scope $value (css! {$children;*})])
+        | _ => Macro.throwErrorAt kind "Expected rule, selectors, media, supports, layer, container, or scope"
+    | `(cssEntry| $kind:ident ($value)) =>
+        if kind.getId == `property then `([Web.Css.Rule.property $value])
+        else Macro.throwErrorAt kind "Expected property (registration) or include (rules)"
     | _ => Macro.throwErrorAt node "Expected a CSS rule or include (rules)"
   `((List.flatten [$chunks,*] : Web.Css.Stylesheet))
 
