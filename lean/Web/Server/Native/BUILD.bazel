@@ -6,7 +6,12 @@ lean_library(
     name = "Native",
     srcs = ["Scope.lean", "Selector.lean", "Transport.lean", "Body.lean", "Handler.lean", "Server.lean", "Endpoint.lean", "Static.lean", "Site.lean"],
     strip_module_prefix = "lean/Web",
-    deps = ["//lean/Web/Server", "@http_lean//:primitives", "@http_lean//:response"],
+    deps = [
+        "//lean/Web/Server",
+        "@http_lean//:primitives",
+        "@http_lean//:response",
+        "@lean_process//lean/ProcessGuard:runtime",
+    ],
 )
 
 lean_test(

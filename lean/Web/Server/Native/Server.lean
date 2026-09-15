@@ -69,7 +69,7 @@ private def shutdownClient (client : TCP.Socket.Client) : IO Unit := do
   try discard <| client.native.shutdown catch _ => pure ()
 
 private def serveClient (server : RunningServer) (client : TCP.Socket.Client)
-    (options : Options) (handler : Handler) : Async Unit := do
+    (options : Options) (handler : ApplicationHandler) : Async Unit := do
   let connection ← server.context.fork
   let transport ← MonitoredTransport.new client connection options.readAheadChunks
   let requests ← RequestGroup.new
@@ -91,7 +91,7 @@ private def serveClient (server : RunningServer) (client : TCP.Socket.Client)
     server.finishedPart false
 
 private def acceptLoop (server : RunningServer) (listener : TCP.Socket.Server)
-    (options : Options) (handler : Handler) : Async Unit := do
+    (options : Options) (handler : ApplicationHandler) : Async Unit := do
   try
     while !(← server.context.isCancelled) do
       let accepted ← Selectable.one #[
@@ -111,7 +111,8 @@ private def acceptLoop (server : RunningServer) (listener : TCP.Socket.Server)
   finally
     try listener.native.cancelAccept finally server.finishedPart true
 
-def serve (address : Net.SocketAddress) (handler : Handler) (options : Options) : Async RunningServer := do
+private def serveWith (address : Net.SocketAddress) (handler : ApplicationHandler)
+    (options : Options) : Async RunningServer := do
   match options.validate with
   | .error _ => throw <| IO.userError "WEB_SERVER_CONFIGURATION"
   | .ok () => pure ()
@@ -126,5 +127,12 @@ def serve (address : Net.SocketAddress) (handler : Handler) (options : Options) 
     finished := ← IO.Promise.new }
   background (acceptLoop server listener options handler)
   return server
+
+def serve (address : Net.SocketAddress) (handler : Handler) (options : Options) : Async RunningServer :=
+  serveWith address (.buffered handler) options
+
+def serveStreaming (address : Net.SocketAddress) (handler : StreamingHandler)
+    (options : Options) : Async RunningServer :=
+  serveWith address (.streaming handler) options
 
 end Web.Server.Native

@@ -87,6 +87,12 @@ def cases : List (String × Bool) := [
   ("no content on 204", !successful (({ status := 204, body := "x".toUTF8 } : Response).validate)),
   ("response framing owned", !successful (({ headers := [("content-length", "2")] } : Response).validate)),
   ("response bound", !successful (({ body := "abc".toUTF8 } : Response).validate { responseBytes := 2 })),
+  ("script nonce policy", match contentSecurityPolicy (some "dGVzdC1ub25jZQ==") with
+    | .ok value => value.contains "'nonce-dGVzdC1ub25jZQ=='" && !value.contains "'unsafe-inline'"
+    | .error _ => false),
+  ("script nonce rejects injection", !(contentSecurityPolicy (some "x'; script-src *")).isOk),
+  ("script nonce rejects empty", !(contentSecurityPolicy (some "")).isOk),
+  ("script nonce rejects interior padding", !(contentSecurityPolicy (some "x=y")).isOk),
   ("response defaults", match (Response.mk 200 [] .empty).validate with
     | .ok response => response.headers.values "x-content-type-options" == ["nosniff"] &&
       response.headers.values "cache-control" == ["no-store"] &&

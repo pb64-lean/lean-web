@@ -3,6 +3,8 @@ import Codec.Model
 
 namespace Web.Server.Native
 
+open Std Async
+
 structure SiteOptions where
   limits : Limits := {}
   manifest : Codec.Limits := { maxBytes := 1048576, maxCollection := 4096 }
@@ -11,6 +13,7 @@ structure SiteOptions where
 
 private structure SiteAsset where
   path : String
+  sha256 : String
   bytes : Nat
   immutable : Bool
 
@@ -44,16 +47,20 @@ private def natural : Codec Nat where
     | _ => invalid "natural number"
 
 private def assetCodec : Codec SiteAsset where
-  encode value := .object [("path", .string value.path), ("bytes", .number (toString value.bytes)),
-    ("immutable", .bool value.immutable)]
+  encode value := .object [("path", .string value.path), ("sha256", .string value.sha256),
+    ("bytes", .number (toString value.bytes)), ("immutable", .bool value.immutable)]
   decode value := do
     let fields ← Codec.objectFields ["path", "sha256", "bytes", "immutable"] value
     let hash ← Codec.requiredField "sha256" Codec.string fields
     unless hash.length == 64 && hash.toList.all (fun char =>
         ('0' ≤ char && char ≤ '9') || ('a' ≤ char && char ≤ 'f')) do
       invalid "SHA-256 text"
-    return ⟨← Codec.requiredField "path" Codec.string fields,
-      ← Codec.requiredField "bytes" natural fields, ← Codec.requiredField "immutable" Codec.bool fields⟩
+    return {
+      path := ← Codec.requiredField "path" Codec.string fields
+      sha256 := hash
+      bytes := ← Codec.requiredField "bytes" natural fields
+      immutable := ← Codec.requiredField "immutable" Codec.bool fields
+    }
 
 private def pageCodec : Codec SitePage where
   encode value := .object [("path", .string value.path), ("file", .string value.file)]
@@ -133,10 +140,6 @@ private def contentType (path : String) : String :=
 private def requestAt (request : Request) (path : String) : Option Request := do
   let target ← (Route.Target.parse path).toOption
   return { request with target }
-
-private def requestFor (path : String) : Option Request := do
-  let target ← (Route.Target.parse path).toOption
-  return { method := "GET", target, headers := [], body := .empty }
 
 private def excluded (exclusions : List String) (path : String) : Bool :=
   exclusions.any fun excludedPath =>
@@ -220,22 +223,20 @@ def load (directory : System.FilePath) (options : SiteOptions := {}) : IO Site :
         !(routeFields.any (·.1 == "pages")) do throw <| IO.userError "WEB_SITE_FALLBACK"
     pure []
   let files ← PublicFiles.load publicRoot (assets.map fun asset =>
-    { route := assetRoute asset.path, file := ⟨asset.path⟩, contentType := contentType asset.path }) options.limits options.totalBytes
-  for asset in assets do
-    let some request := requestFor (assetRoute asset.path) | throw <| IO.userError "WEB_SITE_ASSET_PATH"
-    let some response := files.respond request | throw <| IO.userError "WEB_SITE_ASSET_PATH"
-    unless response.body.size == asset.bytes do throw <| IO.userError "WEB_SITE_ASSET_SIZE"
+    { route := assetRoute asset.path, file := ⟨asset.path⟩, contentType := contentType asset.path,
+      etag := some asset.sha256, bytes := some asset.bytes }) options.limits options.totalBytes
   return ⟨files, assets, pages, mode == "spa", exclusions, methods, entry, css, lazyChunks, workers⟩
 
-private def cached (response : Response) (immutable : Bool) : Response :=
-  { response with headers := response.headers.filter (fun (name, _) => name.toLower != "cache-control") ++
-    [("cache-control", if immutable then "public, max-age=31536000, immutable" else "no-cache")] }
+private def cached (reply : Reply) (immutable : Bool) : Reply :=
+  { reply with response := { reply.response with
+      headers := reply.response.headers.filter (fun (name, _) => name.toLower != "cache-control") ++
+        [("cache-control", if immutable then "public, max-age=31536000, immutable" else "no-cache")] } }
 
-def assetResponse (site : Site) (request : Request) : Option Response := do
-  let response ← site.files.respond request
+def assetResponse (site : Site) (request : Request) : Async (Option Reply) := do
+  let some response ← site.files.respond request | return none
   let path := ({ request.target with query := [] } : Route.Target).print
-  let asset ← site.assets.find? (fun asset => assetRoute asset.path == path)
-  return cached response asset.immutable
+  let some asset := site.assets.find? (fun asset => assetRoute asset.path == path) | return none
+  return some (cached response asset.immutable)
 
 private def acceptsHtml (request : Request) : Bool :=
   (request.headers.values "accept").any fun value => (value.splitOn ",").any fun choice =>
@@ -249,27 +250,30 @@ private def acceptsHtml (request : Request) : Bool :=
             (quality.toList.drop 2).all Char.isDigit && (quality.toList.drop 2).any (· != '0'))
       else true
 
-def respond (site : Site) (request : Request) : Option Response := do
+def respond (site : Site) (request : Request) : Async (Option Reply) := do
   if request.method != "GET" && request.method != "HEAD" then
-    return { status := 405, headers := [("allow", "GET, HEAD"), ("cache-control", "no-cache")] }
+    return some (.full { status := 405, headers := [("allow", "GET, HEAD"), ("cache-control", "no-cache")] })
   if request.target.segments.any (fun part => part.toList.any (fun char =>
       char == '\\' || char.toNat < 32 || char.toNat == 127)) then
-    return { status := 400, headers := [("cache-control", "no-cache")] }
+    return some (.full { status := 400, headers := [("cache-control", "no-cache")] })
   let path := ({ request.target with query := [] } : Route.Target).print
   let (rawPath, rawQuery) := Route.splitOnce (if request.rawTarget.isEmpty then request.target.print else request.rawTarget) '?'
   if let some page := site.pages.find? (fun page =>
       page.path == path || page.path == path ++ "/" || assetRoute page.file == path) then
     if rawPath != page.path then
-      return { status := 308, headers := [("location", page.path ++ (rawQuery.map ("?" ++ ·)).getD ""),
-        ("cache-control", "no-cache")] }
-    return ← site.assetResponse (← requestAt request (assetRoute page.file))
-  if let some response := site.assetResponse request then return response
+      return some (.full { status := 308, headers := [("location", page.path ++ (rawQuery.map ("?" ++ ·)).getD ""),
+        ("cache-control", "no-cache")] })
+    let some assetRequest := requestAt request (assetRoute page.file) | return none
+    return ← site.assetResponse assetRequest
+  if let some response ← site.assetResponse request then return some response
   if site.spa then
     let indexPath := path ++ (if path.endsWith "/" then "" else "/") ++ "index.html"
-    if let some response := (requestAt request indexPath).bind site.assetResponse then return response
+    if let some indexed := requestAt request indexPath then
+      if let some response ← site.assetResponse indexed then return some response
   if site.spa && site.methods.contains request.method && !(excluded site.exclusions path) && acceptsHtml request then
-    return ← site.assetResponse (← requestAt request "/index.html")
-  none
+    let some indexRequest := requestAt request "/index.html" | return none
+    return ← site.assetResponse indexRequest
+  return none
 
 end Site
 end Web.Server.Native

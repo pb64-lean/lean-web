@@ -1,6 +1,7 @@
 import Server.Native.Server
 import Server.Native.Endpoint
 import Server.Native.Static
+import Render.Page
 import Lean.Data.Json.FromToJson.Basic
 
 namespace Web.Integration.NativeServerFixture
@@ -47,8 +48,37 @@ private def authenticate : Authenticate := fun _ request => do
 private def full (text : String) (status : Nat := 200) : Except Failure Reply :=
   .ok (.full { status, headers := [("content-type", "text/plain; charset=utf-8")], body := text.toUTF8 })
 
-private def handler (counts : Mutex Counts) (files : PublicFiles) : Handler := fun scope authority request => do
+private def typedRouter : Route.Router (Nat × String) := Route.Router.checked <|
+  Route.Pattern.route "typed" (Route.Path.prefix "typed" (Route.Path.capture Route.Scalar.nat))
+    (Route.Query.required "note" Route.Scalar.text)
+
+private def typedHandler : StreamingHandler := StreamingHandler.routed typedRouter fun _ _ route _ =>
+  pure (full (toString route.1 ++ ":" ++ route.2))
+
+private def importMapReply : Except Failure Reply := do
+  let nonce := "bmF0aXZlLWZpeHR1cmU="
+  let page : Render.Document := {
+    title := "Native import map"
+    head := [.dataScript (.importMap (.object [("imports", .object [
+      ("fixture/value", .string "/import-value.mjs")])]))]
+    body := [.html (.element ⟨.html, "output"⟩ [
+      .text ⟨none, "id"⟩ (some "import-result")] [] [] [.text "waiting"]),
+      .moduleScript { source := "/import-main.mjs" }] }
+  let html ← (page.withScriptNonce nonce).render |>.mapError (fun _ => Failure.configuration)
+  let policy ← contentSecurityPolicy (some nonce)
+  return .full { headers := [("content-type", "text/html; charset=utf-8"),
+    ("content-security-policy", policy)], body := html.toUTF8 }
+
+private def handler (counts : Mutex Counts) (files : PublicFiles) : StreamingHandler := fun scope authority incoming => do
+  let request := incoming.metadata
   let path := ({ request.target with query := [] } : Route.Target).print
+  if path == "/favicon.ico" then return .ok (.full { status := 204 })
+  if path == "/import-map" then return importMapReply
+  if path == "/import-main.mjs" || path == "/import-value.mjs" then
+    let script := if path == "/import-main.mjs" then
+      "import value from 'fixture/value'; document.querySelector('#import-result').textContent = value;"
+      else "export default 'import map loaded';"
+    return .ok (.full { headers := [("content-type", "text/javascript")], body := script.toUTF8 })
   if path == "/metrics" then return full (json (← counts.atomically get))
   counts.atomically (modify fun state => { state with started := state.started ++ [path] })
   let _ ← scope.acquire do
@@ -64,7 +94,8 @@ private def handler (counts : Mutex Counts) (files : PublicFiles) : Handler := f
       state with closed := state.closed ++ [path]
                  reasons := if path == "/disconnect" || path == "/stream-disconnect"
                    then state.reasons ++ [(path, reason)] else state.reasons })
-  if let some response := files.respond request then return .ok (.full response)
+  if let some response ← files.respond request then return .ok response
+  if path.startsWith "/typed/" then return ← typedHandler scope authority incoming
   if path == "/who" then
     sleep 20
     scope.check
@@ -88,7 +119,7 @@ private def handler (counts : Mutex Counts) (files : PublicFiles) : Handler := f
     return .ok {
       response := { headers := if path == "/invalid-stream" then [("content-length", "1")] else [] }
       stream := some body }
-  if path == "/too-large" then return full (String.ofList (List.replicate 4096 'x'))
+  if path == "/too-large" then return full (String.ofList (List.replicate 3145728 'x'))
   if path == "/header-count" then
     return .ok (.full { headers := (List.range 64).map fun n => ("x-" ++ toString n, "value"), body := "count".toUTF8 })
   if path == "/header-bytes" then
@@ -103,7 +134,8 @@ private def handler (counts : Mutex Counts) (files : PublicFiles) : Handler := f
       try
         stream.send (Http.Chunk.ofByteArray "first\n".toUTF8)
         if path == "/stream-disconnect" || path == "/stream-shutdown" then await (← scope.context.done)
-        else if path == "/stream-limit" then stream.send (Http.Chunk.ofByteArray (ByteArray.mk (Array.replicate 4096 120)))
+        else if path == "/stream-limit" then
+          stream.send (Http.Chunk.ofByteArray (ByteArray.mk (Array.replicate 3145728 120)))
         else
           sleep 40
           scope.check
@@ -111,7 +143,31 @@ private def handler (counts : Mutex Counts) (files : PublicFiles) : Handler := f
       catch _ => pure ()
       finally stream.close
     return .ok { response := { headers := [("content-type", "text/plain")] }, stream := some (Http.Body.Any.ofBody stream) }
+  if path == "/echo-stream" then
+    return .ok {
+      response := { headers := [("content-type", "application/octet-stream")] }
+      stream := some incoming.body }
+  if path == "/slow-upload" then
+    sleep 120
+    let collected ← incoming.collect
+    let .ok bytes := collected | return collected.map fun _ => Reply.full {}
+    return full (toString bytes.size)
+  if path == "/upload-stream" then
+    let mut bytes := 0
+    let mut chunks := 0
+    let mut done := false
+    while !done do
+      match ← incoming.body.recv with
+      | none => done := true
+      | some chunk =>
+        bytes := bytes + chunk.data.size
+        chunks := chunks + 1
+    return full (toString bytes ++ ":" ++ toString chunks)
+  if path == "/ignore-stream" then return full "ignored"
   if path.startsWith "/api/" then
+    let collected ← incoming.collect
+    let .ok body := collected | return collected.map fun _ => Reply.full {}
+    let request := { request with body }
     endpoint (description path) (fun scope _ (count, note) => do
       if path == "/api/timeout" then
         await (← scope.context.done)
@@ -125,13 +181,20 @@ private def encodeInput (version : Nat := 1) (note : String := "hello 🦀") : S
 
 def run (publicDirectory : System.FilePath) : IO Unit := do
   let counts ← Mutex.new ({} : Counts)
-  let limits : Limits := { requestBytes := 2048, responseBytes := 2048, timeoutMs := 800, headerBytes := 4096 }
-  let files ← PublicFiles.load publicDirectory [⟨"/public.txt", "public.txt", "text/plain"⟩] limits
+  let limits : Limits := {
+    requestBytes := 2048, responseBytes := 2097152, timeoutMs := 800, headerBytes := 4096 }
+  let files ← PublicFiles.load publicDirectory [{
+    route := "/public.txt", file := "public.txt", contentType := "text/plain" }, {
+    route := "/strong.txt", file := "public.txt", contentType := "text/plain",
+    etag := some "public,asset" }, {
+    route := "/large.bin", file := "large.bin", contentType := "application/octet-stream"
+  }] limits
   let options : Options := {
     limits
     security := ⟨"https://app.example", true⟩
     maxConnections := 16
-    readAheadChunks := 8
+    readAheadChunks := 2
+    receiveBytes := 256
     headerTimeoutMs := 200
     authenticate
     onScope := fun scope => do
@@ -140,7 +203,7 @@ def run (publicDirectory : System.FilePath) : IO Unit := do
       pure ()
     onCleanupError := fun errors => counts.atomically (modify fun state => { state with errors := state.errors + errors.size })
     onFailure := fun _ => counts.atomically (modify fun state => { state with failures := state.failures + 1 }) }
-  let server ← (serve (.v4 ⟨.ofParts 127 0 0 1, 0⟩) (handler counts files) options).block
+  let server ← (serveStreaming (.v4 ⟨.ofParts 127 0 0 1, 0⟩) (handler counts files) options).block
   let out ← IO.getStdout
   out.putStrLn <| Lean.Json.compress <| Lean.Json.mkObj [
     ("port", Lean.toJson server.address.port.toNat), ("payload", Lean.toJson (encodeInput)),

@@ -50,9 +50,12 @@ def monitor (transport : MonitoredTransport) (chunkBytes : Nat) : Async Unit := 
         discard <| transport.chunks.close.toBaseIO
         break
       | some (some data) =>
-        unless ← transport.chunks.trySend data do
-          transport.context.cancel (.custom "read-ahead-limit")
-          break
+        let pending ← transport.chunks.send data
+        let sending := pending.map fun result => result.mapError fun error => IO.userError (toString error)
+        let delivered ← Selectable.one #[
+          .case (taskSelector sending) (fun _ => pure true),
+          .case transport.context.doneSelector (fun _ => pure false)]
+        unless delivered do break
   catch _ => transport.context.cancel (.custom "peer-disconnected")
   finally
     try

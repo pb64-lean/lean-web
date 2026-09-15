@@ -134,6 +134,19 @@ def Response.policy (limits : Limits) : HttpLean.Validation.ResponsePolicy := {
     "proxy-authenticate", "proxy-authorization"]
   maxBodyBytes := some limits.responseBytes }
 
+def contentSecurityPolicy (scriptNonce : Option String := none) : Except Failure String := do
+  let nonce ← match scriptNonce with
+    | none => pure ""
+    | some value =>
+      let body := value.toList.takeWhile (· != '=')
+      let padding := value.toList.drop body.length
+      unless !body.isEmpty && body.all (fun character => character.toNat < 128 &&
+          (character.isAlphanum || ['+', '/', '-', '_'].contains character)) &&
+          padding.length ≤ 2 && padding.all (· == '=') do throw .configuration
+      pure (" 'nonce-" ++ value ++ "'")
+  return "default-src 'self'; script-src 'self' blob: 'wasm-unsafe-eval'" ++ nonce ++
+    "; worker-src 'self' blob:; style-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
+
 def Response.validate (response : Response) (limits : Limits := {}) : Except Failure Response := do
   limits.validate
   let policy := Response.policy limits
@@ -142,8 +155,9 @@ def Response.validate (response : Response) (limits : Limits := {}) : Except Fai
     | .bodyLimit => Failure.responseLimit
     | _ => Failure.response
   let mut headers := response.headers
+  let csp ← contentSecurityPolicy
   for (name, value) in [("cache-control", "no-store"), ("x-content-type-options", "nosniff"), ("referrer-policy", "same-origin"),
-      ("content-security-policy", "default-src 'self'; script-src 'self' blob: 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'")] do
+      ("content-security-policy", csp)] do
     if (headers.values name).isEmpty then headers := headers ++ [(name, value)]
   return { response with headers }
 

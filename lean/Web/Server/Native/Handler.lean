@@ -1,6 +1,7 @@
 import Server.Native.Body
 import HttpLean.Body
 import HttpLean.Response
+import Route.Route
 import Server.Model
 import Std.Http.Server.Handler
 
@@ -16,6 +17,163 @@ def Reply.full (response : Web.Server.Response) : Reply := ⟨response, none⟩
 
 abbrev Authenticate := Scope → Web.Server.Request → Async (Except Failure Authority)
 abbrev Handler := Scope → Authority → Web.Server.Request → Async (Except Failure Reply)
+
+private structure LimitedRequestBody where
+  scope : Scope
+  body : Http.Body.Any
+  limit : Nat
+  consumed : Mutex Nat
+  stopped : Mutex (Option Failure)
+
+namespace LimitedRequestBody
+
+private def stop (body : LimitedRequestBody) (failure : Failure) : IO Unit :=
+  body.stopped.atomically do
+    if (← get).isNone then set (some failure)
+
+private def check (body : LimitedRequestBody) : Async Unit := do
+  if ← body.scope.context.isCancelled then
+    body.stop .cancelled
+    throw <| IO.userError "WEB_CANCELLED"
+
+private def consume (body : LimitedRequestBody) (chunk : Option Http.Chunk)
+    : Async (Option Http.Chunk) := do
+  body.check
+  if let some chunk := chunk then
+    let size ← body.consumed.atomically do
+      modify (· + chunk.data.size)
+      get
+    if size > body.limit then
+      body.stop .requestLimit
+      throw <| IO.userError "WEB_REQUEST_LIMIT"
+  return chunk
+
+private def recv (body : LimitedRequestBody) : Async (Option Http.Chunk) := do
+  let chunk ← Selectable.one #[
+    .case body.body.recvSelector pure,
+    .case body.scope.context.doneSelector fun _ => do
+      body.stop .cancelled
+      throw <| IO.userError "WEB_CANCELLED"]
+  body.consume chunk
+
+private def tryRecv (body : LimitedRequestBody) : Async (Option (Option Http.Chunk)) := do
+  body.check
+  match ← body.body.tryRecv with
+  | none => return none
+  | some chunk => return some (← body.consume chunk)
+
+private def recvSelector (body : LimitedRequestBody) : Selector (Option Http.Chunk) :=
+  let source := mapSelector body.body.recvSelector body.consume
+  let cancelled := mapSelector body.scope.context.doneSelector fun _ => do
+    body.stop .cancelled
+    throw <| IO.userError "WEB_CANCELLED"
+  {
+    tryFn := do
+      match ← cancelled.tryFn with
+      | some result => return some result
+      | none => source.tryFn
+    registerFn waiter := do
+      cancelled.registerFn waiter
+      source.registerFn waiter
+    unregisterFn := do
+      cancelled.unregisterFn
+      source.unregisterFn
+  }
+
+private def knownSize (body : LimitedRequestBody) : Async (Option Http.Body.Length) := do
+  body.check
+  let size ← body.body.getKnownSize
+  if let some (.fixed size) := size then
+    if size > body.limit then
+      body.stop .requestLimit
+      throw <| IO.userError "WEB_REQUEST_LIMIT"
+  return size
+
+instance : Http.Body LimitedRequestBody where
+  recv := recv
+  close body := body.body.close
+  isClosed body := body.body.isClosed
+  recvSelector := recvSelector
+  tryRecv := tryRecv
+  getKnownSize := knownSize
+  setKnownSize body size := body.body.setKnownSize size
+
+def create (scope : Scope) (body : Http.Body.Any) (limit : Nat) : IO LimitedRequestBody := do
+  return { scope, body, limit, consumed := ← Mutex.new 0, stopped := ← Mutex.new none }
+
+def failure (body : LimitedRequestBody) : IO (Option Failure) :=
+  body.stopped.atomically get
+
+def drain (body : LimitedRequestBody) : Async (Except Failure Unit) := do
+  try
+    let mut done := false
+    while !done do
+      if (← body.recv).isNone then done := true
+    return .ok ()
+  catch _ => return .error ((← body.failure).getD .internal)
+
+end LimitedRequestBody
+
+structure StreamingRequest where
+  method : String
+  target : Route.Target
+  headers : Headers
+  rawTarget : String
+  body : Http.Body.Any
+  maximumBytes : Nat
+
+def StreamingRequest.metadata (request : StreamingRequest) : Web.Server.Request := {
+  method := request.method
+  target := request.target
+  headers := request.headers
+  body := .empty
+  rawTarget := request.rawTarget
+}
+
+def StreamingRequest.collect (request : StreamingRequest) : Async (Except Failure ByteArray) := do
+  let receive : Async (Except Failure (Option ByteArray)) := do
+    try return .ok ((← request.body.recv).map (·.data))
+    catch _ => return .error .internal
+  match ← HttpLean.Body.readBounded receive request.maximumBytes with
+  | .ok bytes => return .ok bytes
+  | .error .limit => return .error .requestLimit
+  | .error (.receive failure) => return .error failure
+
+abbrev StreamingHandler := Scope → Authority → StreamingRequest → Async (Except Failure Reply)
+
+private def routeRequest (router : Route.Router α) (rawTarget : String)
+    : Except Failure (Option α) :=
+  (router.parse rawTarget).mapError fun _ => .target
+
+namespace Handler
+
+def routed (router : Route.Router α)
+    (handler : Scope → Authority → α → Web.Server.Request → Async (Except Failure Reply)) : Handler :=
+  fun scope authority request => do
+    let rawTarget := if request.rawTarget.isEmpty then request.target.print else request.rawTarget
+    match routeRequest router rawTarget with
+    | .error failure => return .error failure
+    | .ok none => return .ok (.full { status := 404 })
+    | .ok (some route) => handler scope authority route request
+
+end Handler
+
+namespace StreamingHandler
+
+def routed (router : Route.Router α)
+    (handler : Scope → Authority → α → StreamingRequest → Async (Except Failure Reply)) : StreamingHandler :=
+  fun scope authority request => do
+    let rawTarget := if request.rawTarget.isEmpty then request.target.print else request.rawTarget
+    match routeRequest router rawTarget with
+    | .error failure => return .error failure
+    | .ok none => return .ok (.full { status := 404 })
+    | .ok (some route) => handler scope authority route request
+
+end StreamingHandler
+
+inductive ApplicationHandler where
+  | buffered (handler : Handler)
+  | streaming (handler : StreamingHandler)
 
 structure Options where
   limits : Limits := {}
@@ -53,6 +211,12 @@ private def cancellationReason (scope : Scope) : IO (Option CloseReason) := do
     | some (.custom "peer-disconnected") => .disconnected
     | _ => .cancelled)
 
+private def requestMetadata (request : Http.Request Http.Body.Stream) (limits : Limits) : Except Failure Web.Server.Request :=
+  ({ method := toString request.line.method
+     target := toString request.line.uri
+     headers := request.line.headers.toList.map fun (name, value) => (toString name, toString value)
+     body := .empty } : RawRequest).validate limits
+
 private def readRequest (scope : Scope) (request : Http.Request Http.Body.Stream) (limits : Limits) : Async (Except Failure Web.Server.Request) := do
   let receive : Async (Except Failure (Option ByteArray)) := do
     scope.check
@@ -65,12 +229,7 @@ private def readRequest (scope : Scope) (request : Http.Request Http.Body.Stream
     | .ok bytes => pure bytes
     | .error .limit => return .error .requestLimit
     | .error (.receive failure) => return .error failure
-  let raw : RawRequest := {
-    method := toString request.line.method
-    target := toString request.line.uri
-    headers := request.line.headers.toList.map fun (name, value) => (toString name, toString value)
-    body := bytes }
-  return raw.validate limits
+  return (requestMetadata request limits).map fun metadata => { metadata with body := bytes }
 
 private inductive Phase where
   | waiting | sending | expired
@@ -88,30 +247,118 @@ private def deadline (scope : Scope) (connection : CancellationContext) (phase :
     scope.close .timeout
     if sending && (← scope.reason) == some .timeout then connection.cancel .deadline
 
-private def process (options : Options) (handler : Handler) (scope : Scope)
-    (request : Http.Request Http.Body.Stream) : Async (Except Failure Reply) := do
-  let parsed ← readRequest scope request options.limits
-  let .ok request := parsed | return parsed.map fun _ => Reply.full {}
+private def authorize (options : Options) (scope : Scope)
+    (request : Web.Server.Request) : Async (Except Failure Authority) := do
   scope.check
   let authenticated ← options.authenticate scope request
-  let .ok authority := authenticated | return authenticated.map fun _ => Reply.full {}
+  let .ok authority := authenticated | return authenticated
   match options.security.check authority request with
   | .error failure => return .error failure
+  | .ok () => return .ok authority
+
+private def ownReply (scope : Scope) (result : Except Failure Reply) : Async (Except Failure Reply) := do
+  match result with
+  | .ok reply =>
+    match reply.stream with
+    | some body => return .ok { reply with stream := some (← ScopedBody.own scope body) }
+    | none => return .ok reply
+  | .error failure => return .error failure
+
+private def finishRequest (body : LimitedRequestBody) : Async Unit := do
+  match ← body.drain with
   | .ok () => pure ()
-  scope.check
-  let result ← handler scope authority request
-  let result ← match result with
-    | .ok reply =>
-      match reply.stream with
-      | some body => return .ok { reply with stream := some (← ScopedBody.own scope body) }
-      | none => pure (.ok reply)
-    | .error failure => pure (.error failure)
+  | .error failure => throw <| IO.userError failure.id
+
+private def responseStream (scope : Scope) (request : LimitedRequestBody)
+    (source : Http.Body.Any) : Async Http.Body.Any := do
+  let source ← ScopedBody.own scope source
+  let output ← Http.Body.mkStream
+  output.setKnownSize (← source.getKnownSize)
+  let failed ← Mutex.new (none : Option IO.Error)
+  let outputBody ← ScopedBody.own scope (Http.Body.Any.ofBody output)
+  background do
+    try
+      let mut done := false
+      while !done do
+        scope.check
+        match ← source.recv with
+        | none => done := true
+        | some chunk => output.send chunk
+      finishRequest request
+    catch error => failed.atomically (set (some error))
+    finally
+      source.close
+      output.close
+  let checked (chunk : Option Http.Chunk) : Async (Option Http.Chunk) := do
+    if chunk.isNone then
+      if let some error ← failed.atomically get then throw error
+    return chunk
+  return { outputBody with
+    recv := do checked (← outputBody.recv)
+    tryRecv := do
+      match ← outputBody.tryRecv with
+      | none => return none
+      | some value => return some (← checked value)
+    recvSelector := mapSelector outputBody.recvSelector checked
+  }
+
+private def process (options : Options) (handler : ApplicationHandler) (scope : Scope)
+    (request : Http.Request Http.Body.Stream) : Async (Except Failure Reply) := do
+  let result ← match handler with
+  | .buffered handler => do
+    let parsed ← readRequest scope request options.limits
+    let .ok request := parsed | return parsed.map fun _ => Reply.full {}
+    let authorized ← authorize options scope request
+    let .ok authority := authorized | return authorized.map fun _ => Reply.full {}
+    scope.check
+    handler scope authority request
+  | .streaming handler => do
+    let parsed := requestMetadata request options.limits
+    let .ok metadata := parsed | return parsed.map fun _ => Reply.full {}
+    let authorized ← authorize options scope metadata
+    let .ok authority := authorized | return authorized.map fun _ => Reply.full {}
+    scope.check
+    let body ← LimitedRequestBody.create scope (Http.Body.Any.ofBody request.body)
+      options.limits.requestBytes
+    let result ← try
+      handler scope authority {
+        method := metadata.method
+        target := metadata.target
+        headers := metadata.headers
+        rawTarget := metadata.rawTarget
+        body := Http.Body.Any.ofBody body
+        maximumBytes := options.limits.requestBytes
+      }
+    catch error =>
+      if let some failure ← body.failure then pure (.error failure) else throw error
+    match ← body.failure with
+    | some failure => pure (.error failure)
+    | none =>
+      match result with
+      | .ok reply =>
+        match reply.stream with
+        | some source =>
+          if metadata.method != "HEAD" && reply.response.status != 204 && reply.response.status != 304 then
+            pure (.ok { reply with stream := some (← responseStream scope body source) })
+          else
+            match ← body.drain with
+            | .error failure => pure (.error failure)
+            | .ok () => pure result
+        | none =>
+          match ← body.drain with
+          | .error failure => pure (.error failure)
+          | .ok () => pure result
+      | .error _ =>
+        match ← body.drain with
+        | .error failure => pure (.error failure)
+        | .ok () => pure result
+  let result ← ownReply scope result
   scope.check
   return result
 
 structure NativeHandler where
   options : Options
-  handler : Handler
+  handler : ApplicationHandler
   requests : RequestGroup
 
 private def onRequest (self : NativeHandler) (request : Http.Request Http.Body.Stream) : ContextAsync (Http.Response Http.Body.Any) := do

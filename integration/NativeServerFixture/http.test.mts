@@ -2,52 +2,15 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import net from "node:net";
-import { spawn } from "node:child_process";
-import { createInterface } from "node:readline";
-import { mkdtemp, writeFile, mkdir, symlink, rm } from "node:fs/promises";
+import { mkdtemp, writeFile, mkdir, symlink, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { start, type ServerInfo } from "./server-test-support.mjs";
 
-interface ServerInfo {
-  port: number; payload: string; versionPayload: string; errorPayload: string; getTarget: string;
-  openedScopes: number; closedScopes: number; closed: string[]; started: string[];
-  cleanupErrors: number; reasons: [string, string][];
-}
 interface RequestOptions { method?: string; headers?: http.OutgoingHttpHeaders; body?: string; agent?: http.Agent | false; }
 interface Response { status: number | undefined; headers: http.IncomingHttpHeaders; socketPort: number | undefined; body: string; }
 
-const binary = fileURLToPath(new URL("./server", import.meta.url));
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
-
-async function start(directory: string) {
-  const child = spawn(binary, [directory], { stdio: ["pipe", "pipe", "pipe"] });
-  let stderr = "";
-  child.stderr.on("data", data => { stderr += data; });
-  const lines: ServerInfo[] = [];
-  const reader = createInterface({ input: child.stdout });
-  let readyResolve!: (value: ServerInfo) => void;
-  let readyReject!: (error: unknown) => void;
-  const ready = new Promise<ServerInfo>((resolve, reject) => { readyResolve = resolve; readyReject = reject; });
-  reader.on("line", line => {
-    try {
-      const value = JSON.parse(line) as ServerInfo;
-      lines.push(value);
-      if (lines.length === 1) readyResolve(value);
-    } catch (error) { readyReject(error); }
-  });
-  const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(resolve => child.on("exit", (code, signal) => {
-    if (!lines.length) readyReject(new Error(`server exited ${code ?? signal}: ${stderr}`));
-    resolve({ code, signal });
-  }));
-  child.on("error", readyReject);
-  const timer = setTimeout(() => readyReject(new Error("native server startup timed out")), 10000);
-  try {
-    const info = await ready;
-    return { child, info, lines, exited, stderr: () => stderr };
-  } catch (error) { child.kill(); throw error; }
-  finally { clearTimeout(timer); }
-}
 
 function request(port: number, path: string, { method = "GET", headers = {}, body = "", agent = false }: RequestOptions = {}) {
   return new Promise<Response>((resolve, reject) => {
@@ -62,6 +25,66 @@ function request(port: number, path: string, { method = "GET", headers = {}, bod
     req.on("error", error => { error.message = `${method} ${path}: ${error.message}`; reject(error); });
     req.setTimeout(4000, () => req.destroy(new Error("HTTP response timeout")));
     req.end(body);
+  });
+}
+
+function chunkedRequest(port: number, path: string, chunks: Buffer[]) {
+  return new Promise<Response>((resolve, reject) => {
+    const req = http.request({ host: "127.0.0.1", port, path, method: "POST", agent: false }, response => {
+      const received: Buffer[] = [];
+      const socketPort = response.socket.localPort;
+      response.on("data", chunk => received.push(chunk));
+      response.on("error", reject);
+      response.on("end", () => resolve({ status: response.statusCode, headers: response.headers,
+        socketPort, body: Buffer.concat(received).toString("utf8") }));
+    });
+    req.on("error", reject);
+    const send = (index: number) => {
+      if (index === chunks.length) { req.end(); return; }
+      req.write(chunks[index]);
+      setTimeout(() => send(index + 1), 5);
+    };
+    send(0);
+  });
+}
+
+function streamingEcho(port: number) {
+  return new Promise<string>((resolve, reject) => {
+    let completedUpload = false;
+    const chunks: Buffer[] = [];
+    const req = http.request({ host: "127.0.0.1", port, path: "/echo-stream", method: "POST", agent: false }, response => {
+      response.on("error", reject);
+      response.on("data", (chunk: Buffer) => {
+        chunks.push(chunk);
+        if (!completedUpload && Buffer.concat(chunks).toString() === "first") {
+          completedUpload = true;
+          req.end("second");
+        }
+      });
+      response.on("end", () => {
+        try { assert.equal(response.statusCode, 200); assert.ok(completedUpload); resolve(Buffer.concat(chunks).toString()); }
+        catch (error) { reject(error); }
+      });
+    });
+    req.on("error", reject);
+    req.setTimeout(2000, () => req.destroy(new Error("response must start before the upload finishes")));
+    req.write("first");
+  });
+}
+
+function stalledChunkedRequest(port: number, path: string) {
+  return new Promise<Response>((resolve, reject) => {
+    const req = http.request({ host: "127.0.0.1", port, path, method: "POST", agent: false }, response => {
+      const received: Buffer[] = [];
+      const socketPort = response.socket.localPort;
+      response.on("data", chunk => received.push(chunk));
+      response.on("error", reject);
+      response.on("end", () => resolve({ status: response.statusCode, headers: response.headers,
+        socketPort, body: Buffer.concat(received).toString("utf8") }));
+    });
+    req.on("error", reject);
+    req.setTimeout(4000, () => req.destroy(new Error("stalled request timeout")));
+    req.flushHeaders();
   });
 }
 
@@ -85,6 +108,9 @@ test("native HTTP scopes, typed endpoints, streaming, public assets, disconnects
   const publicDirectory = join(directory, "public");
   await mkdir(publicDirectory);
   await writeFile(join(publicDirectory, "public.txt"), "public asset 🦀");
+  await writeFile(join(publicDirectory, "large.bin"), Buffer.concat([
+    Buffer.alloc(1024 * 1024 - 4, 120), Buffer.from("TAIL"),
+  ]));
   await writeFile(join(directory, "private.txt"), "server secret");
   const server = await start(publicDirectory);
   const { port, payload, versionPayload, errorPayload, getTarget } = server.info;
@@ -96,9 +122,58 @@ test("native HTTP scopes, typed endpoints, streaming, public assets, disconnects
     assert.equal(asset.body, "public asset 🦀");
     assert.equal(asset.headers["x-content-type-options"], "nosniff");
     assert.ok(asset.headers["content-security-policy"]!.includes("default-src"));
+    assert.equal(asset.headers["accept-ranges"], "bytes");
+    const etag = asset.headers.etag!;
+    assert.match(etag, /^W\/"[^"]+"$/);
+    const partialAsset = await request(port, "/public.txt", { headers: { range: "bytes=0-5" } });
+    assert.equal(partialAsset.status, 206);
+    assert.equal(partialAsset.body, "public");
+    assert.equal(partialAsset.headers["content-range"], `bytes 0-5/${Buffer.byteLength(asset.body)}`);
+    const suffixAsset = await request(port, "/public.txt", { headers: { range: "bytes=-4" } });
+    assert.equal(suffixAsset.status, 206);
+    assert.equal(suffixAsset.body, "🦀");
+    const unsatisfiable = await request(port, "/public.txt", { headers: { range: "bytes=999-" } });
+    assert.equal(unsatisfiable.status, 416);
+    assert.equal(unsatisfiable.headers["content-range"], `bytes */${Buffer.byteLength(asset.body)}`);
+    const conditional = await request(port, "/public.txt", { headers: { "if-none-match": etag } });
+    assert.equal(conditional.status, 304);
+    assert.equal(conditional.body, "");
+    const staleRange = await request(port, "/public.txt", {
+      headers: { range: "bytes=0-5", "if-range": '"different"' },
+    });
+    assert.equal(staleRange.status, 200);
+    assert.equal(staleRange.body, asset.body);
+    const weakIfRange = await request(port, "/public.txt", {
+      headers: { range: "bytes=0-5", "if-range": etag },
+    });
+    assert.equal(weakIfRange.status, 200);
+    assert.equal(weakIfRange.body, asset.body);
     const head = await request(port, "/public.txt", { method: "HEAD" });
     assert.equal(head.body, "");
     assert.equal(Number(head.headers["content-length"]), Buffer.byteLength(asset.body));
+    const rangeHead = await request(port, "/public.txt", { method: "HEAD", headers: { range: "bytes=0-5" } });
+    assert.equal(rangeHead.status, 200);
+    assert.equal(rangeHead.body, "");
+    assert.equal(Number(rangeHead.headers["content-length"]), Buffer.byteLength(asset.body));
+    const strongAsset = await request(port, "/strong.txt");
+    assert.equal(strongAsset.headers.etag, '"public,asset"');
+    assert.equal((await request(port, "/strong.txt", {
+      headers: { "if-none-match": '"public,asset"' },
+    })).status, 304);
+    const strongRange = await request(port, "/strong.txt", {
+      headers: { range: "bytes=0-5", "if-range": '"public,asset"' },
+    });
+    assert.equal(strongRange.status, 206);
+    assert.equal(strongRange.body, "public");
+    const largeTail = await request(port, "/large.bin", { headers: { range: "bytes=-4" } });
+    assert.equal(largeTail.status, 206);
+    assert.equal(largeTail.body, "TAIL");
+    assert.equal(largeTail.headers["content-range"], `bytes ${1024 * 1024 - 4}-${1024 * 1024 - 1}/${1024 * 1024}`);
+    assert.equal((await request(port, "/typed/42?note=hello+%F0%9F%A6%80")).body, "42:hello 🦀");
+    const invalidTypedQuery = await request(port, "/typed/42?other=x");
+    assert.equal(invalidTypedQuery.status, 400);
+    assert.equal(JSON.parse(invalidTypedQuery.body).error, "WEB_TARGET");
+    assert.equal((await request(port, "/typed/not-a-number?note=x")).status, 404);
     assert.deepEqual((await request(port, "/cookies")).headers["set-cookie"], ["a=1; HttpOnly", "b=2; HttpOnly"]);
     assert.equal((await request(port, "/cache")).headers["cache-control"], "public, max-age=60");
     for (const path of ["/private.txt", "/../private.txt", "/%2e%2e/private.txt", "/public.txt/../../private.txt"]) {
@@ -112,10 +187,14 @@ test("native HTTP scopes, typed endpoints, streaming, public assets, disconnects
     const keepAlive = new http.Agent({ keepAlive: true, maxSockets: 1 });
     try {
       const first = await request(port, "/who", { agent: keepAlive, headers: { authorization: "Bearer alice" } });
+      const ignored = await request(port, "/ignore-stream", {
+        method: "POST", body: "x".repeat(1800), agent: keepAlive,
+      });
       const second = await request(port, "/who", { agent: keepAlive, headers: { authorization: "Bearer bob" } });
-      assert.deepEqual([first.body, second.body], ["alice", "bob"]);
+      assert.deepEqual([first.body, ignored.body, second.body], ["alice", "ignored", "bob"]);
       assert.equal(first.headers["cache-control"], "no-store");
       assert.equal(second.headers["cache-control"], "no-store");
+      assert.equal(first.socketPort, ignored.socketPort, "an unread request body must be drained before reuse");
       assert.equal(first.socketPort, second.socketPort, "requests must reuse the same live connection");
       const state = await metrics();
       assert.equal(count(state.closed, "/who"), count(state.started, "/who"), "completion must close each request scope while its connection remains open");
@@ -189,6 +268,21 @@ test("native HTTP scopes, typed endpoints, streaming, public assets, disconnects
     const stream = await request(port, "/stream");
     assert.equal(stream.status, 200);
     assert.equal(stream.body, "first\nlast\n");
+    assert.equal(await streamingEcho(port), "firstsecond");
+    const slowUpload = await request(port, "/slow-upload", { method: "POST", body: "x".repeat(1800) });
+    assert.equal(slowUpload.status, 200);
+    assert.equal(slowUpload.body, "1800");
+    const upload = await chunkedRequest(port, "/upload-stream", [
+      Buffer.alloc(600, 97), Buffer.alloc(600, 98), Buffer.alloc(600, 99),
+    ]);
+    assert.equal(upload.status, 200);
+    const [uploadedBytes, uploadedChunks] = upload.body.split(":").map(Number);
+    assert.equal(uploadedBytes, 1800);
+    assert.ok(uploadedChunks >= 1);
+    assert.equal((await chunkedRequest(port, "/upload-stream", [
+      Buffer.alloc(800), Buffer.alloc(800), Buffer.alloc(800),
+    ])).status, 413);
+    assert.ok([408, 504].includes((await stalledChunkedRequest(port, "/upload-stream")).status ?? 0));
     const before = await metrics();
     assert.equal(count(before.closed, "/stream"), 1);
     assert.equal(before.cleanupErrors, 1);
@@ -225,6 +319,12 @@ test("native HTTP scopes, typed endpoints, streaming, public assets, disconnects
       assert.match(response, /^HTTP\/1.1 200 /, `${path} must respond after client FIN`);
       assert.ok(response.includes(expected), `${path} must finish its response after client FIN`);
     }
+    const replacement = join(publicDirectory, "replacement.txt");
+    await writeFile(replacement, "public asset 🦀");
+    await rename(replacement, join(publicDirectory, "public.txt"));
+    const changedAsset = await request(port, "/public.txt");
+    assert.equal(changedAsset.status, 500);
+    assert.equal(JSON.parse(changedAsset.body).error, "WEB_SERVER_FAILURE");
     const held: net.Socket[] = [];
     try {
       await Promise.all(Array.from({ length: 16 }, () => new Promise<void>((resolve, reject) => {
@@ -249,7 +349,11 @@ test("native HTTP scopes, typed endpoints, streaming, public assets, disconnects
     flood.write("GET /disconnect HTTP/1.1\r\nHost: localhost\r\n\r\n");
     await eventually(async () => count((await metrics()).started, "/disconnect") > beforeFlood, "flood handler did not start");
     flood.write(Buffer.alloc(200000, 120));
-    await eventually(async () => count((await metrics()).closed, "/disconnect") > beforeFlood, "read-ahead overflow must cancel its scope");
+    await pause(40);
+    assert.equal(count((await metrics()).closed, "/disconnect"), beforeFlood,
+      "read-ahead capacity must pause input instead of cancelling an active request");
+    await eventually(async () => count((await metrics()).closed, "/disconnect") > beforeFlood,
+      "a stalled request must still observe its deadline while input is paused");
     flood.destroy();
     let shutdownStreamResponse!: http.IncomingMessage;
     const firstShutdownChunk = new Promise(resolve => {
