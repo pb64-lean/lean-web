@@ -909,7 +909,7 @@ structure Border where
 
 instance : ToValue Border := ⟨fun border => .space [border.width.value,
   border.style.value, border.color.value]⟩
-def Border.none : Border := { width := px 0 }
+def Border.none : Border := {}
 def stroke (width : BorderWidth) (style : BorderStyle) (color : Color) : Border :=
   { width, style, color }
 

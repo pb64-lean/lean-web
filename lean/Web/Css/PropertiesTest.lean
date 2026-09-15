@@ -47,6 +47,8 @@ private def mainTests : IO Unit := do
   assertCss "border shorthand" (border (stroke (px 1.5) .solid (hexColor "e4e8e2")))
     "border:1.5px solid #e4e8e2;"
   assertCss "border color shorthand" (borderColor (hexColor "ffffff")) "border-color:#ffffff;"
+  assertCss "border none resets omitted width" (border .none) "border:medium none currentColor;"
+  assertCss "outline none resets omitted width" (outline .none) "outline:medium none currentColor;"
   assertCss "font family escaping" (fontFamily #[.named "A\"B", .generic .sansSerif])
     "font-family:\"A\\\"B\", sans-serif;"
   assertCss "font shorthand" (font { families := #[.generic .serif], size := px 16, lineHeight := 1.5, weight := 600 }) "font:normal 600 16px / 1.5 serif;"
