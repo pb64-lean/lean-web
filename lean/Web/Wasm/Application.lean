@@ -1,4 +1,5 @@
 import Browser.Application.Model
+import Route.Schema
 import Wasm.Component
 
 namespace Web.Wasm.Application
@@ -35,6 +36,7 @@ structure RoutePattern where
 inductive RoutePolicy where
   | any
   | patterns (values : Array RoutePattern)
+  | schema (value : Web.Route.Schema)
   deriving BEq, Repr
 
 private def pathSegments (target : String) : Option (Array String) :=
@@ -42,8 +44,12 @@ private def pathSegments (target : String) : Option (Array String) :=
   if !path.startsWith "/" then none
   else if path == "/" then some #[]
   else
-    let segments := (String.ofList (path.toList.drop 1)).splitOn "/" |>.toArray
-    if segments.any String.isEmpty then none else some segments
+    let segments := (String.ofList (path.toList.drop 1)).splitOn "/"
+    match segments.mapM Web.Route.decodeComponent with
+    | .error _ => none
+    | .ok segments =>
+      if segments.any (fun value => value.isEmpty || !Web.Route.validSegment value) then none
+      else some segments.toArray
 
 def RoutePattern.matches (pattern : RoutePattern) (target : String) : Bool :=
   match pathSegments target with
@@ -59,14 +65,16 @@ def RoutePolicy.accepts (policy : RoutePolicy) (target : String) : Bool :=
   match policy with
   | .any => true
   | .patterns values => values.any (·.matches target)
+  | .schema value => value.accepts target
 
 private def RouteSegment.valid : RouteSegment → Bool
   | .parameter => true
   | .literal value =>
-      !value.isEmpty && !value.contains '/' && !value.contains '?' && !value.contains '#'
+      !value.isEmpty && Web.Route.validSegment value
 
 def RoutePolicy.validate : RoutePolicy → Except String Unit
   | .any => pure ()
+  | .schema _ => pure ()
   | .patterns values => do
       for pattern in values do
         unless pattern.segments.all RouteSegment.valid do
@@ -80,20 +88,21 @@ inductive ClientCommand where
 
 inductive Message (effects : EffectSig) (Msg : Type) where
   | component (value : Runtime.Message effects Environment Msg)
-  | keyboard (value : Web.Browser.Application.Keyboard)
+  | keyboard (generation : Nat) (value : Web.Browser.Application.Keyboard)
   | restore (key : String) (value : Option String)
 
 structure Settings (effects : EffectSig) (Props Model Msg Output : Type) where
   component : Component effects Props Model Msg Output (Html Msg)
   interpreter : EffectInterpreter effects
   application : Web.Browser.Application.Description Props (ComponentState Props Model) Msg Output
-  routes : RoutePolicy
+  routes : RoutePolicy := .any
   props : Environment → Props := fun environment => application.props {
     path := environment.path
     year := environment.year
     month := environment.month
     day := environment.day
   }
+  resolveProps : Environment → Except String Props := fun environment => .ok (props environment)
   maxPendingEffects : Nat := 1024
   maxSubscriptions : Nat := 4096
   maxRetainedBindings : Nat := 16384
@@ -103,6 +112,18 @@ structure Settings (effects : EffectSig) (Props Model Msg Output : Type) where
   maxRetainedViews : Nat := 1025
   maxInputChars : Nat := 16 * 1024 * 1024
   maxFrameChars : Nat := 16 * 1024 * 1024
+
+def Settings.withRouter (settings : Settings effects Props Model Msg Output)
+    (router : Web.Route.Router Route) (props : Environment → Route → Props) :
+    Settings effects Props Model Msg Output := {
+  settings with
+  routes := .schema router.schema
+  application := { settings.application with route := router.schema.accepts }
+  resolveProps := fun environment => do
+    let some route ← (router.parse environment.path).mapError reprStr
+      | throw s!"Unsupported application route {environment.path}"
+    return props environment route
+}
 
 /-- Browser limits derived at build time from the application settings. -/
 def configuration (settings : Settings effects Props Model Msg Output) : Except String String := do
@@ -243,11 +264,34 @@ private def routePattern (value : RoutePattern) : String :=
   "{\"segments\":[" ++ String.intercalate "," (value.segments.toList.map routeSegment) ++
     "],\"allowRemainder\":" ++ boolText value.allowRemainder ++ "}"
 
+private def routeDomain : Web.Route.Domain → String
+  | .text => "text" | .nat => "nat" | .bool => "bool"
+
+private def schemaText (schema : Web.Route.Schema) : String :=
+  let piece : Web.Route.Piece → String
+    | .literal value => "{\"kind\":\"literal\",\"value\":" ++ LeanWasm.Wire.jsonString value ++ "}"
+    | .capture domain => "{\"kind\":\"capture\",\"domain\":\"" ++ routeDomain domain ++ "\"}"
+  let queryField := fun (field : Web.Route.QueryField) =>
+    let multiplicity := match field.multiplicity with
+      | .required => "required" | .optional => "optional" | .many => "many"
+    "{\"name\":" ++ LeanWasm.Wire.jsonString field.name ++ ",\"domain\":\"" ++
+      routeDomain field.domain ++ "\",\"multiplicity\":\"" ++ multiplicity ++ "\"}"
+  let entries := schema.cases.map fun entry =>
+    "{\"pieces\":[" ++ String.intercalate "," (entry.pieces.map piece) ++
+    "],\"query\":[" ++ String.intercalate "," (entry.query.map queryField) ++
+    "],\"allowExtraQuery\":" ++ boolText entry.allowExtraQuery ++
+    ",\"priority\":" ++ LeanWasm.Wire.jsonString (toString entry.priority) ++ "}"
+  "{\"cases\":[" ++ String.intercalate "," entries ++ "],\"limits\":{\"bytes\":" ++
+    LeanWasm.Wire.jsonString (toString schema.limits.bytes) ++ ",\"segments\":" ++
+    LeanWasm.Wire.jsonString (toString schema.limits.segments) ++ ",\"queryPairs\":" ++
+    LeanWasm.Wire.jsonString (toString schema.limits.queryPairs) ++ "}}"
+
 private def routePolicy : RoutePolicy → String
   | .any => "{\"kind\":\"any\"}"
   | .patterns values =>
       "{\"kind\":\"patterns\",\"patterns\":[" ++
         String.intercalate "," (values.toList.map routePattern) ++ "]}"
+  | .schema value => "{\"kind\":\"schema\",\"schema\":" ++ schemaText value ++ "}"
 
 private def keyboard (value : LeanWasm.Json.Value) : Except String Web.Browser.Application.Keyboard := do
   let fields ← object value "A keyboard message value"
@@ -264,12 +308,15 @@ private def messageCodec (base : LeanWasm.Application.Codec
     (Runtime.Message effects Environment Msg)) : LeanWasm.Application.Codec (Message effects Msg) where
   encode
     | .component value => base.encode value
-    | .keyboard _ | .restore _ _ => "null"
+    | .keyboard _ _ | .restore _ _ => "null"
   decode source := do
     let fields ← object (← LeanWasm.Json.Parser.parse source) "A browser application message"
     match fields.find? (fun field => field.1 == "kind") with
     | some (_, .string "keyboard") =>
-        return .keyboard (← keyboard (← field fields "A keyboard message" "value"))
+        let generation ← stringField fields "A keyboard message" "generation"
+        let some generation := generation.toNat?
+          | throw "A keyboard generation must be a natural decimal string"
+        return .keyboard generation (← keyboard (← field fields "A keyboard message" "value"))
     | some (_, .string "restore") =>
         let key ← stringField fields "A preference restore message" "key"
         match ← field fields "A preference restore message" "value" with
@@ -325,14 +372,21 @@ private def addTransition
     (application : Web.Browser.Application.Description Props (ComponentState Props Model) Msg Output)
     (pending : Pending effects Props Model Msg Output)
     (transition : LeanWasm.Application.Transition (RuntimeState effects Props Model Msg)
-      (Runtime.Message effects Environment Msg) Output) : Pending effects Props Model Msg Output := {
-  state := transition.model
-  effects := pending.effects ++ transition.effects.map mapEffect
-  cancellations := pending.cancellations ++ transition.cancelEffects
-  commands := pending.commands ++ transition.outputs.toList.flatMap
-    (application.output transition.model.component · |>.toList)
-  client := pending.client
-}
+      (Runtime.Message effects Environment Msg) Output) : Pending effects Props Model Msg Output :=
+  let combined : LeanWasm.Application.Transition (RuntimeState effects Props Model Msg)
+      (Message effects Msg) Unit :=
+    LeanWasm.Application.Transition.append
+      { model := pending.state, effects := pending.effects, cancelEffects := pending.cancellations }
+      { model := transition.model, effects := transition.effects.map mapEffect,
+        cancelEffects := transition.cancelEffects }
+  {
+    state := combined.model
+    effects := combined.effects
+    cancellations := combined.cancelEffects
+    commands := pending.commands ++ transition.outputs.toList.flatMap
+      (application.output transition.model.component · |>.toList)
+    client := pending.client
+  }
 
 private partial def finish
     (base : LeanWasm.Application.Description (RuntimeState effects Props Model Msg) Environment
@@ -403,6 +457,7 @@ def description (settings : Settings effects Props Model Msg Output) :
     component := settings.component
     interpreter := settings.interpreter
     input := settings.props
+    resolveInput := settings.resolveProps
     initCodec := environmentCodec
     outputCodec := { encode := fun _ => "null", decode := fun _ => throw "unavailable" }
     maxPendingEffects := settings.maxPendingEffects
@@ -415,16 +470,22 @@ def description (settings : Settings effects Props Model Msg Output) :
     maxFrameChars := settings.maxFrameChars
   }
   let base := Runtime.transitionDescription runtimeSettings
+  let acceptRoute := fun (input : Environment) => do
+    settings.routes.validate
+    unless settings.routes.accepts input.path && settings.application.route input.path do
+      throw s!"Unsupported application route {input.path}"
   {
     initCodec := environmentCodec
     messageCodec := messageCodec base.messageCodec
     viewCodec := LeanWasm.Application.Codec.rawJson
     outputCodec := clientCommandCodec
     init := fun input => do
+      acceptRoute input
       let transition ← base.init input >>= promote base settings
       Runtime.retainPresentedView runtimeSettings transition
     update := fun state message => match message with
       | .component message => do
+          if let .receive input := message then acceptRoute input
           let transition ← base.update state message >>= promote base settings
           Runtime.retainPresentedView runtimeSettings transition
       | .restore key value =>
@@ -432,8 +493,9 @@ def description (settings : Settings effects Props Model Msg Output) :
             Web.Browser.Application.Command.send
           finish base settings.application settings.maxApplicationMessages { state, commands } >>=
             Runtime.retainPresentedView runtimeSettings
-      | .keyboard input =>
-          let result := Web.Browser.Application.onKeyboard settings.application state.component input
+      | .keyboard generation input => do
+          let presented ← Runtime.presentedView state generation
+          let result := Web.Browser.Application.onKeyboard settings.application presented.component input
           finish base settings.application settings.maxApplicationMessages
             { state, commands := result.commands.toList } >>=
               Runtime.retainPresentedView runtimeSettings

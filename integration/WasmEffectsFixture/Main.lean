@@ -33,6 +33,7 @@ structure Model where
   path : String
   draft : Forms.EditingState := editing "initial"
   clockReady : Bool := false
+  hostTitle : String := ""
   cancellations : Nat := 0
   elementEvents : Nat := 0
   documentEvents : Nat := 0
@@ -49,6 +50,7 @@ structure Model where
 
 inductive Msg where
   | clockReady
+  | hostTitle (title : String)
   | timerFinished
   | timerCancelled
   | replaceTimer
@@ -98,6 +100,15 @@ private def eventSubscription (source : Web.Wasm.Browser.Events.Source) (message
 
 private def activation : Plan effects Msg := ⟨[
   .start ⟨"clock"⟩ { task := clock },
+  .start ⟨"host-title"⟩ { task :=
+    (({
+      name := "fixture.documentTitle"
+      input := LeanWasm.Application.Codec.unit
+      output := LeanWasm.Application.Codec.json String
+    } : Wasm.Browser.Extension Unit String).call () |>.bind fun result =>
+      .pure <| match result with
+      | .ok title => .hostTitle title
+      | .error error => .failed error.message).left },
   .start ⟨"timer"⟩ timerStart,
   .setSubscription ⟨"element"⟩
     (eventSubscription (Web.Wasm.Browser.Events.element "#observed" "fixture") .elementEvent),
@@ -127,6 +138,7 @@ private def view (environment : Wasm.Application.Environment) (model : Model) : 
     h1 { "Generic Wasm effects" },
     output [id := "path"] { {Html.text model.path} },
     output [id := "clock-ready"] { {Html.text (toString model.clockReady)} },
+    output [id := "host-title"] { {Html.text model.hostTitle} },
     output [id := "cancellations"] { {Html.text (toString model.cancellations)} },
     output [id := "element-events"] { {Html.text (toString model.elementEvents)} },
     output [id := "document-events"] { {Html.text (toString model.documentEvents)} },
@@ -174,6 +186,7 @@ private def update (_ : Wasm.Application.Environment) (model : Model) : Msg →
       outputs := List.replicate 1025 .configurationBoundary
     }
   | .timerFinished => .stay model
+  | .hostTitle title => .stay { model with hostTitle := title }
   | .timerCancelled => .stay { model with cancellations := model.cancellations + 1 }
   | .replaceTimer => { state := model, plan := .single (.start ⟨"timer"⟩ timerStart) }
   | .cancelTimer => { state := model, plan := .single (.cancel ⟨"timer"⟩) }
@@ -220,10 +233,14 @@ def component : Component effects Wasm.Application.Environment Model Msg Output 
   view := view
   activate _ _ := activation
 
-def routes : Wasm.Application.RoutePolicy := .patterns #[
-  { segments := #[] },
-  { segments := #[.literal "next"] }
-]
+def router := Route.Router.checked <|
+  ((Route.Pattern.route "home" Route.Path.root Route.Query.empty).or
+    (Route.Pattern.route "next" (Route.Path.literal "next") Route.Query.empty)).or
+  ((Route.Pattern.route "unicode" (Route.Path.literal "café") Route.Query.empty).or
+    (Route.Pattern.route "project" (Route.Path.prefix "projects" (Route.Path.capture Route.Scalar.nat))
+      (Route.Query.optional "tab" Route.Scalar.text)))
+
+def routes : Wasm.Application.RoutePolicy := .schema router.schema
 
 def application : Browser.Application.Description Wasm.Application.Environment
     (ComponentState Wasm.Application.Environment Model) Msg Output where
@@ -236,16 +253,25 @@ def application : Browser.Application.Description Wasm.Application.Environment
   }
   route := routes.accepts
   presentation _ := { title := "Generic Wasm effects" }
+  keyboardRules state := #[{
+    pattern := { keys := #["F8"], editing := some false }
+    result := {
+      preventDefault := true
+      commands := #[.send (.confirmPerson state.state.confirmTarget)]
+    }
+  }]
   output _
     | .navigate path => #[.navigate path]
     | .configurationBoundary => #[.store "lean-web.configuration-boundary" "ready"]
 
-def settings : Wasm.Application.Settings effects Wasm.Application.Environment Model Msg Output where
+def settings : Wasm.Application.Settings effects Wasm.Application.Environment Model Msg Output := ({
   component := component
   interpreter := Wasm.EffectInterpreter.sum Wasm.Browser.interpreter Wasm.Browser.Events.interpreter
   application := application
   routes := routes
   props := id
   maxOutputsPerFrame := 1030
+} : Wasm.Application.Settings effects Wasm.Application.Environment Model Msg Output).withRouter router
+  fun environment route => { environment with path := (router.build route).toOption.getD environment.path }
 
 end Web.Integration.WasmEffectsFixture

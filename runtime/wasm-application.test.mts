@@ -1,11 +1,27 @@
 import assert from "node:assert/strict";
+import { decodeRouteSchema } from "./route-schema.mjs";
 import {
   decodeWasmApplicationView,
   decodeWasmClientCommand,
   decodeWasmRuntimeInfo,
   isWasmRouteAccepted,
   startWasmBrowserApplication,
+  combineWasmRendererOptions,
 } from "./wasm-application.mjs";
+
+const immediate = () => ({ ok: true, value: "ready" });
+const rendererOptions = combineWasmRendererOptions([
+  { immediateRegistry: { first: immediate }, rawHtml: { sanitizers: { text: (value: string) => value } } },
+  { immediateRegistry: new Map([["second", immediate]]), movement: "preserve" },
+]);
+assert.equal((rendererOptions.immediateRegistry as Map<string, unknown>).size, 2);
+assert.equal(rendererOptions.movement, "preserve");
+assert.throws(() => combineWasmRendererOptions([
+  { immediateRegistry: { first: immediate } }, { immediateRegistry: { first: immediate } },
+]), /duplicate renderer registration/);
+assert.throws(() => combineWasmRendererOptions([
+  { movement: "preserve" }, { movement: "fallback" },
+]), /conflicting renderer option/);
 
 const routes = {
   kind: "patterns",
@@ -36,6 +52,39 @@ assert.equal(isWasmRouteAccepted(view.routes, "/projects/42?tab=board"), true);
 assert.equal(isWasmRouteAccepted(view.routes, "/projects/"), false);
 assert.equal(isWasmRouteAccepted(view.routes, "/assets/icons/save.svg"), true);
 assert.equal(isWasmRouteAccepted(view.routes, "/settings"), false);
+assert.equal(isWasmRouteAccepted({ kind: "patterns", patterns: [{
+  segments: [{ kind: "literal", value: "café?#" }], allowRemainder: false,
+}] }, "/caf%C3%A9%3F%23"), true);
+assert.equal(isWasmRouteAccepted(view.routes, "/projects/%GG"), false);
+assert.equal(isWasmRouteAccepted(view.routes, "/projects/a%2Fb"), false);
+const schema = decodeRouteSchema({
+  cases: [{
+    pieces: [{ kind: "literal", value: "projects" }, { kind: "capture", domain: "nat" }],
+    query: [
+      { name: "tab", domain: "text", multiplicity: "optional" },
+      { name: "tag", domain: "text", multiplicity: "many" },
+    ],
+    allowExtraQuery: false, priority: "0",
+  }],
+  limits: { bytes: "8192", segments: "128", queryPairs: "100" },
+});
+const schemaPolicy = decodeWasmApplicationView({ ...wireView, routes: { kind: "schema", schema } }).routes;
+for (const [target, accepted] of [
+  ["/projects/42?tab=build+log&tag=a%2Bb&tag=%F0%9F%A6%80", true],
+  ["/projects/42", true], ["/projects/042", false], ["/projects/%34%32?tag=🦀", true],
+  ["/unknown", false], ["/projects/42?tab=x&%74ab=y", false], ["/projects/42?other=x", false],
+  ["/projects/42?tab=%FF", false], ["/projects/1/../42?tag=x", true],
+  ["/projects/42/", false], ["/projects/42?tag=one&tag=two", true],
+  ["/projects/9007199254740993123456789", true], ["/projects/a%2Fb", false],
+  ["/projects/42?tag=x#fragment", false],
+] as const) assert.equal(isWasmRouteAccepted(schemaPolicy, target), accepted, target);
+assert.equal(isWasmRouteAccepted({ kind: "schema", schema: { ...schema,
+  limits: { ...schema.limits, bytes: "20" },
+} }, "/projects/42?tag=🦀🦀"), false);
+assert.equal(isWasmRouteAccepted({ kind: "schema", schema: { ...schema,
+  limits: { ...schema.limits, queryPairs: "1" },
+} }, "/projects/42?tag=one&tag=two"), false);
+assert.throws(() => decodeRouteSchema({ ...schema, limits: { ...schema.limits, bytes: "-1" } }));
 assert.equal(view.bindingGeneration, "1");
 assert.equal(view.maxRetainedViews, 1025);
 assert.throws(() => decodeWasmApplicationView({
@@ -91,6 +140,7 @@ const window = {
 let rejectDisposal!: (reason: unknown) => void;
 const pendingDisposal = new Promise<void>((_resolve, reject) => { rejectDisposal = reject; });
 let closeStarted = false;
+const startupCleanupErrors: unknown[] = [];
 await assert.rejects(startWasmBrowserApplication({
   runtimeInfo: {
     leanVersion: "4.test", target: "wasm32-emscripten", wordBits: 32,
@@ -108,5 +158,7 @@ await assert.rejects(startWasmBrowserApplication({
     rejectDisposal(new Error("worker terminated"));
     throw new Error("worker close failed");
   },
-}, { window }), /worker close failed/);
+}, { window, onError: error => startupCleanupErrors.push(error) }), /initialization failed/);
 assert.equal(closeStarted, true);
+assert.equal(startupCleanupErrors.length, 1);
+assert.match(String(startupCleanupErrors[0]), /worker close failed/);

@@ -2,7 +2,7 @@ load("@rules_lean//lean:defs.bzl", "lean_library")
 
 lean_library(
     name = "Route",
-    srcs = ["Bridge.lean", "Encoding.lean", "Model.lean", "Navigation.lean", "Route.lean", "Theorems.lean"],
+    srcs = ["Bridge.lean", "Encoding.lean", "Model.lean", "Navigation.lean", "Route.lean", "Schema.lean", "Theorems.lean"],
     strip_module_prefix = "lean/Web",
     deps = ["//lean/Web/Core", "@http_lean//:primitives"],
     visibility = ["//visibility:public"],

@@ -135,6 +135,7 @@ ts_project(
         "patch.mts",
         "raw-html.mts",
         "router.mts",
+        "route-schema.mts",
         "router-provider.mts",
         "timer-provider.mts",
         "tree.mts",

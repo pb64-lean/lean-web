@@ -18,6 +18,7 @@ def effects : EffectSig where
     | .domQuery _ => Option Handle
     | .domCreate _ => Handle
     | .domCall .. => Unit
+    | .extension .. => String
   Error _ := HostError
 
 private def success : (operation : HostCall) → HostValue →
@@ -39,6 +40,7 @@ private def success : (operation : HostCall) → HostValue →
   | .domQuery _, .handle value => pure (some value)
   | .domCreate _, .handle value => pure value
   | .domCall .., .unit => pure ()
+  | .extension .., .text value => pure value
   | _, _ => throw "Browser effect received an incompatible host value"
 
 private def complete (operation : HostCall) : HostCompletion →
@@ -97,5 +99,21 @@ def domCreate (tagName : String) : Task effects (Except HostError Handle) :=
 
 def domCall (target : Handle) (operation : DomOperation) : Task effects (Except HostError Unit) :=
   perform (.domCall target operation)
+
+def domRelease (target : Handle) : Task effects (Except HostError Unit) :=
+  domCall target .release
+
+structure Extension (Input Output : Type) where
+  name : String
+  input : LeanWasm.Application.Codec Input
+  output : LeanWasm.Application.Codec Output
+
+def Extension.call (extension : Extension Input Output) (input : Input) :
+    Task effects (Except HostError Output) := do
+  match ← perform (.extension extension.name (extension.input.encode input)) with
+  | .error error => pure (.error error)
+  | .ok value => pure <| match extension.output.decode value with
+    | .ok result => .ok result
+    | .error message => .error { code := .malformed, message }
 
 end Web.Wasm.Browser

@@ -30,6 +30,19 @@ for (const { engine, directory, execution } of configurations) {
     const browser = await tools[engine].launch({ headless: true });
     t.after(() => browser.close());
     const page = await browser.newPage({ viewport: { width: 900, height: 700 } });
+    if (execution === "worker") await page.addInitScript(() => {
+      const post = Worker.prototype.postMessage;
+      Worker.prototype.postMessage = function(message, transfer: Transferable[] | StructuredSerializeOptions = []) {
+        if (message?.method === "invoke" && message.body instanceof Uint8Array) {
+          const command = JSON.parse(new TextDecoder().decode(message.body));
+          if (command.kind === "dispatch" && command.payload?.kind === "keyboard") {
+            const root = document.documentElement;
+            root.dataset.keyboardDispatches = String(Number(root.dataset.keyboardDispatches ?? "0") + 1);
+          }
+        }
+        Reflect.apply(post, this, [message, transfer]);
+      };
+    });
     page.setDefaultTimeout(10000);
     const pageErrors: string[] = [];
     const consoleErrors: Promise<string>[] = [];
@@ -40,6 +53,8 @@ for (const { engine, directory, execution } of configurations) {
 
     await page.goto(server.url + "/");
     await page.locator("#clock-ready").filter({ hasText: /^true$/ }).waitFor();
+    await page.locator("#host-title").filter({ hasText: /^Generic Wasm effects$/ }).waitFor();
+    await page.evaluate(() => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Shift", shiftKey: true, bubbles: true })));
     assert.equal(await page.locator("#fixture").getAttribute("data-runtime"), execution);
     assert.equal(await page.evaluate(() => localStorage.getItem("lean-web.configuration-boundary")), "ready");
 
@@ -66,6 +81,8 @@ for (const { engine, directory, execution } of configurations) {
       node.click();
     });
     await page.locator("#rapid-count").filter({ hasText: /^2$/ }).waitFor();
+    if (execution === "worker") assert.equal(await page.evaluate(() =>
+      Number(document.documentElement.dataset.keyboardDispatches ?? "0")), 0);
     await page.locator("#person-alice").evaluate((node: HTMLButtonElement) => {
       node.click();
       node.click();
@@ -78,6 +95,14 @@ for (const { engine, directory, execution } of configurations) {
     });
     await page.locator("#confirmed-people").filter({ hasText: /^Alice,Alice$/ }).waitFor();
     await page.locator("#confirmation-label").filter({ hasText: /^Confirm Bob$/ }).waitFor();
+    await page.locator("#confirm-person").evaluate((node: HTMLButtonElement) => {
+      node.click();
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "F8", bubbles: true, cancelable: true }));
+    });
+    await page.locator("#confirmed-people").filter({ hasText: /^Alice,Alice,Bob,Bob$/ }).waitFor();
+    await page.locator("#confirmation-label").filter({ hasText: /^Confirm Alice$/ }).waitFor();
+    if (execution === "worker") assert.equal(await page.evaluate(() =>
+      Number(document.documentElement.dataset.keyboardDispatches ?? "0")), 1);
 
     await page.locator("#replace-timer").evaluate((node: HTMLButtonElement) => node.click());
     await page.locator("#cancellations").filter({ hasText: /^1$/ }).waitFor();
@@ -130,7 +155,35 @@ for (const { engine, directory, execution } of configurations) {
     await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: false })));
     await page.locator("#fixture").waitFor({ state: "detached" });
     assert.equal(await page.locator("#wasm-effects-root").textContent(), "");
+    await page.waitForFunction(() => document.body.dataset.hostDisposed === "true");
     assert.deepEqual(pageErrors, []);
     assert.deepEqual(requestFailures, []);
+
+    const unsupported = await browser.newPage();
+    await unsupported.goto(server.url + "/blocked");
+    await unsupported.getByRole("alert").waitFor();
+    assert.match(await unsupported.getByRole("alert").textContent() ?? "", /Unsupported application route \/blocked/);
+    assert.equal(await unsupported.locator("#fixture").count(), 0);
+    await unsupported.close();
+
+    const unicode = await browser.newPage();
+    await unicode.goto(server.url + "/caf%C3%A9");
+    await unicode.locator("#clock-ready").filter({ hasText: /^true$/ }).waitFor();
+    assert.equal(await unicode.locator("#path").textContent(), "/caf%C3%A9");
+    await unicode.close();
+
+    const typed = await browser.newPage();
+    await typed.goto(server.url + "/projects/%34%32?tab=build%20log");
+    await typed.locator("#path").filter({ hasText: /^\/projects\/42\?tab=build\+log$/ }).waitFor();
+    await typed.locator("#replace-timer").click();
+    await typed.locator("#cancellations").filter({ hasText: /^1$/ }).waitFor();
+    await typed.close();
+
+    const invalidQuery = await browser.newPage();
+    await invalidQuery.goto(server.url + "/projects/42?tab=one&tab=two");
+    await invalidQuery.getByRole("alert").waitFor();
+    assert.match(await invalidQuery.getByRole("alert").textContent() ?? "", /Unsupported application route/);
+    assert.equal(await invalidQuery.locator("#fixture").count(), 0);
+    await invalidQuery.close();
   });
 }

@@ -33,7 +33,8 @@ wasm_application(
     name = "dist",
     testonly = True,
     bundle_id = "lean-web.wasm-effects-fixture",
-    capabilities = ["monotonic-clock", "timer"],
+    capabilities = ["monotonic-clock", "timer", "extension:fixture.documentTitle"],
+    host_modules = {":host": "host.mjs"},
     declaration = "Web.Integration.WasmEffectsFixture.settings",
     deps = [":Main"],
     imports = ["WasmEffectsFixture.Main"],
@@ -44,12 +45,23 @@ wasm_application(
     name = "dist_main",
     testonly = True,
     bundle_id = "lean-web.wasm-effects-main-fixture",
-    capabilities = ["monotonic-clock", "timer"],
+    capabilities = ["monotonic-clock", "timer", "extension:fixture.documentTitle"],
+    host_modules = {":host": "host.mjs"},
     declaration = "Web.Integration.WasmEffectsFixture.settings",
     deps = [":Main"],
     execution = "main",
     imports = ["WasmEffectsFixture.Main"],
     template = ":page",
+)
+
+ts_project(
+    name = "host",
+    testonly = True,
+    srcs = ["host.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
 )
 
 ts_project(

@@ -1,6 +1,9 @@
 import { createRenderer } from "./dom.mjs";
 import { createRouter } from "./router.mjs";
+import { decodeRouteSchema, matchesRouteSchema } from "./route-schema.mjs";
+import type { RouteSchema } from "./route-schema.mjs";
 import { decodeWasmView } from "./wasm-view.mjs";
+import type { RendererOptions } from "./dom-types.mjs";
 
 interface ApplicationFrame<View = unknown, Output = unknown> {
   readonly revision: string;
@@ -73,7 +76,8 @@ export interface WasmRoutePattern {
   readonly allowRemainder: boolean;
 }
 export type WasmRoutePolicy = {readonly kind: "any"} |
-  {readonly kind: "patterns"; readonly patterns: readonly WasmRoutePattern[]};
+  {readonly kind: "patterns"; readonly patterns: readonly WasmRoutePattern[]} |
+  {readonly kind: "schema"; readonly schema: RouteSchema};
 
 interface KeyboardRule {
   readonly keys: readonly string[];
@@ -108,6 +112,41 @@ export interface WasmBrowserApplicationOptions {
   readonly maxEffects?: number;
   readonly maxOutputs?: number;
   readonly onError?: (error: unknown) => void;
+  readonly renderer?: Pick<RendererOptions, "foreignAdapters" | "rawHtml" | "immediateRegistry" | "movement" | "composition">;
+}
+
+export type WasmRendererOptions = NonNullable<WasmBrowserApplicationOptions["renderer"]>;
+
+function mergeRegistries<Value>(registries: readonly (Map<string, Value> | { [name: string]: Value } | undefined)[]): Map<string, Value> {
+  const result = new Map<string, Value>();
+  for (const registry of registries) {
+    for (const [name, value] of registry instanceof Map ? registry : Object.entries(registry ?? {})) {
+      if (result.has(name)) throw new TypeError(`duplicate renderer registration ${name}`);
+      result.set(name, value);
+    }
+  }
+  return result;
+}
+
+export function combineWasmRendererOptions(modules: readonly (WasmRendererOptions | undefined)[]): WasmRendererOptions {
+  const result: WasmRendererOptions = {
+    foreignAdapters: mergeRegistries(modules.map(module => module?.foreignAdapters)),
+    immediateRegistry: mergeRegistries(modules.map(module => module?.immediateRegistry)),
+    rawHtml: { sanitizers: mergeRegistries(modules.map(module => module?.rawHtml?.sanitizers)) },
+  };
+  for (const module of modules) {
+    for (const key of ["movement", "composition"] as const) {
+      if (module?.[key] === undefined) continue;
+      if (result[key] !== undefined && result[key] !== module[key]) throw new TypeError(`conflicting renderer option ${key}`);
+      Object.assign(result, { [key]: module[key] });
+    }
+    for (const key of ["trustedTypesPolicy", "requireTrustedTypes"] as const) {
+      if (module?.rawHtml?.[key] === undefined) continue;
+      if (result.rawHtml![key] !== undefined && result.rawHtml![key] !== module.rawHtml[key]) throw new TypeError(`conflicting raw HTML option ${key}`);
+      Object.assign(result.rawHtml!, { [key]: module.rawHtml[key] });
+    }
+  }
+  return result;
 }
 
 export function decodeWasmApplicationView(input: unknown): WasmApplicationView {
@@ -218,6 +257,10 @@ export function decodeWasmRoutePolicy(input: unknown): WasmRoutePolicy {
     exact(value, ["kind"], "The Wasm route policy");
     return Object.freeze({ kind: "any" });
   }
+  if (value.kind === "schema") {
+    exact(value, ["kind", "schema"], "The Wasm route policy");
+    return Object.freeze({ kind: "schema", schema: decodeRouteSchema(value.schema) });
+  }
   if (value.kind !== "patterns" || !Array.isArray(value.patterns)) {
     throw new TypeError("The Wasm route policy kind is unsupported");
   }
@@ -241,7 +284,7 @@ export function decodeWasmRoutePolicy(input: unknown): WasmRoutePolicy {
         return Object.freeze({ kind: "parameter" });
       }
       if (segment.kind === "literal" && typeof segment.value === "string" &&
-          segment.value.length > 0 && !/[/?#]/.test(segment.value)) {
+          segment.value.length > 0 && !segment.value.includes("/") && ![".", ".."].includes(segment.value)) {
         exact(segment, ["kind", "value"], `Route pattern ${patternIndex} segment ${segmentIndex}`);
         return Object.freeze({ kind: "literal", value: segment.value });
       }
@@ -254,10 +297,13 @@ export function decodeWasmRoutePolicy(input: unknown): WasmRoutePolicy {
 
 export function isWasmRouteAccepted(policy: WasmRoutePolicy, target: string): boolean {
   if (policy.kind === "any") return true;
+  if (policy.kind === "schema") return matchesRouteSchema(policy.schema, target);
   const path = target.split("?", 1)[0];
   if (!path.startsWith("/")) return false;
-  const segments = path === "/" ? [] : path.slice(1).split("/");
-  if (segments.some(segment => segment.length === 0)) return false;
+  let segments: string[];
+  try { segments = path === "/" ? [] : path.slice(1).split("/").map(decodeURIComponent); }
+  catch { return false; }
+  if (segments.some(segment => segment.length === 0 || segment.includes("/") || segment === "." || segment === "..")) return false;
   return policy.patterns.some(pattern =>
     (pattern.allowRemainder || pattern.segments.length === segments.length) &&
     pattern.segments.length <= segments.length &&
@@ -300,7 +346,7 @@ export async function startWasmBrowserApplication(
       else console.error(error);
     } catch {}
   };
-  const renderer = createRenderer(host, { onError: report });
+  const renderer = createRenderer(host, { ...options.renderer, onError: report });
   const inert = new Map<HTMLElement, boolean>();
   let dialogs: DialogState[] = [];
   let currentView: WasmApplicationView | undefined;
@@ -430,7 +476,8 @@ export async function startWasmBrowserApplication(
     }
     const keyboard = {
       key: event.key, control: event.ctrlKey, metaKey: event.metaKey, alt: event.altKey,
-      shift: event.shiftKey, editing: Boolean((event.target as Element | null)?.closest?.("input,textarea,select,[contenteditable=true]")),
+      shift: event.shiftKey, editing: Boolean((event.target as Element | null)?.closest?.("input,textarea,select") ||
+        (event.target as HTMLElement | null)?.isContentEditable),
       composing: event.isComposing, repeated: event.repeat,
     };
     const rule = currentView?.keyboardRules.find(candidate => candidate.keys.includes(keyboard.key) &&
@@ -441,10 +488,12 @@ export async function startWasmBrowserApplication(
       (candidate.editing === null || candidate.editing === keyboard.editing) &&
       (candidate.composing === null || candidate.composing === keyboard.composing) &&
       (candidate.repeated === null || candidate.repeated === keyboard.repeated));
-    if (rule?.preventDefault) event.preventDefault();
-    if (rule?.stopPropagation) event.stopPropagation();
+    if (!rule || !currentView) return;
+    if (rule.preventDefault) event.preventDefault();
+    if (rule.stopPropagation) event.stopPropagation();
     void client.dispatch({
       kind: "keyboard",
+      generation: currentView.bindingGeneration,
       value: keyboard,
     }).catch(report);
   };
@@ -501,7 +550,8 @@ export async function startWasmBrowserApplication(
     window.addEventListener("pagehide", pagehide);
     return Object.freeze({ client, dispose, get view() { return currentView; } });
   } catch (error) {
-    await dispose(error);
+    try { await dispose(error); }
+    catch (cleanupError) { report(cleanupError); }
     throw error;
   }
 }

@@ -80,6 +80,8 @@ lean_lsp_server(
         "//integration/VisualFixture:Program",
         "//integration/WasmEffectsFixture:Main",
         "//integration/WasmEffectsFixture:Page",
+        "//integration/WasmImmediateFixture:Main",
+        "//integration/WasmImmediateFixture:Page",
         "//integration/WorkerFixture:native",
         "//lean/Web/Browser/Test:Provider",
         "//lean/Web/Browser:browser_test",

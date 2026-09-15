@@ -20,8 +20,9 @@ structure ActiveSubscription (effects : EffectSig) (Msg : Type) where
   source : Subscription effects Msg
   binding : EffectSubscription effects source.operation
 
-structure PresentedView (Msg : Type) where
+structure PresentedView (Props Model Msg : Type) where
   generation : Nat
+  component : ComponentState Props Model
   bindings : List (BindingHandler Msg)
 
 structure State (effects : EffectSig) (Input Props Model Msg : Type) where
@@ -31,12 +32,19 @@ structure State (effects : EffectSig) (Input Props Model Msg : Type) where
   subscriptions : Array (ActiveSubscription effects Msg) := #[]
   bindingGeneration : Nat := 0
   currentView : Option (Html Msg) := none
-  presentedViews : Array (PresentedView Msg) := #[]
+  presentedViews : Array (PresentedView Props Model Msg) := #[]
+
+def presentedView (state : State effects Input Props Model Msg) (generation : Nat) :
+    Except String (PresentedView Props Model Msg) :=
+  match state.presentedViews.find? (·.generation == generation) with
+  | some view => pure view
+  | none => throw s!"Browser binding generation {generation} is no longer available"
 
 structure Settings (effects : EffectSig) (Input Props Model Msg Output : Type) where
   component : Component effects Props Model Msg Output (Html Msg)
   interpreter : EffectInterpreter effects
   input : Input → Props
+  resolveInput : Input → Except String Props := fun value => .ok (input value)
   initCodec : LeanWasm.Application.Codec Input
   outputCodec : LeanWasm.Application.Codec Output
   maxPendingEffects : Nat := 1024
@@ -132,28 +140,6 @@ private structure Applied (effects : EffectSig) (Input Props Model Msg Output : 
     (Message effects Input Msg) Output
   remaining : Nat
 
-private def mergeTransition
-    (left right : LeanWasm.Application.Transition (State effects Input Props Model Msg)
-      (Message effects Input Msg) Output) :
-    LeanWasm.Application.Transition (State effects Input Props Model Msg)
-      (Message effects Input Msg) Output := Id.run do
-  let mut effects := left.effects
-  let mut cancellations := left.cancelEffects
-  for key in right.cancelEffects do
-    let queued := effects.any (·.key == key)
-    effects := effects.filter (·.key != key)
-    if !queued && !cancellations.contains key then
-      cancellations := cancellations.push key
-  for effect in right.effects do
-    effects := effects.filter (·.key != effect.key)
-    effects := effects.push effect
-  return {
-    model := right.model
-    effects
-    cancelEffects := cancellations
-    outputs := left.outputs ++ right.outputs
-  }
-
 private partial def applyStepWithFuel (settings : Settings effects Input Props Model Msg Output)
     (fuel : Nat) (state : State effects Input Props Model Msg)
     (step : Step effects (ComponentState Props Model) Msg Output) :
@@ -173,7 +159,7 @@ private partial def applyStepWithFuel (settings : Settings effects Input Props M
     let next := settings.component.transition transition.model.component (.message message)
     let result ← applyStepWithFuel settings remaining transition.model next
     remaining := result.remaining
-    transition := mergeTransition transition result.transition
+    transition := transition.append result.transition
   return { transition, remaining }
 
 private def applyStep (settings : Settings effects Input Props Model Msg Output)
@@ -185,8 +171,8 @@ private def applyStep (settings : Settings effects Input Props Model Msg Output)
 
 private def activate (settings : Settings effects Input Props Model Msg Output) (input : Input) :
     Except String (LeanWasm.Application.Transition (State effects Input Props Model Msg)
-      (Message effects Input Msg) Output) :=
-  let props := settings.input input
+      (Message effects Input Msg) Output) := do
+  let props ← settings.resolveInput input
   let component := settings.component.initialState props
   applyStep settings { input, component } {
     state := component
@@ -216,13 +202,13 @@ private def update (settings : Settings effects Input Props Model Msg Output)
   | .application message =>
       applyStep settings state
         (settings.component.transition state.component (.message message))
-  | .receive input =>
+  | .receive input => do
+      let props ← settings.resolveInput input
       let state := { state with input }
       applyStep settings state
-        (settings.component.transition state.component (.props (settings.input input)))
+        (settings.component.transition state.component (.props props))
   | .binding generation source => do
-      let some presented := state.presentedViews.find? (·.generation == generation)
-        | throw s!"Browser binding generation {generation} is no longer available"
+      let presented ← presentedView state generation
       match ← dispatchBindingHandlers presented.bindings source with
       | [] => return .pure state
       | [message] =>
@@ -294,8 +280,9 @@ def retainPresentedView (settings : Settings effects Input Props Model Msg Outpu
   let state := transition.model
   let generation := state.bindingGeneration + 1
   let view := settings.component.view state.component.props state.component.state
-  let entry : PresentedView Msg := {
+  let entry : PresentedView Props Model Msg := {
     generation
+    component := state.component
     bindings := compileBindingHandlers view
   }
   let views := state.presentedViews.push entry

@@ -90,6 +90,7 @@ lean_lib Web where
     .one `Route.Exports,
     .one `Route.Provider,
     .one `Route.Model,
+    .one `Route.Schema,
     .one `Route.Navigation,
     .one `Route.Theorems,
     .one `Http.Types,
@@ -307,14 +308,14 @@ lean_lib IntegrationFixture where
     `VisualFixture.Program, `SourceMapFixture.Program, `ImmediateFixture.Program, `RemoteFixture.Program, `OptimizedFixture.Program,
     `DevFixture.Program, `DevFixture.Provider, `DevFixture.State, `DevFixture.StateProvider, `SystemInputFixture.Program, `BenchmarkFixture.Program, `HydrationFixture.Program, `HydrationFixture.Provider, `RenderFixture.Program, `RenderFixture.Provider,
     `NativeServerFixture.Program, `FullStackFixture.Program, `RawHtmlFixture.Program,
-    `WasmEffectsFixture.Main, `WasmEffectsFixture.Page, `WorkerFixture.Program]
+    `WasmEffectsFixture.Main, `WasmEffectsFixture.Page, `WasmImmediateFixture.Main, `WasmImmediateFixture.Page, `WorkerFixture.Program]
   globs := #[.one `HttpClientFixture.Program, .one `CssFixture.Program, .one `CssFixture.Styles, .one `CssFixture.Names, .one `CapabilityFixture.Program, .one `CompilerFixture.Program, .one `BrowserFixture.Program, .one `BrowserFixture.Provider, .one `TreeBrowserFixture.Program, .one `TreeBrowserFixture.Provider,
     .one `PolicyFixture.Program, .one `PolicyFixture.Provider, .one `StringFixture.Program, .one `ServerModelFixture.NetCases, .one `CodecFixture.Program,
     .one `RouteFixture.Program, .one `SyntaxFixture.Program, .one `SourceMapFixture.Program,
     .one `VisualFixture.Program, .one `ImmediateFixture.Program, .one `RemoteFixture.Program, .one `OptimizedFixture.Program,
     .one `DevFixture.Program, .one `DevFixture.Provider, .one `DevFixture.State, .one `DevFixture.StateProvider, .one `SystemInputFixture.Program, .one `BenchmarkFixture.Program, .one `HydrationFixture.Program, .one `HydrationFixture.Provider, .one `RenderFixture.Program, .one `RenderFixture.Provider,
     .one `NativeServerFixture.Program, .one `FullStackFixture.Program, .one `RawHtmlFixture.Program,
-    .one `WasmEffectsFixture.Main, .one `WasmEffectsFixture.Page, .one `WorkerFixture.Program]
+    .one `WasmEffectsFixture.Main, .one `WasmEffectsFixture.Page, .one `WasmImmediateFixture.Main, .one `WasmImmediateFixture.Page, .one `WorkerFixture.Program]
 
 lean_exe capability_fixture_native where
   srcDir := "integration"

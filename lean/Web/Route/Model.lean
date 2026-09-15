@@ -89,42 +89,58 @@ def Path.trailingSlash (path : Path α) : Path α :=
   ⟨path.pieces ++ [.literal ""], fun values => path.decode (values.take path.pieces.length),
     fun input => path.encode input ++ [""]⟩
 
+inductive QueryMultiplicity where
+  | required
+  | optional
+  | many
+  deriving BEq, DecidableEq, Repr
+
+structure QueryField where
+  name : String
+  domain : Domain
+  multiplicity : QueryMultiplicity
+  deriving BEq, DecidableEq, Repr
+
 structure Query (α : Type) where
   private mk ::
   names : List String
   extensions : Nat
   decode : List String → QueryEntries → Except Error α
   encode : α → QueryEntries
+  fields : List QueryField
 
 private def values (name : String) (entries : QueryEntries) : List String :=
   entries.filterMap fun (key, value) => if key == name then some value else none
 
-def Query.empty : Query Unit := ⟨[], 0, fun _ _ => .ok (), fun _ => []⟩
+def Query.empty : Query Unit := ⟨[], 0, fun _ _ => .ok (), fun _ => [], []⟩
 
 def Query.required (name : String) (scalar : Scalar α) : Query α :=
   ⟨[name], 0, fun _ entries => match values name entries with
     | [] => .error (.missingQuery name)
     | [value] => scalar.decode value
-    | _ => .error (.repeatedQuery name), fun value => [(name, scalar.encode value)]⟩
+    | _ => .error (.repeatedQuery name), fun value => [(name, scalar.encode value)],
+    [⟨name, scalar.domain, .required⟩]⟩
 
 def Query.optional (name : String) (scalar : Scalar α) : Query (Option α) :=
   ⟨[name], 0, fun _ entries => match values name entries with
     | [] => .ok none
     | [value] => return some (← scalar.decode value)
     | _ => .error (.repeatedQuery name),
-    fun value => value.toList.map fun item => (name, scalar.encode item)⟩
+    fun value => value.toList.map fun item => (name, scalar.encode item),
+    [⟨name, scalar.domain, .optional⟩]⟩
 
 def Query.many (name : String) (scalar : Scalar α) : Query (List α) :=
   ⟨[name], 0, fun _ entries => (values name entries).mapM scalar.decode,
-    fun input => input.map fun item => (name, scalar.encode item)⟩
+    fun input => input.map fun item => (name, scalar.encode item),
+    [⟨name, scalar.domain, .many⟩]⟩
 
 def Query.extra : Query QueryEntries :=
-  ⟨[], 1, fun known entries => .ok (entries.filter fun (key, _) => !known.contains key), id⟩
+  ⟨[], 1, fun known entries => .ok (entries.filter fun (key, _) => !known.contains key), id, []⟩
 
 def Query.pair (left : Query α) (right : Query β) : Query (α × β) :=
   ⟨left.names ++ right.names, left.extensions + right.extensions,
     fun known entries => return (← left.decode known entries, ← right.decode known entries),
-    fun input => left.encode input.1 ++ right.encode input.2⟩
+    fun input => left.encode input.1 ++ right.encode input.2, left.fields ++ right.fields⟩
 
 structure Case (α : Type) where
   name : String
@@ -132,6 +148,7 @@ structure Case (α : Type) where
   names : List String
   extensions : Nat
   priority : Nat := 0
+  fields : List QueryField := []
   decode : Target → Except Error α
   encode : α → Option Target
 
@@ -141,6 +158,7 @@ structure Pattern (α : Type) where
 
 def Pattern.route (name : String) (path : Path α) (query : Query β) : Pattern (α × β) :=
   ⟨[{ name, pieces := path.pieces, names := query.names, extensions := query.extensions,
+      fields := query.fields,
       decode := fun target => do
         if query.extensions == 0 then
           for (key, _) in target.query do
@@ -158,6 +176,11 @@ def Pattern.or (left : Pattern α) (right : Pattern β) : Pattern (Sum α β) :=
 
 def Pattern.prioritize (priority : Nat) (pattern : Pattern α) : Pattern α :=
   ⟨pattern.cases.map fun entry => { entry with priority }⟩
+
+def Pattern.map (decode : α → β) (encode : β → Option α) (pattern : Pattern α) : Pattern β :=
+  ⟨pattern.cases.map fun entry => { entry with
+    decode := fun target => decode <$> entry.decode target
+    encode := fun value => (encode value).bind entry.encode }⟩
 
 structure Router (α : Type) where
   private mk ::
@@ -188,6 +211,12 @@ private def select (entries : List (Case α)) (segments : List String) : Option 
       | none => some entry
       | some previous => if entry.priority > previous.priority then some entry else chosen
     else chosen) none
+
+def Router.checked (pattern : Pattern α) (limits : Limits := {})
+    (valid : (Router.compile pattern limits).isOk = true := by cbv) : Router α := by
+  cases result : Router.compile pattern limits with
+  | ok router => exact router
+  | error error => simp [result, Except.isOk, Except.toBool] at valid
 
 def Router.parse (router : Router α) (input : String) : Except Error (Option α) := do
   let target ← Target.parse input router.limits

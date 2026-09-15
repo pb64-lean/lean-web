@@ -48,6 +48,7 @@ inductive Msg where
   | replaceEffects
   | startFirst
   | startSecond
+  | cancelReplacement
   | cancelled
   | completed (value : String)
   | changed (value : String)
@@ -87,6 +88,7 @@ private def component : Component effects Unit Nat Msg Unit (Html Msg) where
           | .ok value => .completed value
           | .error error => .failed error
       }) }
+    | .cancelReplacement => { state, plan := .single (.cancel ⟨"replacement"⟩) }
     | .cancelled => .stay (state + 10)
     | .completed _ => .stay (state + 1)
     | .changed _ => .stay (state + 100)
@@ -198,8 +200,8 @@ private def runtimeChecks : IO Unit := do
     | .ok _ => false) "Immediate message budget was reused across sibling tasks"
   let replaced ← IO.ofExcept (description.update initial.model (.application .replaceEffects))
   assertEqual "same-transition replacement emits one final effect" replaced.effects.size 1
-  assertEqual "same-transition replacement does not cancel an unissued effect"
-    replaced.cancelEffects #[]
+  assertEqual "same-transition replacement preserves cancellation of earlier host work"
+    replaced.cancelEffects #["replacement"]
 
 private def browserChecks : IO Unit := do
   let task ← IO.ofExcept (Browser.interpreter.task .monotonicNanos)
@@ -242,11 +244,102 @@ private def routeChecks : IO Unit := do
   assertEqual "parameter route requires a segment" (routes.accepts "/projects/") false
   assertEqual "prefix route matches descendants" (routes.accepts "/assets/icons/save.svg") true
   assertEqual "unknown route is rejected" (routes.accepts "/settings") false
+  let unicode : Application.RoutePolicy := .patterns #[{ segments := #[.literal "café?#"] }]
+  assertEqual "encoded route literal matches" (unicode.accepts "/caf%C3%A9%3F%23") true
+  assertEqual "malformed encoding is rejected" (routes.accepts "/projects/%GG") false
+  assertEqual "encoded separators are rejected" (routes.accepts "/projects/a%2Fb") false
   let invalid : Application.RoutePolicy := .patterns #[{
     segments := #[.literal "bad/segment"]
   }]
   ensure (match invalid.validate with | .error _ => true | .ok _ => false)
     "Invalid route literal was accepted"
+
+private def applicationChecks : IO Unit := do
+  let environment : Application.Environment := {
+    path := "/", year := 2026, month := 9, day := 14
+  }
+  let configured : Application.Settings effects Unit Nat Msg Unit := {
+    component := { component with activate := fun _ _ => ⟨[]⟩ }
+    interpreter
+    application := {
+      host := "#app", props := fun _ => (), route := fun _ => true
+      presentation := fun _ => { title := "Application" }
+      restorePreference := fun key _ => match key with
+        | "replace" => #[.startFirst, .startSecond]
+        | "cancel" => #[.startFirst, .cancelReplacement]
+        | _ => #[]
+    }
+    routes := .any
+  }
+  let description := Application.description configured
+  let initial ← IO.ofExcept (description.init environment)
+  let restricted := Application.description { configured with
+    routes := .patterns #[{ segments := #[] }] }
+  ensure (!(restricted.init { environment with path := "/blocked" }).isOk)
+    "Initial route bypassed route policy"
+  ensure (!(restricted.update initial.model (.component (.receive { environment with path := "/blocked" }))).isOk)
+    "Received route bypassed route policy"
+  let replaced ← IO.ofExcept (description.update initial.model (.restore "replace" none))
+  assertEqual "application batch keeps the final same-key request" replaced.effects.size 1
+  let cancelled ← IO.ofExcept (description.update initial.model (.restore "cancel" none))
+  assertEqual "application batch does not issue work cancelled in that batch" cancelled.effects.size 0
+  assertEqual "application batch removes the cancelled continuation" cancelled.model.tasks.size 0
+  let runtime ← Application.create configured
+  let initialized ← runtime.dispatch (
+    "{\"version\":1,\"kind\":\"initialize\",\"session\":\"batch\"," ++
+    "\"scope\":{\"slot\":1,\"generation\":1},\"payload\":" ++
+    "{\"path\":\"/\",\"year\":2026,\"month\":9,\"day\":14}}")
+  ensure (initialized.contains "\"kind\":\"frame\"") "Batch runtime did not initialize"
+  let dispatch := fun key => runtime.dispatch (
+    "{\"version\":1,\"kind\":\"dispatch\",\"session\":\"batch\",\"payload\":" ++
+    "{\"kind\":\"restore\",\"key\":\"" ++ key ++ "\",\"value\":null}}")
+  let replaced ← dispatch "replace"
+  ensure (replaced.contains "\"requestId\":\"1\"") "Batched replacement did not reach the host"
+  ensure (!(replaced.contains "\"requestId\":\"2\"")) "Superseded request reached the host"
+  let cancelled ← dispatch "cancel"
+  ensure (cancelled.contains "\"effects\":[]") "Cancelled batched request reached the host"
+  ensure (cancelled.contains "\"cancellations\":[\"1\"]")
+    "Batch cancellation did not cancel work issued by an earlier frame"
+
+private def keyboardChecks : IO Unit := do
+  let configured : Application.Settings effects Unit BindingModel BindingMsg Unit := {
+    component := bindingComponent
+    interpreter
+    application := {
+      host := "#app", props := fun _ => (), route := fun _ => true
+      presentation := fun _ => { title := "Confirmation" }
+      keyboardRules := fun state => #[{
+        pattern := { keys := #["Enter"] }
+        result := { commands := #[.send (.choose state.state.selected)] }
+      }]
+    }
+    routes := .any
+    maxRetainedViews := 2
+  }
+  let description := Application.description configured
+  let initial ← IO.ofExcept (description.init {
+    path := "/", year := 2026, month := 9, day := 14
+  })
+  let switched ← IO.ofExcept (description.update initial.model (.component (.application (.choose "switch"))))
+  assertEqual "queued update changes worker selection" switched.model.component.state.selected "Bob"
+  let enter : Web.Browser.Application.Keyboard := {
+    key := "Enter", control := false, metaKey := false, alt := false, shift := false,
+    editing := false, composing := false, repeated := false
+  }
+  let confirmed ← IO.ofExcept (description.update switched.model
+    (.keyboard initial.model.bindingGeneration enter))
+  assertEqual "keyboard action uses the selection in its displayed frame"
+    confirmed.model.component.state.actions ["switch", "Alice"]
+  ensure (!(description.update confirmed.model (.keyboard initial.model.bindingGeneration enter)).isOk)
+    "Expired keyboard frame selected a current-state action"
+  let encoded := "{\"kind\":\"keyboard\",\"generation\":\"2\",\"value\":{" ++
+    "\"key\":\"Enter\",\"control\":false,\"metaKey\":false,\"alt\":false," ++
+    "\"shift\":false,\"editing\":false,\"composing\":false,\"repeated\":false}}"
+  match ← IO.ofExcept (description.messageCodec.decode encoded) with
+  | .keyboard generation _ => assertEqual "keyboard codec retains displayed generation" generation 2
+  | _ => throw (IO.userError "Keyboard command decoded as another message")
+  ensure (!(description.messageCodec.decode (encoded.replace "\"generation\":\"2\"," "")).isOk)
+    "Keyboard input without a displayed generation was accepted"
 
 private def configurationChecks : IO Unit := do
   let configured : Application.Settings effects Unit Nat Msg Unit := {
@@ -286,6 +379,8 @@ def run : IO Unit := do
   bindingChecks
   browserChecks
   routeChecks
+  applicationChecks
+  keyboardChecks
   configurationChecks
 
 end Web.Wasm.RuntimeTest
