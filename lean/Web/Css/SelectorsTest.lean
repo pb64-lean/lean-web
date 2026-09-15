@@ -35,6 +35,10 @@ def main : IO Unit := do
   rendered (.dir true) ":dir(rtl)"
   rendered (.compound [item, .pseudoElement "before"]) ".item::before"
   rendered (.compound [item, .part ["label", "icon"]]) ".item::part(label icon)"
+  rendered (.compound [item, .part ["button"], .pseudo "hover", .pseudo "focus"])
+    ".item::part(button):hover:focus"
+  rendered (.compound [.part ["button"], .not [.pseudo "disabled"], .pseudoElement "before"])
+    "::part(button):not(:disabled)::before"
   rendered (.extensionPseudo "state-ready") ":state-ready"
   rendered (.extensionPseudoFunction "state" [.ident "ready"]) ":state(ready)"
   rendered (.extensionPseudoSelectorFunction "host" [item]) ":host(.item)"
@@ -49,6 +53,9 @@ def main : IO Unit := do
       .compound [.pseudoElement "before", item], .child (.pseudoElement "before") item,
       .is [.pseudoElement "before"], .has [.has [item]], .relative .child item,
       .pseudo "made-up", .pseudoElement "-webkit-progress-bar", .vendorPseudo "hover",
+      .compound [.part ["button"], item], .compound [.part ["button"], .nthChild 2 0],
+      .compound [.part ["button"], .pseudo "first-child"],
+      .compound [.part ["button"], .part ["label"]],
       .part [], .part [""], .extensionPseudoFunction "state" [],
       .extensionPseudoSelectorFunction "host" [], .extensionPseudoElementFunction "highlight" [],
       .extensionPseudoElementSelectorFunction "slotted" [], .extensionPseudo "",

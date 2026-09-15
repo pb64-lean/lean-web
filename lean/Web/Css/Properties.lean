@@ -1611,10 +1611,10 @@ def paddingBlock : Property (Edges LengthPercentage) := checkedProperty "padding
 def paddingInline : Property (Edges LengthPercentage) := checkedProperty "padding-inline" fun value =>
   nonnegative value ++ if value.values.length > 2 then ["Logical pairs accept one or two values"] else []
 def inset : Property (Edges InsetValue) := property "inset"
-def insetTop : Property InsetValue := property "inset-top"
-def insetRight : Property InsetValue := property "inset-right"
-def insetBottom : Property InsetValue := property "inset-bottom"
-def insetLeft : Property InsetValue := property "inset-left"
+def insetTop : Property InsetValue := property "top"
+def insetRight : Property InsetValue := property "right"
+def insetBottom : Property InsetValue := property "bottom"
+def insetLeft : Property InsetValue := property "left"
 def insetBlockStart : Property InsetValue := property "inset-block-start"
 def insetBlockEnd : Property InsetValue := property "inset-block-end"
 def insetInlineStart : Property InsetValue := property "inset-inline-start"
@@ -1623,18 +1623,18 @@ def insetBlock : Property (Edges InsetValue) := checkedProperty "inset-block" fu
   if value.values.length > 2 then ["Logical pairs accept one or two values"] else []
 def insetInline : Property (Edges InsetValue) := checkedProperty "inset-inline" fun value =>
   if value.values.length > 2 then ["Logical pairs accept one or two values"] else []
-def scrollMargin : Property (Edges LengthPercentage) := property "scroll-margin"
-def scrollMarginTop : Property LengthPercentage := property "scroll-margin-top"
-def scrollMarginRight : Property LengthPercentage := property "scroll-margin-right"
-def scrollMarginBottom : Property LengthPercentage := property "scroll-margin-bottom"
-def scrollMarginLeft : Property LengthPercentage := property "scroll-margin-left"
-def scrollMarginBlockStart : Property LengthPercentage := property "scroll-margin-block-start"
-def scrollMarginBlockEnd : Property LengthPercentage := property "scroll-margin-block-end"
-def scrollMarginInlineStart : Property LengthPercentage := property "scroll-margin-inline-start"
-def scrollMarginInlineEnd : Property LengthPercentage := property "scroll-margin-inline-end"
-def scrollMarginBlock : Property (Edges LengthPercentage) := checkedProperty "scroll-margin-block" fun value =>
+def scrollMargin : Property (Edges Length) := property "scroll-margin"
+def scrollMarginTop : Property Length := property "scroll-margin-top"
+def scrollMarginRight : Property Length := property "scroll-margin-right"
+def scrollMarginBottom : Property Length := property "scroll-margin-bottom"
+def scrollMarginLeft : Property Length := property "scroll-margin-left"
+def scrollMarginBlockStart : Property Length := property "scroll-margin-block-start"
+def scrollMarginBlockEnd : Property Length := property "scroll-margin-block-end"
+def scrollMarginInlineStart : Property Length := property "scroll-margin-inline-start"
+def scrollMarginInlineEnd : Property Length := property "scroll-margin-inline-end"
+def scrollMarginBlock : Property (Edges Length) := checkedProperty "scroll-margin-block" fun value =>
   if value.values.length > 2 then ["Logical pairs accept one or two values"] else []
-def scrollMarginInline : Property (Edges LengthPercentage) := checkedProperty "scroll-margin-inline" fun value =>
+def scrollMarginInline : Property (Edges Length) := checkedProperty "scroll-margin-inline" fun value =>
   if value.values.length > 2 then ["Logical pairs accept one or two values"] else []
 def scrollPadding : Property (Edges LengthPercentage) := nonnegativeProperty "scroll-padding"
 def scrollPaddingTop : Property LengthPercentage := nonnegativeProperty "scroll-padding-top"

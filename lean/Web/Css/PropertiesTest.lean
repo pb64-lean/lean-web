@@ -3,6 +3,8 @@ import Css.Properties
 open Web.Css
 
 example : True := by
+  fail_if_success have := scrollMarginTop (percent 10)
+  fail_if_success have := scrollMargin (all (percent 10))
   fail_if_success have := width red
   fail_if_success have := width (seconds 1)
   fail_if_success have := width (fr 1)
@@ -26,6 +28,11 @@ private def assertInvalid (label : String) (declaration : Declaration) : IO Unit
   | .ok actual => throw (IO.userError (label ++ ": unexpectedly emitted " ++ actual))
 
 private def mainTests : IO Unit := do
+  assertCss "physical top inset" (insetTop (px 12)) "top:12px;"
+  assertCss "physical right inset" (insetRight (px 13)) "right:13px;"
+  assertCss "physical bottom inset" (insetBottom (px 14)) "bottom:14px;"
+  assertCss "physical left inset" (insetLeft (px 15)) "left:15px;"
+  assertCss "scroll margins" (scrollMargin (axes (px 12) (px 15))) "scroll-margin:12px 15px;"
   assertCss "typed width" (width (px 236)) "width:236px;"
   assertCss "percentage height" (height (percent 100)) "height:100%;"
   assertCss "automatic size" (width .auto) "width:auto;"

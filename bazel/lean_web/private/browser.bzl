@@ -26,8 +26,8 @@ def _browser_repository_impl(ctx):
             fail("Pinned browser build failed: " + result.stderr)
         paths.append(result.stdout.strip().split("\n")[-1])
     package = json.decode(ctx.read(paths[0] + "/package.json"))
-    if package["version"] != "1.50.1":
-        fail("Expected Playwright 1.50.1, received " + package["version"])
+    if package["version"] != "1.61.1":
+        fail("Expected Playwright 1.61.1, received " + package["version"])
     ctx.file("tools.json", json.encode({
         "driver": paths[0] + "/index.mjs",
         "browsers": paths[1],
@@ -39,8 +39,8 @@ def _browser_repository_impl(ctx):
 _browser_repository = repository_rule(
     implementation = _browser_repository_impl,
     attrs = {
-        "nix_file": attr.label(default = Label("@rules_lean//:nixpkgs.nix"), allow_single_file = True),
-        "nix_file_deps": attr.label_list(default = [Label("@rules_lean//:nixpkgs.json")], allow_files = True),
+        "nix_file": attr.label(default = Label("@lean-wasm//bazel/lean_wasm:browsers.nix"), allow_single_file = True),
+        "nix_file_deps": attr.label_list(default = [], allow_files = True),
     },
 )
 

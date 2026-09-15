@@ -66,6 +66,15 @@ def main : IO Unit := do
   expect (Rule.property {
       name := .named "--anything", grammar := .universal, inherits := true
     }).render "@property --anything{syntax:\"*\";inherits:true;}"
+  expect (Rule.property {
+      name := .named "--spacing"
+      grammar := .alternatives [
+        (PropertySyntax.Component.type "length").oneOrMore,
+        (PropertySyntax.Component.keyword "auto").commaList]
+      inherits := false
+      initialValue := some (.dimension 0 "px")
+    }).render
+    "@property --spacing{syntax:\"<length>+ | auto#\";inherits:false;initial-value:0px;}"
   expect (Rule.startingStyle [rule content.selector [opacity 0]]).render
     "@starting-style{.content{opacity:0;}}"
   expect (Rule.atRuleStatement "namespace"
@@ -81,8 +90,143 @@ def main : IO Unit := do
   rejected (Rule.property {
     name := .named "--length", grammar := .type "length", inherits := false }).render
   rejected (Rule.property {
-    name := .named "--bad", grammar := .alternatives [.universal, .type "length"],
+    name := .named "--bad", grammar := .components [],
     inherits := false, initialValue := some (.dimension 0 "px") }).render
+  rejected (Rule.property {
+    name := .named "--transform",
+    grammar := .single PropertySyntax.Component.transformList.oneOrMore,
+    inherits := false, initialValue := some (.ident "none") }).render
+  rejected (Rule.property {
+    name := .named "--wrong-color", grammar := .color,
+    inherits := false, initialValue := some (.dimension 1 "px") }).render
+  rejected (Rule.property {
+    name := .named "--relative", grammar := .length,
+    inherits := false, initialValue := some (.dimension 1 "em") }).render
+  rejected (Rule.property {
+    name := .named "--unknown", grammar := .type "future-type",
+    inherits := false, initialValue := some (.ident "value") }).render
+  rejected (Rule.property {
+    name := .named "--reserved", grammar := .keyword "initial",
+    inherits := false, initialValue := some (.ident "initial") }).render
+  expect (Rule.property {
+    name := .named "--angles"
+    grammar := .single PropertySyntax.Component.angle.commaList
+    inherits := false
+    initialValue := some (.comma [.dimension 90 "deg", .dimension 1 "turn"])
+  }).render "@property --angles{syntax:\"<angle>#\";inherits:false;initial-value:90deg, 1turn;}"
+  let registration (grammar : PropertySyntax) (value : Value) :=
+    Rule.property { name := .named "--value", grammar, inherits := false, initialValue := some value }
+  expect (registration .length ((px 3).scale 2).value).render
+    "@property --value{syntax:\"<length>\";inherits:false;initial-value:calc((3px * 2));}"
+  expect (registration .length ((px 12).divide 3).value).render
+    "@property --value{syntax:\"<length>\";inherits:false;initial-value:calc((12px / 3));}"
+  for value in [(px 1 + px 2).value, ((px 1).max [px 2, px 3]).value,
+      (Numeric.clamp (px 1) ((px 2).scale 3) (px 8)).value,
+      (Numeric.round (px 23) (px 10)).value,
+      .function "round" [(px 23).value, (px 10).value]] do
+    unless (registration .length value).render.isOk do throw (IO.userError "Valid length arithmetic rejected")
+  for value in [Value.function "calc" [.binary .multiply (px 1).value (px 2).value],
+      .function "calc" [.binary .add (px 1).value (.number 2)],
+      .function "calc" [(px 1).value, (px 2).value],
+      .function "clamp" [(px 1).value, (px 2).value],
+      .binary .add (px 1).value (px 2).value,
+      .function "round" [(px 1).value],
+      .function "round" [.ident "other", (px 1).value, (px 2).value],
+      .function "round" [(px 1).value, .number 2]] do
+    rejected (registration .length value).render
+  for (grammar, value) in [
+      (PropertySyntax.number, Value.function "round" [.ident "pi"]),
+      (.number, .function "round" [.ident "UP", .ident "PI"]),
+      (.length, (Numeric.mod (px (-18)) (px 5)).value),
+      (.length, (Numeric.rem (px (-18)) (px 5)).value),
+      (.length, (Numeric.hypot (px 3) [px 4]).value),
+      (.length, (Numeric.abs (px (-2))).value),
+      (.length, .function "clamp" [.ident "none", (px 2).value, .ident "none"]),
+      (.number, (Angle.sin (deg 90)).value),
+      (.number, (Number.pow 2 3).value),
+      (.number, (Number.sqrt 4).value),
+      (.number, (Number.log 8 (some 2)).value),
+      (.number, (Number.exp 1).value),
+      (.number, (Numeric.sign (seconds (-1))).value),
+      (.angle, (Number.asin 1).value),
+      (.angle, (Numeric.atan2 (px 3) (px 4)).value)] do
+    unless (registration grammar value).render.isOk do
+      throw (IO.userError s!"Valid CSS math rejected: {repr value}")
+  for (grammar, value) in [
+      (PropertySyntax.length, Value.function "mod" [(px 2).value]),
+      (.length, .function "rem" [(px 2).value, .number 1]),
+      (.length, .function "hypot" [(px 2).value, (seconds 1).value]),
+      (.length, .function "abs" [(px 2).value, (px 1).value]),
+      (.length, .function "clamp" [(px 1).value, .ident "none", (px 2).value]),
+      (.number, .function "sin" [(px 2).value]),
+      (.number, .function "sin" [.number 1, .number 2]),
+      (.number, .function "pow" [(px 2).value, .number 2]),
+      (.number, .function "sqrt" [(px 2).value]),
+      (.number, .function "log" [.number 2, .number 2, .number 2]),
+      (.angle, .function "asin" [(deg 90).value]),
+      (.angle, .function "atan2" [(px 2).value, .number 1]),
+      (.number, .function "sign" [])] do
+    rejected (registration grammar value).render
+  rejected (registration .angle (.number 0)).render
+  rejected (registration .time (.number 0)).render
+  rejected (registration .transformFunction (.function "rotate" [(px 1).value])).render
+  rejected (registration .transformFunction (.function "matrix" [.number 1])).render
+  rejected (registration .transformFunction (.function "translate3d" [(px 1).value, (px 2).value, .percentage 3])).render
+  for value in [Value.function "rotate" [(deg 90).value],
+      .function "translate" [((px 2).scale 3).value, .percentage 10],
+      .function "matrix" [.number 1, .number 0, .number 0, .number 1, .number 3, .number 4]] do
+    unless (registration .transformFunction value).render.isOk do throw (IO.userError "Valid transform rejected")
+  unless (registration .integer (.function "calc" [.binary .divide (.number 1) (.number 2)])).render.isOk do
+    throw (IO.userError "Integer calculations must support CSS rounding")
+  expect (registration (.keyword "foo") (.ident "foo")).render
+    "@property --value{syntax:\"foo\";inherits:false;initial-value:foo;}"
+  rejected (registration (.keyword "foo") (.ident "FOO")).render
+  unless (registration .customIdent (.ident "--foo")).render.isOk do
+    throw (IO.userError "Dashed custom identifiers rejected")
+  unless (registration (.keyword "--foo") (.ident "--foo")).render.isOk do
+    throw (IO.userError "Dashed syntax keywords rejected")
+  for value in [Value.ident "red", .ident "rebeccapurple",
+      (Color.relativeRgb red).value,
+      (Color.relativeRgb blue ⟨.function "calc" [.binary .add (.ident "r") (.number 10)]⟩).value,
+      .function "rgb" [.space [.number 255, .number 0, .number 20]],
+      .function "oklch" [.space [.number 0.6, .number 0.2, .number 20]],
+      .function "color-mix" [.space [.ident "in", .ident "srgb"], .ident "red", .ident "blue"],
+      .function "color-mix" [.space [.ident "IN", .ident "srgb"],
+        .space [.percentage 30, .ident "red"], .ident "blue"],
+      .function "color-mix" [.space [.ident "in", .ident "srgb"],
+        .space [.ident "red", .function "calc" [.percentage (-1)]], .ident "blue"],
+      .function "color-mix" [.space [.ident "in", .ident "srgb"],
+        .space [.ident "red", .function "calc" [.percentage 0]],
+        .space [.ident "blue", .function "calc" [.percentage 0]]],
+      .function "color" [.slash (.space [.ident "display-p3", .number 1, .number 0, .number 0]) (.number 0.5)]] do
+    unless (registration .color value).render.isOk do throw (IO.userError "Valid color rejected")
+  for value in [Value.ident "not-a-color", .ident "currentColor",
+      (Color.relativeRgb ⟨.ident "currentColor"⟩).value,
+      (Color.relativeRgb red ⟨.ident "unknown"⟩).value,
+      (Color.relativeRgb red ⟨(px 2).value⟩).value,
+      .function "rgb" [.dimension 1 "px", .number 0, .number 0],
+      .function "oklch" [.space [.number 0.6, .number 0.2]],
+      .function "color-mix" [.space [.ident "in", .ident "srgb"], .ident "red"],
+      .function "color-mix" [.space [.ident "in", .ident "srgb"],
+        .space [.ident "red", .percentage (-1)], .ident "blue"],
+      .function "color-mix" [.space [.ident "in", .ident "srgb"],
+        .space [.ident "red", .percentage 101], .ident "blue"],
+      .function "color-mix" [.space [.ident "in", .ident "srgb"],
+        .space [.ident "red", .percentage 0], .space [.ident "blue", .percentage 0]]] do
+    rejected (registration .color value).render
+  for value in [Value.function "linear-gradient" [.ident "red", .ident "blue"],
+      (linearGradient (deg 90) #[⟨red, none⟩, ⟨blue, some (percent 100)⟩]).value,
+      (radialGradient .center #[⟨red, none⟩, ⟨blue, none⟩]).value,
+      .function "conic-gradient" [.space [.ident "from", (deg 90).value], .ident "red", .ident "blue"],
+      .function "image-set" [.space [.url "image.png", .dimension 2 "x"]]] do
+    unless (registration .image value).render.isOk do throw (IO.userError "Valid image rejected")
+  for value in [Value.function "linear-gradient" [.dimension 2 "s"],
+      .function "linear-gradient" [.ident "red"],
+      .function "linear-gradient" [.ident "red", .dimension 2 "s", .ident "blue"],
+      .function "linear-gradient" [.ident "red", .percentage 20, .percentage 30, .ident "blue"],
+      .function "radial-gradient" [.space [.ident "at", .ident "left", .ident "right"], .ident "red", .ident "blue"],
+      .function "image-set" [.space [.url "image.png", .dimension 2 "s"]]] do
+    rejected (registration .image value).render
   rejected (Rule.atRuleStatement "" []).render
   let names ← match classes [item, .named "focus:ring"] with
     | .ok value => pure value

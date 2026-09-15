@@ -122,6 +122,23 @@ private def containsHas : Selector → Bool
   | _ => false
 termination_by selector => sizeOf selector
 
+private def partState : Selector → Bool
+  | .pseudo name => !["empty", "first-child", "first-of-type", "last-child", "last-of-type",
+      "only-child", "only-of-type", "root", "scope"].contains name
+  | .vendorPseudo _ | .extensionPseudo _ | .extensionPseudoFunction _ _ | .lang _ | .dir _ => true
+  | .is values | .where_ values | .not values | .compound values =>
+      !values.isEmpty && (values.map partState).all id
+  | _ => false
+termination_by selector => sizeOf selector
+
+private def pseudoTail : List Selector → Bool
+  | [] => true
+  | .part _ :: rest =>
+      rest.all partState || (!rest.isEmpty && rest.dropLast.all partState &&
+        (rest.getLast?).any fun value => isPseudoElement value && match value with
+          | .part _ => false | _ => true)
+  | value :: rest => if isPseudoElement value then rest.isEmpty else pseudoTail rest
+
 private def Selector.renderWithin (selector : Selector) (allowRelative : Bool) : Except String String := do
   match selector with
   | .universal => return "*"
@@ -137,8 +154,8 @@ private def Selector.renderWithin (selector : Selector) (allowRelative : Bool) :
       if selectors.isEmpty || !selectors.all simple then
         throw "Compound selectors require one or more simple selectors"
       if (selectors.drop 1).any isType then throw "A type selector must be first in its compound"
-      if (selectors.dropLast).any isPseudoElement then
-        throw "A pseudo-element must be last in its compound"
+      if !pseudoTail selectors then
+        throw "Invalid selector after a pseudo-element"
       return String.join (← selectors.mapM fun child => child.renderWithin false)
   | .descendant left right =>
       if containsPseudoElement left then throw "Pseudo-elements must finish a complex selector"

@@ -30,7 +30,6 @@ def appReceive (state : ComponentState Unit Unit) (props : Unit) := component.tr
 def application : Browser.Application.Description Unit (ComponentState Unit Unit) Unit Empty where
   host := "#app"
   props _ := ()
-  route _ := true
   presentation _ := { title := "CSS fixture" }
 
 end Web.Integration.CssFixture

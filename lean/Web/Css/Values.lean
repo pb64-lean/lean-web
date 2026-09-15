@@ -269,6 +269,51 @@ def Numeric.max [ArithmeticDimension kind] (first : Numeric kind) (rest : List (
 def Numeric.clamp [ArithmeticDimension kind] (minimum preferred maximum : Numeric kind) : Numeric kind :=
   ⟨.function "clamp" [minimum.value, preferred.value, maximum.value]⟩
 
+inductive RoundingStrategy where
+  | nearest | up | down | toZero
+  deriving DecidableEq, Repr
+
+def RoundingStrategy.value : RoundingStrategy → Value
+  | .nearest => .ident "nearest"
+  | .up => .ident "up"
+  | .down => .ident "down"
+  | .toZero => .ident "to-zero"
+
+def Numeric.round [ArithmeticDimension kind] (value interval : Numeric kind)
+    (strategy : RoundingStrategy := .nearest) : Numeric kind :=
+  ⟨.function "round" [strategy.value, value.value, interval.value]⟩
+
+def Number.round (value : Number) (strategy : RoundingStrategy := .nearest) : Number :=
+  ⟨.function "round" [strategy.value, value.value]⟩
+def Numeric.mod [ArithmeticDimension kind] (value divisor : Numeric kind) : Numeric kind :=
+  ⟨.function "mod" [value.value, divisor.value]⟩
+def Numeric.rem [ArithmeticDimension kind] (value divisor : Numeric kind) : Numeric kind :=
+  ⟨.function "rem" [value.value, divisor.value]⟩
+def Numeric.abs [ArithmeticDimension kind] (value : Numeric kind) : Numeric kind :=
+  ⟨.function "abs" [value.value]⟩
+def Numeric.sign [ArithmeticDimension kind] (value : Numeric kind) : Number :=
+  ⟨.function "sign" [value.value]⟩
+def Numeric.hypot [ArithmeticDimension kind] (first : Numeric kind) (rest : List (Numeric kind)) : Numeric kind :=
+  ⟨.function "hypot" (first.value :: rest.map Numeric.value)⟩
+def Numeric.atan2 [ArithmeticDimension kind] (y x : Numeric kind) : Angle :=
+  ⟨.function "atan2" [y.value, x.value]⟩
+def Angle.sin (value : Angle) : Number := ⟨.function "sin" [value.value]⟩
+def Angle.cos (value : Angle) : Number := ⟨.function "cos" [value.value]⟩
+def Angle.tan (value : Angle) : Number := ⟨.function "tan" [value.value]⟩
+def Number.pi : Number := ⟨.function "calc" [.ident "pi"]⟩
+def Number.e : Number := ⟨.function "calc" [.ident "e"]⟩
+def Number.sin (value : Number) : Number := ⟨.function "sin" [value.value]⟩
+def Number.cos (value : Number) : Number := ⟨.function "cos" [value.value]⟩
+def Number.tan (value : Number) : Number := ⟨.function "tan" [value.value]⟩
+def Number.asin (value : Number) : Angle := ⟨.function "asin" [value.value]⟩
+def Number.acos (value : Number) : Angle := ⟨.function "acos" [value.value]⟩
+def Number.atan (value : Number) : Angle := ⟨.function "atan" [value.value]⟩
+def Number.pow (base exponent : Number) : Number := ⟨.function "pow" [base.value, exponent.value]⟩
+def Number.sqrt (value : Number) : Number := ⟨.function "sqrt" [value.value]⟩
+def Number.log (value : Number) (base : Option Number := none) : Number :=
+  ⟨.function "log" (value.value :: (base.toList.map Numeric.value))⟩
+def Number.exp (value : Number) : Number := ⟨.function "exp" [value.value]⟩
+
 instance [ArithmeticDimension kind] : Add (Numeric kind) := ⟨Numeric.add⟩
 instance [ArithmeticDimension kind] : Sub (Numeric kind) := ⟨Numeric.sub⟩
 def Numeric.neg [ArithmeticDimension kind] (value : Numeric kind) : Numeric kind :=
@@ -343,6 +388,12 @@ def hsl (hue : Angle) (saturation lightness : Decimal) : Color :=
 def hsla (hue : Angle) (saturation lightness alpha : Decimal) : Color :=
   ⟨.function "hsl" [.slash (.space [hue.value, .percentage saturation,
     .percentage lightness]) (.number alpha)]⟩
+def Color.relativeRgb (origin : Color)
+    (red : Number := ⟨.ident "r"⟩) (green : Number := ⟨.ident "g"⟩)
+    (blue : Number := ⟨.ident "b"⟩) (alpha : Option Number := none) : Color :=
+  let channels := Value.space [.ident "from", origin.value, red.value, green.value, blue.value]
+  ⟨.function "rgb" [match alpha with | none => channels | some alpha => .slash channels alpha.value]⟩
+
 def transparent : Color := ⟨.ident "transparent"⟩
 def currentColor : Color := ⟨.ident "currentColor"⟩
 def black : Color := rgb 0 0 0
