@@ -38,6 +38,8 @@ structure Model where
   elementEvents : Nat := 0
   documentEvents : Nat := 0
   windowEvents : Nat := 0
+  onceEvents : Nat := 0
+  onceRestarts : Nat := 0
   subscriptionsActive : Bool := true
   rapidCount : Nat := 0
   peopleReversed : Bool := false
@@ -56,6 +58,8 @@ inductive Msg where
   | replaceTimer
   | cancelTimer
   | removeSubscriptions
+  | onceEvent
+  | restartOnce
   | elementEvent
   | documentEvent
   | windowEvent
@@ -98,7 +102,12 @@ private def eventSubscription (source : Web.Wasm.Browser.Events.Source) (message
     Subscription effects Msg :=
   (Web.Wasm.Browser.Events.subscribe source (fun _ => message) .failed).right
 
+private def onceDirective : Directive effects Msg := .setSubscription ⟨"once"⟩
+  (eventSubscription { Web.Wasm.Browser.Events.element "#observed" "fixture-once" with
+    options := { once := true } } .onceEvent)
+
 private def activation : Plan effects Msg := ⟨[
+  onceDirective,
   .start ⟨"clock"⟩ { task := clock },
   .start ⟨"host-title"⟩ { task :=
     (({
@@ -143,6 +152,9 @@ private def view (environment : Wasm.Application.Environment) (model : Model) : 
     output [id := "element-events"] { {Html.text (toString model.elementEvents)} },
     output [id := "document-events"] { {Html.text (toString model.documentEvents)} },
     output [id := "window-events"] { {Html.text (toString model.windowEvents)} },
+    output [id := "once-events"] { {Html.text (toString model.onceEvents)} },
+    output [id := "once-restarts"] { {Html.text (toString model.onceRestarts)} },
+    {button "restart-once" "Restart once subscription" .restartOnce},
     output [id := "subscriptions-active"] { {Html.text (toString model.subscriptionsActive)} },
     output [id := "rapid-count"] { {Html.text (toString model.rapidCount)} },
     {button "rapid-increment" "Increment" .increment},
@@ -186,6 +198,8 @@ private def update (_ : Wasm.Application.Environment) (model : Model) : Msg →
       outputs := List.replicate 1025 .configurationBoundary
     }
   | .timerFinished => .stay model
+  | .onceEvent => .stay { model with onceEvents := model.onceEvents + 1 }
+  | .restartOnce => { state := { model with onceRestarts := model.onceRestarts + 1 }, plan := .single onceDirective }
   | .hostTitle title => .stay { model with hostTitle := title }
   | .timerCancelled => .stay { model with cancellations := model.cancellations + 1 }
   | .replaceTimer => { state := model, plan := .single (.start ⟨"timer"⟩ timerStart) }

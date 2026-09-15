@@ -43,6 +43,7 @@ private def interpreter : EffectInterpreter effects where
 inductive Msg where
   | cancel
   | unwatch
+  | rewatch
   | burst
   | tick
   | replaceEffects
@@ -74,6 +75,9 @@ private def component : Component effects Unit Nat Msg Unit (Html Msg) where
   update _ state
     | .cancel => { state, plan := .single (.cancel ⟨"work"⟩) }
     | .unwatch => { state, plan := .single (.removeSubscription ⟨"watch"⟩) }
+    | .rewatch => { state, plan := .single (.setSubscription ⟨"watch"⟩ {
+        operation := .watch, success := .changed, failure := .failed
+      }) }
     | .burst => { state, plan := ⟨[
         .start ⟨"first"⟩ { task := .pure .tick },
         .start ⟨"second"⟩ { task := .pure .tick }
@@ -183,6 +187,13 @@ private def runtimeChecks : IO Unit := do
     cancellation.model.subscriptions.size 1
   let some subscription := (description.subscriptions initial.model)[0]?
     | throw (IO.userError "Activation subscription is missing")
+  let rewatched ← IO.ofExcept (description.update initial.model (.application .rewatch))
+  let some replacement := (description.subscriptions rewatched.model)[0]?
+    | throw (IO.userError "Replacement subscription is missing")
+  ensure (replacement.key != subscription.key) "Explicit subscription replacement kept its consumed lifetime"
+  let unchanged ← IO.ofExcept (description.update initial.model (.application .tick))
+  assertEqual "Unrelated updates keep subscription identity"
+    ((description.subscriptions unchanged.model)[0]?.map (·.key)) (some subscription.key)
   let event ← IO.ofExcept (subscription.decode
     "{\"type\":\"change\",\"target\":{\"value\":\"next\"}}")
   let changed ← IO.ofExcept (description.update initial.model event)

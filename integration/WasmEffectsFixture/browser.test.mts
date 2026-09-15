@@ -76,11 +76,26 @@ for (const { engine, directory, execution } of configurations) {
     await page.evaluate(() => window.dispatchEvent(new Event("resize")));
     await page.locator("#window-events").filter({ hasText: new RegExp(`^${beforeResize + 1}$`) }).waitFor();
 
+    await page.locator("#observed").evaluate(node => {
+      node.dispatchEvent(new Event("fixture-once"));
+      node.dispatchEvent(new Event("fixture-once"));
+    });
+    await page.locator("#once-events").filter({ hasText: /^1$/ }).waitFor();
     await page.locator("#rapid-increment").evaluate((node: HTMLButtonElement) => {
       node.click();
       node.click();
     });
     await page.locator("#rapid-count").filter({ hasText: /^2$/ }).waitFor();
+    await page.locator("#observed").evaluate(node => {
+      node.dispatchEvent(new Event("fixture-once"));
+      node.dispatchEvent(new Event("fixture"));
+    });
+    await page.locator("#element-events").filter({ hasText: /^2$/ }).waitFor();
+    assert.equal(await value(page, "#once-events"), 1);
+    await page.locator("#restart-once").evaluate((node: HTMLButtonElement) => node.click());
+    await page.locator("#once-restarts").filter({ hasText: /^1$/ }).waitFor();
+    await page.locator("#observed").evaluate(node => node.dispatchEvent(new Event("fixture-once")));
+    await page.locator("#once-events").filter({ hasText: /^2$/ }).waitFor();
     if (execution === "worker") assert.equal(await page.evaluate(() =>
       Number(document.documentElement.dataset.keyboardDispatches ?? "0")), 0);
     await page.locator("#person-alice").evaluate((node: HTMLButtonElement) => {

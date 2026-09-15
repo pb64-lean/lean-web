@@ -17,6 +17,7 @@ structure ActiveTask (Msg : Type) where
 
 structure ActiveSubscription (effects : EffectSig) (Msg : Type) where
   key : OperationKey
+  instanceId : Nat
   source : Subscription effects Msg
   binding : EffectSubscription effects source.operation
 
@@ -30,6 +31,7 @@ structure State (effects : EffectSig) (Input Props Model Msg : Type) where
   component : ComponentState Props Model
   tasks : Array (ActiveTask Msg) := #[]
   subscriptions : Array (ActiveSubscription effects Msg) := #[]
+  nextSubscription : Nat := 0
   bindingGeneration : Nat := 0
   currentView : Option (Html Msg) := none
   presentedViews : Array (PresentedView Props Model Msg) := #[]
@@ -128,7 +130,8 @@ private def preparePlan (settings : Settings effects Input Props Model Msg Outpu
         let state := removeCurrent prepared.state
         let binding ← settings.interpreter.subscription source.operation
         prepared := { prepared with state := { state with
-          subscriptions := state.subscriptions.push ⟨key, source, binding⟩ } }
+          nextSubscription := state.nextSubscription + 1
+          subscriptions := state.subscriptions.push ⟨key, state.nextSubscription, source, binding⟩ } }
     | .removeSubscription _ =>
         if hadTask then
           prepared := { prepared with cancellations := prepared.cancellations.push key.value }
@@ -253,7 +256,7 @@ private def messageCodec (input : LeanWasm.Application.Codec Input) :
 private def subscriptions (state : State effects Input Props Model Msg) :
     Array (LeanWasm.Application.Subscription (Message effects Input Msg)) :=
   state.subscriptions.map fun active => {
-    key := active.key.value
+    key := "subscription:" ++ toString active.instanceId
     selector := active.binding.selector
     eventType := active.binding.eventType
     options := active.binding.options
