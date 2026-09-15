@@ -25,19 +25,44 @@ structure TreeFamily where
 
 instance (family : TreeFamily) : DecidableEq family.Kind := family.kindEq
 
+abbrev TreeFamily.simple (Kind : Type) [DecidableEq Kind] (name : Kind → String)
+    (unique : Function.Injective name) (Props State Msg Output : Kind → Type) : TreeFamily where
+  Kind := Kind
+  kindEq := inferInstance
+  kindName := name
+  kindName_injective := unique
+  Props := Props
+  State := State
+  Msg := Msg
+  Output := Output
+  Slot _ := String
+  slotName _ := id
+  slotName_injective _ := fun _ _ equal => equal
+  childAllowed _ _ _ := True
+  Key _ _ := String
+  keyName _ _ := id
+  keyName_injective _ _ := fun _ _ equal => equal
+
+structure TreeDelivery (family : TreeFamily) where
+  kind : family.Kind
+  target : InstanceRef
+  value : family.Msg kind
+
 structure TreeMessage (family : TreeFamily) where
   kind : family.Kind
   target : InstanceRef
   value : family.Msg kind
+  before : Except String (List (TreeDelivery family)) := .ok []
 
 structure TreeInput (family : TreeFamily) where
   kind : family.Kind
   target : InstanceRef
   value : ComponentInput (family.Props kind) (family.Msg kind)
   completion : Option OperationToken := none
+  before : Except String (List (TreeDelivery family)) := .ok []
 
 def TreeMessage.input (message : TreeMessage family) : TreeInput family :=
-  ⟨message.kind, message.target, .message message.value, none⟩
+  ⟨message.kind, message.target, .message message.value, none, message.before⟩
 
 structure ChildPlacement (family : TreeFamily) (parent : family.Kind) where
   slot : family.Slot parent
@@ -52,24 +77,100 @@ def ChildPlacement.identity (placement : ChildPlacement family parent) : ChildKe
     family.kindName placement.kind,
     family.keyName parent placement.slot placement.key⟩
 
+structure TreeFormBinding (Msg : Type) where
+  identity : String
+  mode : Forms.SubmissionMode := .intercept
+  handle : Forms.FormInput → Msg
+
 inductive TreeView (family : TreeFamily) (kind : family.Kind) where
   | html (content : Html (family.Msg kind))
   | child (placement : ChildPlacement family kind)
   | fragment (children : List (TreeView family kind))
+  | keyed (identity : String) (children : List (String × TreeView family kind))
+  | located (source : Html.SourceLocation) (content : TreeView family kind)
+  | form (binding : TreeFormBinding (family.Msg kind)) (attributes : List Html.Attribute)
+      (children : List (TreeView family kind))
   | element (name : Html.ElementName) (attributes : List Html.Attribute)
       (properties : List Html.Property) (events : List (Html.EventBinding (family.Msg kind)))
       (children : List (TreeView family kind))
 
+instance : Coe (Html (family.Msg kind)) (TreeView family kind) := ⟨TreeView.html⟩
+instance : Coe String (TreeView family kind) := ⟨TreeView.html ∘ Html.text⟩
+
+instance : Html.Builder (family.Msg kind) (TreeView family kind) where
+  text := .html ∘ Html.text
+  element := TreeView.element
+  fragment := TreeView.fragment
+  keyed := TreeView.keyed
+  located := TreeView.located
+
 def TreeView.placements : TreeView family kind → List (ChildPlacement family kind)
   | .html _ => []
   | .child placement => [placement]
-  | .fragment children | .element _ _ _ _ children => children.flatMap placements
+  | .located _ content => content.placements
+  | .keyed _ children => children.flatMap fun child => child.2.placements
+  | .fragment children | .form _ _ children | .element _ _ _ _ children => children.flatMap placements
 termination_by view => sizeOf view
+decreasing_by
+  all_goals
+    first
+    | decreasing_tactic
+    | simp_wf
+      have bound := List.sizeOf_lt_of_mem (by assumption)
+      cases child
+      simp_all only [Prod.mk.sizeOf_spec]
+      omega
+
+inductive TreeError where
+  | depthLimit
+  | ownership (error : OwnershipError)
+  | duplicateChild (owner : InstanceRef) (slot key : String)
+  | invalidPlan (owner : InstanceRef) (error : PlanError)
+  | invalidHtml (owner : InstanceRef) (errors : List Html.ValidationError)
+  | invalidForm (owner : InstanceRef) (message : String)
+  | host (owner : InstanceRef) (message : String)
+  | childShape
+  | wrongKind (owner : InstanceRef)
+  | missingOwner (owner : InstanceRef)
+  | queueFailure (failure : QueueFailure)
+  deriving Repr
+
 
 structure TreeProgram (family : TreeFamily) (effects : EffectSig) where
   component : (kind : family.Kind) →
     Component effects (family.Props kind) (family.State kind) (family.Msg kind)
       (family.Output kind) (TreeView family kind)
+  reuse : (kind : family.Kind) → family.Props kind → family.Props kind → Bool :=
+    fun _ _ _ => false
+  recover : (kind : family.Kind) → family.Props kind → family.State kind → TreeError →
+    Option (Step effects (family.State kind) (family.Msg kind) (family.Output kind)) :=
+      fun _ _ _ _ => none
+
+def TreeProgram.withView (program : TreeProgram family effects) (selected : family.Kind)
+    (view : family.Props selected → family.State selected → TreeView family selected) :
+    TreeProgram family effects where
+  component kind :=
+    if same : kind = selected then same ▸ { program.component selected with view }
+    else program.component kind
+  recover := program.recover
+  reuse := program.reuse
+
+/-- Skip a retained child's receive and view phases when its props are equal. -/
+def TreeProgram.memoizeProps (program : TreeProgram family effects) (selected : family.Kind)
+    [DecidableEq (family.Props selected)] : TreeProgram family effects := {
+  program with reuse := fun kind =>
+    if same : kind = selected then same ▸ (fun left right : family.Props selected => decide (left = right))
+    else program.reuse kind
+}
+
+def TreeProgram.withErrorBoundary (program : TreeProgram family effects) (selected : family.Kind)
+    (handle : family.Props selected → family.State selected → TreeError →
+      Step effects (family.State selected) (family.Msg selected) (family.Output selected)) :
+    TreeProgram family effects := {
+  program with recover := fun kind =>
+    if same : kind = selected then same ▸ (fun props state error => some (handle props state error))
+    else program.recover kind
+}
 
 inductive TreeEmission (family : TreeFamily) where
   | parent (message : TreeMessage family)
@@ -98,17 +199,6 @@ def TreeNode.state? (wanted : family.Kind) : TreeNode family → Option (family.
   | .node kind _ current _ _ _ _ =>
     if same : kind = wanted then some (same ▸ current.state) else none
 
-inductive TreeError where
-  | depthLimit
-  | ownership (error : OwnershipError)
-  | duplicateChild (owner : InstanceRef) (slot key : String)
-  | invalidPlan (owner : InstanceRef) (error : PlanError)
-  | invalidHtml (owner : InstanceRef) (errors : List Html.ValidationError)
-  | childShape
-  | wrongKind (owner : InstanceRef)
-  | missingOwner (owner : InstanceRef)
-  | queueFailure (failure : QueueFailure)
-  deriving Repr
 
 structure TreePlan (family : TreeFamily) (effects : EffectSig) where
   owner : InstanceRef

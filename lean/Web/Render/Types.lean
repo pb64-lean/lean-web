@@ -1,4 +1,5 @@
 import Html.Model
+import Codec.Types
 
 namespace Web.Render
 
@@ -11,6 +12,8 @@ structure Diagnostic where
 structure Options where
   maxDepth : Nat := 128
   maxBytes : Nat := 8388608
+  rawHtml : Html.Raw.Boundary → Except String (Html Empty) :=
+    fun _ => .error "A server HTML fragment parser is not configured"
 
 structure Context where
   parent : Html.ElementName := ⟨.html, "div"⟩
@@ -37,6 +40,7 @@ structure Envelope (Initial Snapshot : Type) where
   identity : Identity
   payload : Payload Initial Snapshot
   paths : List (List String) := []
+  bindings : Option Codec.Value := none
   deriving Repr
 
 end Web.Render

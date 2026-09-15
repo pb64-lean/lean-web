@@ -31,9 +31,9 @@ for (const engine of ["chromium", "firefox", "webkit"] as const) {
     } finally { await browser.close(); await server.close(); }
   });
 
-  test(`${engine}: compiled raw fallback, SSR placeholders, and independent islands`, async () => {
+  test(`${engine}: compiled raw fallback, rendered SSR, and independent islands`, async () => {
     const html = await readFile(new URL("./index.html", import.meta.url), "utf8");
-    assert.equal(html.includes("<em>Trusted formatting</em>"), false);
+    assert.equal(html.includes("<em>Trusted formatting</em>"), true);
     assert.equal(html.includes("\\u003C/script>"), true);
     const server = await serveFiles(new URL("../../", import.meta.url), { csp });
     const browser = await tools[engine].launch({ headless: true });
@@ -43,12 +43,25 @@ for (const engine of ["chromium", "firefox", "webkit"] as const) {
       page.on("pageerror", error => errors.push(error.message));
       await page.goto(server.url + "/integration/RawHtmlFixture/");
       await page.locator('body[data-ready="true"]').waitFor();
-      assert.equal(await page.locator("#first [data-article]").textContent(), "");
+      assert.equal(await page.locator("#first [data-article]").textContent(), "</script><img src=x onerror=alert(1)>");
+      assert.equal(await page.locator("#first [data-trusted] em").textContent(), "Trusted formatting");
+      const noScript = await browser.newContext({ javaScriptEnabled: false });
+      try {
+        const initial = await noScript.newPage();
+        await initial.goto(server.url + "/integration/RawHtmlFixture/");
+        assert.equal(await initial.locator("#first [data-content]").textContent(), "</script><img src=x onerror=alert(1)>");
+        assert.equal(await initial.locator("#first [data-trusted] em").textContent(), "Trusted formatting");
+        assert.equal(await initial.locator("#first img").count(), 0);
+      } finally { await noScript.close(); }
       const mounted = await page.evaluate(() => {
         const original = document.querySelector("#first [data-article]")!;
+        const strong = original.firstChild;
+        const input = document.querySelector<HTMLInputElement>("#first [data-trusted] input")!;
+        input.value = "before hydration";
         globalThis.firstRaw = rawFixture.hydrate("first");
         globalThis.freshRaw = rawFixture.mount();
-        return { status: firstRaw.status, preserved: original === document.querySelector("#first [data-article]")!,
+        return { status: firstRaw.status, preserved: original === document.querySelector("#first [data-article]")! &&
+          strong === original.firstChild && input === document.querySelector("#first [data-trusted] input") && input.value === "before hydration",
           resources: firstRaw.renderer.inspectResources(), activations: rawFixture.activations };
       });
       assert.equal(mounted.status, "running"); assert.equal(mounted.preserved, true);
@@ -89,8 +102,8 @@ for (const engine of ["chromium", "firefox", "webkit"] as const) {
       await page.evaluate(() => firstRaw.dispose());
       await page.locator("#delayed [data-increment]").click();
       assert.equal(await page.locator("#delayed [data-increment]").textContent(), "1");
-      const resources = await page.evaluate(() => {
-        freshRaw.dispose(); rawFixture.islands.dispose();
+      const resources = await page.evaluate(async () => {
+        await Promise.all([freshRaw.dispose(), rawFixture.islands.dispose()]);
         return [firstRaw, freshRaw, delayedRaw].map(app => app.renderer.inspectResources());
       });
       assert.ok(resources.every(value => Object.values(value).every(count => count === 0)));

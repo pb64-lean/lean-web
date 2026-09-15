@@ -1,5 +1,6 @@
 import Compiler.Emit
 import Core.Transition
+import Std.Data.ExtTreeMap.Basic
 import Lean.Elab.Command
 
 open Lean Web Web.Compiler Web.Compiler.Capability Web.Compiler.JavaScript
@@ -16,12 +17,23 @@ def provider : Provider effects .browser where
 def task : Task effects Nat := .request 3 fun result => .pure (result.toOption.getD 0)
 
 def transition (value : Nat) : Step effects Nat Nat Empty :=
-  ⟨value, .single (.start ⟨"job"⟩ ⟨task, none⟩), []⟩
+  ⟨value, .single (.start ⟨"job"⟩ { task }), []⟩
 
 structure Wrapped where
   entries : List (Nat → Option (Task effects Nat))
 
 def wrapped : Wrapped := ⟨[fun _ => some task]⟩
+
+def quotientTask : Quot (@Eq (Task effects Nat)) := Quot.mk _ task
+
+def quotientForwarded {e : EffectSig} (value : Quot (@Eq (Task e Nat))) : Quot (@Eq (Task e Nat)) := value
+
+def quotientIdentity (value : Quot (@Eq Nat)) : Quot (@Eq Nat) := value
+
+def indexedMap : Std.ExtTreeMap Nat String :=
+  (({} : Std.ExtTreeMap Nat String).insert 3 "three").insert 7 "seven"
+
+def indexedLookup (values : Std.ExtTreeMap Nat String) (key : Nat) : Option String := values[key]?
 
 def forwarded {e : EffectSig} (value : Task e Nat) : Task e Nat := value
 
@@ -111,18 +123,18 @@ def sumProvider : Provider (effects.sum EffectSig.empty) .browser where
 run_cmd do
   let env ← getEnv
   let declaration : Declaration := ⟨``provider, "./interpreter.mjs", "createInterpreter"⟩
-  for entry in [``task, ``transition, ``wrapped, ``outgoing, ``selected] do
+  for entry in [``task, ``transition, ``wrapped, ``outgoing, ``selected, ``quotientTask] do
     match analyze env #[entry] #[] .browser with
     | .error message => unless message.contains "missing effect interpreter" do throwError message
     | .ok _ => throwError "escaping task compiled without its provider"
     match analyze env #[entry] #[declaration] .browser with
     | .ok requirements => unless requirements.size == 1 do throwError "provider requirement was lost"
     | .error message => throwError message
-  for entry in [``forwarded, ``forwardedRequest, ``forwardedPlan, ``incoming, ``emptyTask, ``erasedWitness, ``interpreted, ``translated] do
+  for entry in [``forwarded, ``forwardedRequest, ``forwardedPlan, ``incoming, ``emptyTask, ``erasedWitness, ``interpreted, ``translated, ``quotientForwarded] do
     match analyze env #[entry] #[] .browser with
     | .ok requirements => unless requirements.isEmpty do throwError "pure or forwarding function acquired an interpreter"
     | .error message => throwError message
-  for entry in [``forwardedValue, ``forwardedPacked, ``reflexiveTransport, ``reflexiveHelper, ``equalHelper, ``ignoredEquality] do
+  for entry in [``forwardedValue, ``forwardedPacked, ``reflexiveTransport, ``reflexiveHelper, ``equalHelper, ``ignoredEquality, ``quotientIdentity, ``indexedMap, ``indexedLookup] do
     match analyze env #[entry] #[] .browser with
     | .ok requirements => unless requirements.isEmpty do throwError "an incoming erased value acquired an interpreter"
     | .error message => throwError message

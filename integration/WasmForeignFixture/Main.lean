@@ -35,6 +35,7 @@ structure Model where
   version : Nat := 0
   shown : Bool := true
   messages : List String := []
+  failure : String := ""
 
 inductive Msg where
   | advance
@@ -65,6 +66,7 @@ private def view (model : Model) : Html Msg :=
     h1 { "Typed foreign boundary" },
     output [id := "version"] { {Html.text (toString model.version)} },
     output [id := "messages"] { {Html.text (String.intercalate "|" model.messages)} },
+    output [id := "failure"] { {Html.text model.failure} },
     {button "advance" "Advance props" .advance},
     {Html.conditional "picker-presence" model.shown (picker model)
       (.element ⟨.html, "p"⟩ [htmlAttr "id" "removed"] [] [] [.text "Boundary removed"])}
@@ -85,13 +87,12 @@ def component : Component EffectSig.empty Unit Model Msg Empty (Html Msg) where
 def application : Browser.Application.Description Unit (ComponentState Unit Model) Msg Empty where
   host := "#foreign-root"
   props _ := ()
-  route _ := true
   presentation _ := { title := "Typed foreign boundary" }
 
 def settings : Wasm.Application.Settings EffectSig.empty Unit Model Msg Empty where
   component := component
   interpreter := .empty
   application := application
-  routes := .any
+  recover := fun _ model message => .ok (.stay { model with shown := false, failure := message })
 
 end Web.Integration.WasmForeignFixture

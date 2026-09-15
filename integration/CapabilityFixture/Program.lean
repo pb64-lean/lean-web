@@ -31,7 +31,7 @@ def appInit (value : Nat) := value
 def appView (value : Nat) : Html Nat := .text (toString value)
 
 def appActivate (value : Nat) : Plan effects Nat :=
-  .single (.start ⟨"initial"⟩ ⟨task value, none⟩)
+  .single (.start ⟨"initial"⟩ {task := task value})
 
 def appUpdate (_ : Nat) (message : Nat) : Step effects Nat Nat Empty := .stay message
 

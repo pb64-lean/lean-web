@@ -23,6 +23,7 @@ structure AppState where
 structure EditorProps where
   title : String
   limit : Nat
+  deriving DecidableEq
 
 structure EditorState where
   draft : String
@@ -151,7 +152,7 @@ private def state (kind : Kind) (node : TreeNode family) : IO (family.State kind
 
 private def input (kind : Kind) (node : TreeNode family) (message : family.Msg kind) :
     TreeInput family :=
-  ⟨kind, node.reference, .message message, none⟩
+  ⟨kind, node.reference, .message message, none, .ok []⟩
 
 private def committed (advance : TreeAdvance family EffectSig.empty) :
     IO (TreeRuntime family EffectSig.empty) :=
@@ -200,7 +201,7 @@ def nestedTest : IO Unit := do
     "Typed output mappings must cross both child boundaries"
   ensure (runtime.tree.rendered.interpret.textContent == "b0draft preserved1")
     "Child updates must refresh cached ancestor rendering"
-  let runtime ← send runtime ⟨.app, runtime.tree.reference, .props 0, none⟩
+  let runtime ← send runtime ⟨.app, runtime.tree.reference, .props 0, none, .ok []⟩
   ensure ((← state .counter (← child (← child runtime.tree "a") "main")) == 0)
     "Root props changes must reach and clamp the nested counter"
 
@@ -285,6 +286,157 @@ def typeReplacementTest : IO Unit := do
   | .error (.duplicateChild _ "editors" "a") => pure ()
   | _ => throw (IO.userError "Different child kinds cannot coexist under the same slot/key")
 
+def recoveryTest : IO Unit := do
+  let guarded := (program.withView .editor fun props current =>
+    if current.draft == "recovered" then .html (.text "Editor unavailable")
+    else if current.draft == "broken" then .fragment [
+      .child ⟨(), "duplicate", .counter, trivial, props.limit, EditorMsg.count⟩,
+      .child ⟨(), "duplicate", .counter, trivial, props.limit, EditorMsg.count⟩]
+    else editor.view props current).withErrorBoundary .editor fun _ current _ =>
+      { state := { current with draft := "recovered" }, outputs := ["recovered"] }
+  let (runtime, _) ← unwrap (TreeRuntime.mount guarded 16 111 32 .app 10)
+  let first ← child runtime.tree "a"
+  let second ← child runtime.tree "b"
+  let nested ← child first "main"
+  let (owners, resource) ← unwrap (runtime.owners.acquire nested.reference)
+  let runtime := { runtime with owners }
+  let advance := (runtime.enqueue (input .editor first (.edit "broken"))).step guarded 16
+  let recovered ← committed advance
+  ensure ((← state .editor (← child recovered.tree "a")).draft == "recovered")
+    "A failed child view must use its closest typed fallback"
+  ensure ((← child recovered.tree "b").reference == second.reference &&
+      (← state .editor (← child recovered.tree "b")).receives == 0)
+    "Recovery must preserve sibling identity and state"
+  ensure (advance.phases.cleanup == [resource] && !recovered.owners.isLive nested.reference)
+    "Recovery must release descendants removed by its fallback"
+  let recovered ← committed (recovered.step guarded 16)
+  ensure ((← state .app recovered.tree).saved == [("a", "recovered")])
+    "Recovery outputs must use the normal typed parent mapping"
+  let hostFailure := runtime.recover guarded 16 nested.reference (.host nested.reference "widget failed")
+  let hostRecovered ← committed hostFailure
+  ensure ((← state .editor (← child hostRecovered.tree "a")).draft == "recovered")
+    "Host failures must propagate from an unhandled child to its nearest boundary"
+  let stale := hostRecovered.recover guarded 16 nested.reference (.host nested.reference "late failure")
+  ensure (match stale.progress with | .ignored => true | _ => false)
+    "A late host failure from a disposed generation must be ignored"
+  let formFailure := { input .editor first .save with before := .error "invalid child value" }
+  let formRecovered ← committed ((runtime.enqueue formFailure).step guarded 16)
+  ensure ((← state .editor (← child formRecovered.tree "a")).draft == "recovered")
+    "Form contributor decoding errors must reach the owning boundary"
+  let invalidPlan : Plan EffectSig.empty EditorMsg := ⟨[.cancel ⟨"same"⟩, .cancel ⟨"same"⟩]⟩
+  let activationProgram : TreeProgram family EffectSig.empty := {
+    guarded with component := fun kind => match kind with
+      | .app => guarded.component .app
+      | .counter => guarded.component .counter
+      | .editor => { guarded.component .editor with activate := fun _ current =>
+          if current.draft == "recovered" then .empty else invalidPlan }
+  }
+  let (inactive, _) ← unwrap (TreeRuntime.initialize activationProgram 16 112 32 .app 10)
+  let (activated, _) ← unwrap (inactive.activate activationProgram 16)
+  ensure ((← state .editor (← child activated.tree "a")).draft == "recovered" &&
+      (← state .editor (← child activated.tree "b")).draft == "recovered")
+    "Activation failures must recover before starting invalid effect plans"
+  let brokenFallback := program.withErrorBoundary .editor fun _ current _ => .stay current
+  match (runtime.recover brokenFallback 16 nested.reference (.host nested.reference "failed")).progress with
+  | .committed => pure ()
+  | _ => throw (IO.userError "A valid explicit fallback must commit even when it keeps its view")
+
+def wideTreeTest : IO Unit := do
+  let wide : TreeProgram family EffectSig.empty := {
+    program with component := fun kind => match kind with
+      | .app => { app with
+          init := fun count => { keys := (List.range count).map toString }
+          receive := fun _ count current => .stay { current with keys := current.keys.take count } }
+      | .editor => editor
+      | .counter => counter
+  }
+  let count := 1024
+  let (runtime, initial) ← unwrap (TreeRuntime.mount wide 16 120 32 .app count)
+  ensure (runtime.owners.scopes.length == count * 2 + 1 && initial.beforeDom.length == count * 2 + 1)
+    "A wide tree must initialize every nested owner and activation exactly once"
+  let first ← child runtime.tree "0"
+  let last ← child runtime.tree (toString (count - 1))
+  let edited ← committed ((runtime.enqueue (input .editor first (.edit "private draft"))).step wide 16)
+  ensure ((← state .editor (← child edited.tree "1")).receives == 0)
+    "A local update must leave unrelated sibling lifecycle state untouched"
+  let reversed := (edited.enqueue (input .app edited.tree .reverse)).step wide 16
+  let runtime ← committed reversed
+  ensure (runtime.tree.children.head?.map TreeNode.reference == some last.reference &&
+      runtime.tree.children.getLast?.map TreeNode.reference == some first.reference)
+    "Indexed reconciliation must preserve generations and requested order"
+  ensure ((← state .editor (← child runtime.tree "0")).draft == "private draft")
+    "Indexed reconciliation must retain private state across a wide reorder"
+  ensure (reversed.phases.beforeDom.length == count * 2 + 1)
+    "A parent update must retain every required receive phase"
+  let memoized := wide.memoizeProps .editor
+  let cached := (runtime.enqueue (input .app runtime.tree .reverse)).step memoized 16
+  ensure (cached.phases.beforeDom.map (·.owner) == [runtime.tree.reference])
+    "Equal props may reuse every nested subtree during a wide reorder"
+  let reduced ← committed ((runtime.enqueue ⟨.app, runtime.tree.reference, .props (count / 2), none, .ok []⟩).step wide 16)
+  ensure (reduced.owners.scopes.length == count + 1 && !reduced.owners.isLive first.reference &&
+      reduced.owners.isLive last.reference)
+    "Removing many sibling subtrees must remove only their indexed descendants"
+  let fresh ← committed ((reduced.enqueue (input .app reduced.tree (.append "0"))).step wide 16)
+  let replacement ← child fresh.tree "0"
+  ensure (replacement.reference.generation > first.reference.generation &&
+      (← state .editor replacement).draft == "0")
+    "An emptied child index must allow the same key with a fresh lifetime"
+  let stale := (fresh.enqueue (input .editor first (.edit "stale"))).step wide 16
+  ensure (match stale.progress with | .ignored => true | _ => false)
+    "A stale reference must remain inactive after indexed remounting"
+
+def wideFormTest : IO Unit := do
+  let wide : TreeProgram family EffectSig.empty := {
+    program with component := fun kind => match kind with
+      | .app => { app with init := fun count => { keys := (List.range count).map toString } }
+      | .editor => editor
+      | .counter => counter
+  }
+  let (runtime, _) ← unwrap (TreeRuntime.mount wide 16 121 32 .app 1024)
+  let deliveries : List (TreeDelivery family) := runtime.tree.children.map fun child =>
+    ⟨.editor, child.reference, .edit ("draft " ++ (child.reference.path.getLast?.getD ⟨"", "", ""⟩).key)⟩
+  let submit := { input .app runtime.tree .reverse with before := .ok deliveries }
+  let result := (runtime.enqueue submit).step wide 16
+  let runtime ← committed result
+  ensure ((← state .editor (← child runtime.tree "0")).draft == "draft 0" &&
+      (← state .editor (← child runtime.tree "1023")).draft == "draft 1023")
+    "A wide form must apply every independent field observation before its own message"
+  ensure ((← state .editor (← child runtime.tree "512")).receives == 1)
+    "Form observations must not trigger unrelated component receive handlers"
+  ensure (runtime.tree.rendered.interpret.textContent.startsWith "draft 10230draft 10220")
+    "The committed form view must include all observed drafts in final parent order"
+  ensure (result.phases.beforeDom.length == 1024 * 4 + 1)
+    "Deferring ancestor presentation must preserve every field and final form lifecycle phase"
+
+def memoizedPropsTest : IO Unit := do
+  let indexed := program.withView .app fun limit current =>
+    .fragment (current.keys.mapIdx fun index key =>
+      .child ⟨(), key, .editor, trivial, ⟨key, limit⟩, AppMsg.saved (toString index)⟩)
+  let memoized := (indexed.memoizeProps .editor).memoizeProps .counter
+  let (runtime, _) ← unwrap (TreeRuntime.mount memoized 16 122 32 .app 10)
+  let oldA ← child runtime.tree "a"
+  let reversed := (runtime.enqueue (input .app runtime.tree .reverse)).step memoized 16
+  let runtime ← committed reversed
+  let currentA ← child runtime.tree "a"
+  ensure (currentA.reference == oldA.reference &&
+      (← state .editor currentA).receives == 0 &&
+      reversed.phases.beforeDom.map (·.owner) == [runtime.tree.reference])
+    "Memoized child props must preserve private state and skip descendant receive phases"
+  ensure (runtime.tree.rendered.interpret.textContent == "b0a0")
+    "Memoized views must follow their parent's new placement order"
+  let edited := (runtime.enqueue (input .editor currentA (.edit "kept"))).step memoized 16
+  let runtime ← committed edited
+  ensure (edited.phases.beforeDom.map (·.owner) == [currentA.reference] &&
+      runtime.tree.rendered.interpret.textContent == "b0kept0")
+    "Local messages must update a memoized child and its enclosing rendered view"
+  let runtime ← committed ((runtime.enqueue (input .editor currentA .save)).step memoized 16)
+  let runtime ← committed (runtime.step memoized 16)
+  ensure ((← state .app runtime.tree).saved == [("1", "kept")])
+    "Reusing a child must refresh the parent's output mapping"
+  let runtime ← committed ((runtime.enqueue ⟨.app, runtime.tree.reference, .props 0, none, .ok []⟩).step memoized 16)
+  ensure ((← state .editor (← child runtime.tree "a")).receives == 1)
+    "Changed props must resume ordinary receive and view phases"
+
 end Web.Runtime.TreeTest
 
 def main : IO Unit := do
@@ -292,3 +444,7 @@ def main : IO Unit := do
   Web.Runtime.TreeTest.removalTest
   Web.Runtime.TreeTest.failureTest
   Web.Runtime.TreeTest.typeReplacementTest
+  Web.Runtime.TreeTest.recoveryTest
+  Web.Runtime.TreeTest.wideTreeTest
+  Web.Runtime.TreeTest.wideFormTest
+  Web.Runtime.TreeTest.memoizedPropsTest

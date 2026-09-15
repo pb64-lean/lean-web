@@ -64,7 +64,7 @@ def keyboard (model : Model) (event : Browser.Application.Keyboard) : Browser.Ap
 def application : Browser.Application.Description Props (ComponentState Props Model) Msg String where
   host := "#app"
   props := environmentProps
-  route := routePolicy.accepts
+  routes := routePolicy
   routeFocus := "h1"
   preferenceKeys := #["harbor.layout"]
   restorePreference key value :=
@@ -83,6 +83,5 @@ def settings : Web.Wasm.Application.Settings effects Props Model Msg String wher
   component := component
   interpreter := Web.Wasm.Http.interpreter
   application := application
-  routes := routePolicy
 
 end Web.Examples.Workspace

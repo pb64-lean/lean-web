@@ -104,7 +104,7 @@ def appUpdate (state : State) : Msg → Step effects State Msg Empty
     let rows := state.rows.setIfInBounds index value
     .stay { state with rows, rowCache := (state.rowCache.refresh (rowValues rows)).next }
   | .widget value => .stay { state with widget := value }
-  | .search value => change { state with query := value } (state.debounce.submit Policy.Timer.sleep ⟨.pure value, none⟩)
+  | .search value => change { state with query := value } (state.debounce.submit Policy.Timer.sleep {task := .pure value})
   | .debounced event =>
     let next := match event with
       | .completed _ value => { state with result := "Found " ++ value }

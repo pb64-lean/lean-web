@@ -1,5 +1,6 @@
-load("@aspect_rules_js//js:defs.bzl", "js_test")
 load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
+load("@aspect_rules_js//js:defs.bzl", "js_test")
+load("@aspect_rules_esbuild//esbuild:defs.bzl", "esbuild")
 load("//bazel/lean_web:defs.bzl", "browser_test")
 
 ts_project(
@@ -66,4 +67,54 @@ browser_test(
     size = "medium",
     src = "browser.test.mjs",
     data = [":browser_test_ts"],
+)
+
+ts_project(
+    name = "application_host",
+    testonly = True,
+    srcs = ["application-host.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = ["//runtime:browser"],
+)
+
+esbuild(
+    name = "application_host_bundle",
+    testonly = True,
+    entry_point = "application-host.mjs",
+    output = "application-host.bundle.mjs",
+    format = "esm",
+    platform = "browser",
+    target = "es2022",
+    deps = [":application_host"],
+)
+
+ts_project(
+    name = "application_test_ts",
+    testonly = True,
+    srcs = ["application.test.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":application_host",
+        ":browser",
+        "//:node_modules/@types/node",
+        "//:node_modules/playwright-core",
+    ],
+)
+
+browser_test(
+    name = "application_test",
+    size = "medium",
+    src = "application.test.mjs",
+    data = [
+        ":application_host_bundle",
+        ":application_test_ts",
+        "application.html",
+        "application.css",
+    ],
 )

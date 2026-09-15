@@ -36,6 +36,7 @@ import { mountApplication } from "./mount.mjs";
 import { stringFromJs } from "./strings.mjs";
 import { ABI_VERSION, VIEW_FORMAT } from "./version.mjs";
 import { HydrationError } from "./hydration-dom.mjs";
+import { adoptionMessages } from "./hydration-adoption.mjs";
 
 export const HYDRATION_PROTOCOL = 1;
 
@@ -60,22 +61,6 @@ function decodedEnvelope(host: Element, api: HydrationApi, text: string, options
   return value;
 }
 
-function adoptionMessages(token: HydrationToken) {
-  const covered = new Set<HydrationToken["controls"][number]>();
-  const messages: unknown[] = [];
-  const observation = (control: HydrationToken["controls"][number]) => Object.freeze({ serial: control.view.control!.serial + 1n, kind: "hydrateAdopt", snapshot: control.snapshot,
-    inputType: "", data: null });
-  const sameOwner = (a: Owner | null | undefined, b: Owner | null | undefined) => a === b || (a && b && a.session === b.session && a.generation === b.generation);
-  for (const form of token.forms) {
-    const controls = token.controls.filter(control => (control.node as HTMLInputElement).form === form.node && sameOwner(control.view.owner, form.view.owner));
-    if (!controls.length) continue;
-    controls.forEach(control => covered.add(control));
-    messages.push(form.view.form!.handler(Object.freeze({ kind: "hydrateAdopt", controls: Object.freeze(controls.map(control =>
-      Object.freeze({ identity: control.view.control!.identity, observation: observation(control) }))) })));
-  }
-  for (const control of token.controls) if (!covered.has(control)) messages.push(control.view.control!.handler(observation(control)));
-  return messages.filter(message => message !== null && message !== undefined);
-}
 
 export function hydrateComponent(host: Element, api: HydrationApi, text: string, options: HydrateOptions = {}) {
   if (options.mismatch !== undefined && !["preserve", "replace"].includes(options.mismatch)) throw new HydrationError("mismatch-policy");

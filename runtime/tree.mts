@@ -82,7 +82,9 @@ function foreignAdapters(adapters: ForeignAdapters = {}): ForeignAdapters {
 
 export function mountTree(host: Element, api: TreeApi, props: unknown, options: TreeOptions = {}) {
   const bridge = createBridge(api);
-  const owner = (reference: unknown): Owner => Object.freeze({ session: api.ownerSession(reference), generation: api.ownerGeneration(reference) });
+  const owner = (reference: unknown): Owner => Object.freeze({ session: api.ownerSession(reference), generation: api.ownerGeneration(reference),
+    path: Object.freeze(api.ownerPath(reference).map(key => Object.freeze({
+      slot: api.childSlot(key), componentType: api.childType(key), key: api.childKey(key) }))) });
   const childIdentity = (parent: Owner, slot: string, type: string, key: string) => JSON.stringify([ownerKey(parent), slot, type, key]);
   const unwrap = (result: unknown) => {
     const errors = api.treePreparedErrors(result);

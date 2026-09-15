@@ -8,6 +8,15 @@ module(
 )
 
 http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_file")
+http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+
+http_archive(
+    name = "lexbor",
+    urls = ["https://github.com/lexbor/lexbor/archive/refs/tags/v3.0.0.tar.gz"],
+    sha256 = "eafaa79ef9871f0bbb1978eda8677d184f7ecdcaa203d7cd25b3f86e32c014c2",
+    strip_prefix = "lexbor-3.0.0",
+    build_file = "//third_party:lexbor.BUILD.bazel",
+)
 
 http_file(
     name = "ibazel",
@@ -26,10 +35,15 @@ git_override(
 )
 
 bazel_dep(name = "lean-process", version = "0.1.0", repo_name = "lean_process")
-git_override(
+local_path_override(
     module_name = "lean-process",
-    commit = "58552baaf63760c521214291584be2b218b3b439",
-    remote = "https://github.com/pb64-lean/lean-process.git",
+    path = "../lean-process",
+)
+
+bazel_dep(name = "ws-lean", version = "0.1.0", repo_name = "ws_lean")
+local_path_override(
+    module_name = "ws-lean",
+    path = "../ws-lean",
 )
 
 bazel_dep(name = "lean-wasm", version = "0.1.0")
@@ -52,6 +66,7 @@ git_override(
 
 bazel_dep(name = "rules_lean", version = "0.1.0")
 bazel_dep(name = "rules_cc", version = "0.2.17")
+bazel_dep(name = "platforms", version = "1.0.0")
 bazel_dep(name = "aspect_rules_js", version = "3.4.1")
 bazel_dep(name = "aspect_rules_ts", version = "3.10.1")
 bazel_dep(name = "rules_nodejs", version = "6.7.5")
@@ -59,11 +74,9 @@ bazel_dep(name = "aspect_rules_esbuild", version = "0.27.0")
 bazel_dep(name = "bazel_lib", version = "3.7.2")
 bazel_dep(name = "bazel_skylib", version = "1.8.2")
 
-archive_override(
+local_path_override(
     module_name = "rules_lean",
-    integrity = "sha256-uOKwWzQTFRRrLlL70Vl/LYGln6g+Kx7in5bGr01GkV8=",
-    strip_prefix = "rules_lean-945812c9b672f4eda9ac9ea87c2129d7a6842ce6",
-    urls = ["https://github.com/pb64-lean/rules_lean/archive/945812c9b672f4eda9ac9ea87c2129d7a6842ce6.tar.gz"],
+    path = "../rules_lean",
 )
 
 # The root module owns toolchain selection for its builds and tests.
@@ -72,7 +85,7 @@ lean.nix_toolchain(
     name = "lean4",
     attr = "lean4_upstream_std",
     nix_file = "@rules_lean//:nixpkgs.nix",
-    nix_file_deps = ["@rules_lean//:nixpkgs.json"],
+    nix_file_deps = ["@rules_lean//:nixpkgs.json", "@rules_lean//:patches/0001-http-duplex.patch"],
 )
 use_repo(lean, "lean4_toolchain")
 
@@ -97,6 +110,10 @@ wasm_runtime.runtime(
         "@lean-wasm//bazel/lean_wasm:patches/0004-emscripten-temp-path-stub-abi.patch",
         "@lean-wasm//bazel/lean_wasm:patches/0005-wasm-erased-argument-abi.patch",
         "@lean-wasm//bazel/lean_wasm:patches/0006-32bit-boxed-values.patch",
+        "@lean-wasm//bazel/lean_wasm:patches/0007-emscripten-async-timers.patch",
+        "@lean-wasm//bazel/lean_wasm:patches/0008-byte-array-copy-bool-abi.patch",
+        "@lean-wasm//bazel/lean_wasm:patches/0009-emscripten-native-io-errors.patch",
+        "@lean-wasm//bazel/lean_wasm:patches/0010-http-duplex.patch",
     ],
 )
 use_repo(wasm_runtime, "lean_web_wasm_runtime")
@@ -143,7 +160,7 @@ native.runtime(
         "/nix/store/hh698a2nnpqr47lh52n26wi8fiah3hid-gcc-13.3.0-lib/lib/libgcc_s.so.1",
     ],
     roots = [
-        "/nix/store/q90jvi1qrjxp0frar5wrxravml64aq8m-lean4-4.31.0-pre-24bef91",
+        "/nix/store/lj6pkd46fk00gq160yp4parj753w12dk-lean4-4.31.0-pre-24bef91",
         "/nix/store/vr7ds8vwbl2fz7pr221d5y0f8n9a5wda-glibc-2.40-218",
     ],
 )

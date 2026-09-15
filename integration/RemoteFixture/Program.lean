@@ -25,6 +25,7 @@ def failureName : Failure String → String
   | .transport .timeout => "timeout"
   | .transport .cancelled => "cancelled"
   | .transport (.responseLimit _) => "response-limit"
+  | .transport (.limit _) => "limit"
   | .transport (.policy _) => "policy"
   | .encode _ => "encode"
   | .status status => "status:" ++ toString status

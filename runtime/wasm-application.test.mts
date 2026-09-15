@@ -9,6 +9,12 @@ import {
   combineWasmRendererOptions,
 } from "./wasm-application.mjs";
 
+const resolveResourceUrl = (value: string) => value;
+assert.equal(combineWasmRendererOptions([{resolveResourceUrl}]).resolveResourceUrl, resolveResourceUrl);
+assert.throws(() => combineWasmRendererOptions([
+  {resolveResourceUrl}, {resolveResourceUrl: () => undefined},
+]), /conflicting renderer option/);
+
 const immediate = () => ({ ok: true, value: "ready" });
 const rendererOptions = combineWasmRendererOptions([
   { immediateRegistry: { first: immediate }, rawHtml: { sanitizers: { text: (value: string) => value } } },
@@ -129,6 +135,8 @@ const document = {
   removeEventListener() {},
 } as unknown as Document;
 Object.assign(host, { ownerDocument: document });
+Object.assign(host, { getRootNode: () => document, hasAttribute: () => false });
+Object.assign(document, { querySelectorAll: () => [] });
 const window = {
   document,
   Date,
@@ -162,3 +170,28 @@ await assert.rejects(startWasmBrowserApplication({
 assert.equal(closeStarted, true);
 assert.equal(startupCleanupErrors.length, 1);
 assert.match(String(startupCleanupErrors[0]), /worker close failed/);
+
+const startupAbort = new AbortController();
+let beginInitialization!: () => void;
+const initializing = new Promise<void>(resolve => { beginInitialization = resolve; });
+let failInitialization!: (error: Error) => void;
+const initialization = new Promise<never>((_resolve, reject) => { failInitialization = reject; });
+let closedOnAbort = 0;
+const cancelledStartup = startWasmBrowserApplication({
+  runtimeInfo: {
+    leanVersion: "4.test", target: "wasm32-emscripten", wordBits: 32,
+    memoryBytes: 65536, threads: false, moduleCount: 1, revision: "test", execution: "worker",
+  },
+  createClient() {
+    return {
+      initialize() { beginInitialization(); return initialization; },
+      dispatch: () => Promise.reject(new Error("unavailable")),
+      dispose: async () => {},
+    };
+  },
+  async close() { closedOnAbort++; failInitialization(new Error("worker stopped during initialization")); },
+}, {window, signal: startupAbort.signal, onError: error => { throw error; }});
+await initializing;
+startupAbort.abort();
+await assert.rejects(cancelledStartup, /worker stopped during initialization/);
+assert.equal(closedOnAbort, 1);

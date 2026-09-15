@@ -16,6 +16,7 @@ lean_library(
         "QueueTheorems.lean",
         "Runtime.lean",
         "Tree.lean",
+        "TreeComposition.lean",
         "TreePrepare.lean",
         "TreeTheorems.lean",
         "TreeTypes.lean",

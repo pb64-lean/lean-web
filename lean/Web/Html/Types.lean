@@ -66,10 +66,64 @@ structure Modifiers where
   shiftKey : Bool := false
   deriving DecidableEq, Repr
 
-structure ClickData where
+structure MouseButtonData where
   facts : EventFacts
   button : Int
   modifiers : Modifiers := {}
+  deriving DecidableEq, Repr
+
+structure PointerData extends MouseButtonData where
+  timestamp : Float := 0
+  buttons : Nat := 0
+  clientX : Float := 0
+  clientY : Float := 0
+  pageX : Float := 0
+  pageY : Float := 0
+  screenX : Float := 0
+  screenY : Float := 0
+  offsetX : Float := 0
+  offsetY : Float := 0
+  movementX : Float := 0
+  movementY : Float := 0
+  pointerId : Int := 0
+  pointerType : String := ""
+  isPrimary : Bool := false
+  pressure : Float := 0
+  tangentialPressure : Float := 0
+  tiltX : Float := 0
+  tiltY : Float := 0
+  twist : Float := 0
+  width : Float := 0
+  height : Float := 0
+  deriving Repr
+
+abbrev ClickData := PointerData
+
+structure WheelData extends PointerData where
+  deltaX : Float := 0
+  deltaY : Float := 0
+  deltaZ : Float := 0
+  deltaMode : Nat := 0
+  deriving Repr
+
+structure TransferData where
+  types : List String := []
+  items : List (String × String) := []
+  files : List Forms.File := []
+  dropEffect : String := "none"
+  effectAllowed : String := "uninitialized"
+  deriving BEq, DecidableEq, Repr
+
+def TransferData.get? (data : TransferData) (mediaType : String) : Option String :=
+  (data.items.find? (·.1 == mediaType)).map Prod.snd
+
+structure DragData extends PointerData where
+  dataTransfer : Option TransferData := none
+  deriving Repr
+
+structure ClipboardData where
+  facts : EventFacts
+  clipboard : Option TransferData := none
   deriving DecidableEq, Repr
 
 structure KeyboardData where
@@ -88,6 +142,9 @@ structure InputData where
   data : Option String := none
   composing : Bool := false
   selection : Option Selection := none
+  files : List Forms.File := []
+  checked : Bool := false
+  selected : Bool := false
   deriving DecidableEq, Repr
 
 structure CompositionData where
@@ -95,6 +152,32 @@ structure CompositionData where
   data : String
   value : String
   deriving DecidableEq, Repr
+
+structure CustomData extends EventFacts where
+  eventType : String := ""
+  timestamp : Float := 0
+  detail : Codec.Value := .null
+  properties : List (String × Codec.Value) := []
+  pointer : PointerData := { facts := {}, button := 0 }
+  wheel : WheelData := { facts := {}, button := 0 }
+  clipboard : Option TransferData := none
+  dataTransfer : Option TransferData := none
+  files : List Forms.File := []
+  input : InputData := { facts := {}, value := "", inputType := "" }
+  keyboard : KeyboardData := { facts := {}, key := "", code := "" }
+  defaultPrevented : Bool := false
+
+def CustomData.property? (data : CustomData) (name : String) : Option Codec.Value :=
+  (data.properties.find? (·.1 == name)).map Prod.snd
+
+structure EventRead where
+  name : String
+  path : List String
+  deriving BEq, DecidableEq, Repr
+
+def EventRead.target (name member : String) : EventRead := ⟨name, ["target", member]⟩
+
+def EventRead.currentTarget (name member : String) : EventRead := ⟨name, ["currentTarget", member]⟩
 
 inductive EventType where
   | click
@@ -109,15 +192,55 @@ inductive EventType where
   | compositionStart
   | compositionUpdate
   | compositionEnd
+  | doubleClick | contextMenu
+  | mouseDown | mouseUp | mouseMove | mouseEnter | mouseLeave | mouseOver | mouseOut
+  | pointerDown | pointerUp | pointerMove | pointerEnter | pointerLeave | pointerOver | pointerOut
+  | pointerCancel | gotPointerCapture | lostPointerCapture
+  | wheel
+  | dragStart | drag | dragEnd | dragEnter | dragLeave | dragOver | drop
+  | copy | cut | paste
   | custom (name : String)
   deriving DecidableEq, Repr
 
 def EventType.Payload : EventType → Type
-  | .click => ClickData
+  | .click | .doubleClick | .contextMenu
+  | .mouseDown | .mouseUp | .mouseMove | .mouseEnter | .mouseLeave | .mouseOver | .mouseOut
+  | .pointerDown | .pointerUp | .pointerMove | .pointerEnter | .pointerLeave | .pointerOver | .pointerOut
+  | .pointerCancel | .gotPointerCapture | .lostPointerCapture => PointerData
+  | .wheel => WheelData
+  | .dragStart | .drag | .dragEnd | .dragEnter | .dragLeave | .dragOver | .drop => DragData
+  | .copy | .cut | .paste => ClipboardData
   | .input | .beforeInput | .change => InputData
   | .keyDown | .keyUp => KeyboardData
   | .compositionStart | .compositionUpdate | .compositionEnd => CompositionData
-  | .submit | .focus | .blur | .custom _ => EventFacts
+  | .submit | .focus | .blur => EventFacts
+  | .custom _ => CustomData
+
+def EventType.name : EventType → String
+  | .click => "click"
+  | .doubleClick => "dblclick"
+  | .contextMenu => "contextmenu"
+  | .submit => "submit"
+  | .input => "input"
+  | .beforeInput => "beforeinput"
+  | .change => "change"
+  | .keyDown => "keydown"
+  | .keyUp => "keyup"
+  | .focus => "focus"
+  | .blur => "blur"
+  | .compositionStart => "compositionstart"
+  | .compositionUpdate => "compositionupdate"
+  | .compositionEnd => "compositionend"
+  | .mouseDown => "mousedown" | .mouseUp => "mouseup" | .mouseMove => "mousemove"
+  | .mouseEnter => "mouseenter" | .mouseLeave => "mouseleave" | .mouseOver => "mouseover" | .mouseOut => "mouseout"
+  | .pointerDown => "pointerdown" | .pointerUp => "pointerup" | .pointerMove => "pointermove"
+  | .pointerEnter => "pointerenter" | .pointerLeave => "pointerleave" | .pointerOver => "pointerover" | .pointerOut => "pointerout"
+  | .pointerCancel => "pointercancel" | .gotPointerCapture => "gotpointercapture" | .lostPointerCapture => "lostpointercapture"
+  | .wheel => "wheel"
+  | .dragStart => "dragstart" | .drag => "drag" | .dragEnd => "dragend"
+  | .dragEnter => "dragenter" | .dragLeave => "dragleave" | .dragOver => "dragover" | .drop => "drop"
+  | .copy => "copy" | .cut => "cut" | .paste => "paste"
+  | .custom name => name
 
 inductive EventPhase where
   | capture
@@ -145,6 +268,7 @@ structure EventBinding (Msg : Type) where
   policy : EventPolicy := {}
   handle : eventType.Payload → Option Msg
   immediate : Immediate.Selector eventType.Payload Msg := .none
+  reads : List EventRead := []
 
 def EventBinding.map (f : α → β) (binding : EventBinding α) : EventBinding β :=
   { binding with handle := fun payload => (binding.handle payload).map f

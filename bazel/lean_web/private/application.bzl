@@ -79,143 +79,137 @@ def _wasm_browser_entry_impl(ctx):
     for index, (target, entry) in enumerate(ctx.attr.host_modules.items()):
         host_imports.append("import hostModule%d from %s;" % (index, json.encode(_relative(output, _find_source(target, entry)))))
         host_calls.append("await hostModule%d(hostScope)" % index)
+    computation_names = {}
+    computation_setup = []
+    for target, name in ctx.attr.computations.items():
+        if name in computation_names:
+            fail("Duplicate computation name: " + name)
+        computation_names[name] = True
+        artifact = target[LeanWasmBundleInfo]
+        computation_setup.append("""{
+  const executor = createWasmComputation(() => new Worker(new URL(workers[%s], import.meta.url), {
+    type: "module", name: %s, credentials: "same-origin",
+  }), new URL(%s, import.meta.url), {
+    maxBytes: configuration.maxInputBytes,
+    maxMessageBytes: configuration.maxMessageBytes,
+  });
+  hostScope.defer(() => executor.dispose());
+  hostModules.push({computations: new Map([[%s, executor]])});
+}""" % (json.encode(ctx.attr.worker_name), json.encode(name),
+            json.encode("./computations/" + name + "/" + artifact.manifest.basename), json.encode(name)))
     styles += "\n" + "\n".join(host_imports)
-    startup = """const hostSelector = configuration.host;
-const host = document.querySelector(hostSelector);
-if (host === null) throw new Error(`The Lean application host ${hostSelector} is missing`);
-host.setAttribute("aria-busy", "true");
-const startupStatus = document.createElement("p");
-startupStatus.setAttribute("role", "status");
-startupStatus.textContent = "Loading application…";
-host.replaceChildren(startupStatus);
-const startupFailure = error => {
+    if ctx.attr.computations and ctx.attr.execution == "main":
+        styles += "\nimport { workers } from \"lean-web:workers\";"
+    startup = """function showStartupError(host, error) {
   host.removeAttribute("aria-busy");
   const message = document.createElement("p");
   message.setAttribute("role", "alert");
   message.textContent = `Unable to start application: ${error instanceof Error ? error.message : String(error)}`;
-  host.replaceChildren(message);
-};
+  if (host.hasAttribute("data-web-root")) host.insertAdjacentElement("afterend", message);
+  else host.replaceChildren(message);
+}
+export function prepareMount(host) {
+  if (!host || host.ownerDocument !== document) throw new Error("Invalid Lean application host");
+  const hostScope = new ResourceScope();
+  const navigation = createWasmNavigation();
+  const resources = createWasmResources({encodeJsonPacket, decodeJsonPacket});
+  hostScope.defer(() => resources.dispose());
+  let hydration;
+  try { hydration = prepareWasmHydration(host, configuration.maxInputBytes, configuration.maxQueuedCommands, resources.hostModule.renderer); }
+  catch (error) {
+    void hostScope.dispose();
+    showStartupError(host, error);
+    throw error;
+  }
+  let loaded;
+  let provider;
+  const release = async () => {
+    hydration?.dispose();
+    try { await provider?.dispose(); } finally { await hostScope.dispose(); }
+  };
+  return { release, async mount(signal) {
+    try {
+    signal?.throwIfAborted();
+    host.setAttribute("aria-busy", "true");
+    if (!hydration) {
+      const status = document.createElement("p");
+      status.setAttribute("role", "status");
+      status.textContent = "Loading application…";
+      host.replaceChildren(status);
+    }
 """
     if ctx.attr.execution == "worker":
-        source = """import configuration from %s;
-import { startWasmBrowserApplication, combineWasmRendererOptions } from %s;
-import { BrowserEffectProvider, connectLeanApplicationWorker, combineBrowserHostModules, ResourceScope } from %s;
-import { workers } from "lean-web:workers";
-%s
-%s
-let loaded;
-let provider;
-const hostScope = new ResourceScope();
-try {
-const hostModules = [%s];
-const services = combineBrowserHostModules(hostModules);
-const workerUrl = workers[%s];
+        load_imports = "connectLeanApplicationWorker"
+        loader = """const workerUrl = workers[%s];
 if (workerUrl === undefined) throw new Error("The Lean application worker is missing from this site");
 loaded = await connectLeanApplicationWorker(
   new Worker(new URL(workerUrl, import.meta.url), { type: "module", name: "lean-wasm-application", credentials: "same-origin" }),
-  new URL(%s, import.meta.url),
-  { maxMessageBytes: configuration.maxMessageBytes },
-);
-provider = new BrowserEffectProvider(services.capabilities, {
-  parentScope: hostScope,
-  extensions: services.extensions,
-  allowedCapabilities: loaded.manifest.capabilities,
-  maxJsonChars: configuration.maxJsonChars,
-});
-await startWasmBrowserApplication({
-  runtimeInfo: loaded.runtimeInfo,
-  createClient(options) { return loaded.createClient(provider, options); },
-  async close() {
-    const closing = loaded.dispose();
-    try { await provider.dispose(); }
-    finally { try { await hostScope.dispose(); } finally { await closing; } }
-  },
-}, {
-  host: hostSelector,
-  renderer: combineWasmRendererOptions(hostModules.map(module => module.renderer)),
-  maxJsonChars: configuration.maxJsonChars,
-  maxSubscriptions: configuration.maxSubscriptions,
-  maxEffects: configuration.maxEffects,
-  maxOutputs: configuration.maxOutputs,
-  maxQueuedCommands: configuration.maxQueuedCommands,
-  maxWaitingCompletions: configuration.maxWaitingCompletions,
-});
-host.removeAttribute("aria-busy");
-} catch (error) {
-  try { await provider?.dispose(); } catch {}
-  try { await loaded?.dispose(); } catch {}
-  try { await hostScope.dispose(); } catch {}
-  startupFailure(error);
-  throw error;
-}
-""" % (
-            configuration,
-            json.encode(_relative(output, ctx.file._runtime)),
-            json.encode(_relative(output, wasm_runtime)),
-            styles,
-            startup,
-            ",".join(host_calls),
-            json.encode(ctx.attr.worker_name),
-            json.encode("./" + bundle.manifest.basename),
-        )
+  new URL(%s, import.meta.url), {maxMessageBytes: configuration.maxMessageBytes, signal});
+""" % (json.encode(ctx.attr.worker_name), json.encode("./" + bundle.manifest.basename))
+        runtime_info = "loaded.runtimeInfo"
+        client = "return loaded.createClient(provider, options);"
+        close = "await loaded?.dispose();"
     else:
-        source = """import configuration from %s;
-import { startWasmBrowserApplication, combineWasmRendererOptions } from %s;
-import { BrowserEffectProvider, LeanApplicationClient, combineBrowserHostModules, ResourceScope, loadLeanWasm, mainThreadApplicationRuntimeInfo } from %s;
+        load_imports = "LeanApplicationClient, loadLeanWasm, mainThreadApplicationRuntimeInfo"
+        loader = """loaded = await loadLeanWasm(new URL(%s, import.meta.url), {
+  maxInputBytes: configuration.maxInputBytes, maxOutputBytes: configuration.maxOutputBytes, signal,
+});
+""" % json.encode("./" + bundle.manifest.basename)
+        runtime_info = "mainThreadApplicationRuntimeInfo(loaded)"
+        client = "return new LeanApplicationClient({invokeBytes: value => loaded.runtime.invokeBytes(value), invokeBytesSync: value => loaded.runtime.invokeBytes(value)}, provider, options);"
+        close = "loaded?.runtime.dispose();"
+    if ctx.attr.execution == "worker":
+        styles += '\nimport { workers } from "lean-web:workers";'
+    source = """import configuration from %s;
+import { startWasmBrowserApplication, combineWasmRendererOptions, prepareWasmHydration, createWasmNavigation, createWasmResources, startWasmIslands } from %s;
+import { BrowserEffectProvider, combineBrowserHostModules, createWasmComputation, ResourceScope, encodeJsonPacket, decodeJsonPacket, %s } from %s;
 %s
 %s
-let loaded;
-let provider;
-const hostScope = new ResourceScope();
-try {
-const hostModules = [%s];
+const hostModules = [navigation.hostModule, resources.hostModule, %s];
+signal?.throwIfAborted();
+%s
 const services = combineBrowserHostModules(hostModules);
-loaded = await loadLeanWasm(new URL(%s, import.meta.url), {
-  maxInputBytes: configuration.maxInputBytes,
-  maxOutputBytes: configuration.maxOutputBytes,
-});
+%s
+signal?.throwIfAborted();
 provider = new BrowserEffectProvider(services.capabilities, {
-  parentScope: hostScope,
-  extensions: services.extensions,
-  allowedCapabilities: loaded.manifest.capabilities,
+  parentScope: hostScope, extensions: services.extensions, subscriptions: services.subscriptions,
+  computations: services.computations, allowedCapabilities: loaded.manifest.capabilities,
   maxJsonChars: configuration.maxJsonChars,
 });
-await startWasmBrowserApplication({
-  runtimeInfo: mainThreadApplicationRuntimeInfo(loaded),
-  createClient(options) {
-    return new LeanApplicationClient(value => Promise.resolve(loaded.runtime.invokeText(value)), provider, options);
-  },
-  async close() {
-    try { await provider.dispose(); }
-    finally { try { await hostScope.dispose(); } finally { loaded.runtime.dispose(); } }
-  },
+const application = await startWasmBrowserApplication({
+  runtimeInfo: %s,
+  createClient(options) { %s },
+  async close() { try { %s } finally { await release(); } },
 }, {
-  host: hostSelector,
+  host, documentOwner: configuration.islands === null, signal, hydration, navigation,
   renderer: combineWasmRendererOptions(hostModules.map(module => module.renderer)),
-  maxJsonChars: configuration.maxJsonChars,
-  maxSubscriptions: configuration.maxSubscriptions,
-  maxEffects: configuration.maxEffects,
-  maxOutputs: configuration.maxOutputs,
-  maxQueuedCommands: configuration.maxQueuedCommands,
+  maxJsonChars: configuration.maxJsonChars, maxSubscriptions: configuration.maxSubscriptions,
+  maxEffects: configuration.maxEffects, maxResourceScopes: configuration.maxResourceScopes,
+  maxOutputs: configuration.maxOutputs, maxQueuedCommands: configuration.maxQueuedCommands,
   maxWaitingCompletions: configuration.maxWaitingCompletions,
 });
 host.removeAttribute("aria-busy");
+return application;
 } catch (error) {
-  try { await provider?.dispose(); } catch {}
-  try { loaded?.runtime.dispose(); } catch {}
-  try { await hostScope.dispose(); } catch {}
-  startupFailure(error);
+  try { %s } catch {}
+  try { await release(); } catch {}
+  host.removeAttribute("aria-busy");
+  if (!signal?.aborted) showStartupError(host, error);
   throw error;
 }
+}};
+}
+export function mount(host = document.querySelector(configuration.host), signal) {
+  return prepareMount(host).mount(signal);
+}
+export const application = configuration.islands === null
+  ? await mount()
+  : startWasmIslands(document, configuration.host, configuration.islands, prepareMount);
 """ % (
-            configuration,
-            json.encode(_relative(output, ctx.file._runtime)),
-            json.encode(_relative(output, wasm_runtime)),
-            styles,
-            startup,
-            ",".join(host_calls),
-            json.encode("./" + bundle.manifest.basename),
-        )
+        configuration, json.encode(_relative(output, ctx.file._runtime)),
+        load_imports, json.encode(_relative(output, wasm_runtime)), styles, startup,
+        ",".join(host_calls), "\n".join(computation_setup), loader, runtime_info, client, close, close,
+    )
     ctx.actions.write(output, source)
     styles = [target[CssInfo].sources for target in ctx.attr.styles if CssInfo in target]
     style_sources = depset(ctx.files.styles, transitive = styles)
@@ -249,6 +243,7 @@ _wasm_browser_entry = rule(
         "execution": attr.string(default = "main", values = ["main", "worker"]),
         "styles": attr.label_list(allow_files = [".css"]),
         "host_modules": attr.label_keyed_string_dict(providers = [JsInfo]),
+        "computations": attr.label_keyed_string_dict(providers = [LeanWasmBundleInfo]),
         "worker_name": attr.string(default = "application"),
         "_runtime": attr.label(default = Label("//runtime:wasm-application.mjs"), allow_single_file = True),
         "_runtime_library": attr.label(default = Label("//runtime:browser"), providers = [JsInfo]),
@@ -293,7 +288,7 @@ _wasm_worker_entry = rule(
     },
 )
 
-def _make_wasm_browser_entry(name, bundle, configuration, styles = [], execution = "main", worker_name = "application", host_modules = {}, **kwargs):
+def _make_wasm_browser_entry(name, bundle, configuration, styles = [], execution = "main", worker_name = "application", host_modules = {}, computations = {}, **kwargs):
     _wasm_browser_entry(
         name = name,
         bundle = bundle,
@@ -302,9 +297,10 @@ def _make_wasm_browser_entry(name, bundle, configuration, styles = [], execution
         execution = execution,
         worker_name = worker_name,
         host_modules = host_modules,
+        computations = computations,
         **kwargs
     )
-    if execution == "worker":
+    if execution == "worker" or computations:
         worker_kwargs = {key: kwargs[key] for key in ["visibility", "testonly", "tags"] if key in kwargs}
         _wasm_worker_entry(name = name + "_worker", configuration = configuration, **worker_kwargs)
 
@@ -369,12 +365,12 @@ initialize dispatcher : IO.Ref (Option LeanWasm.Application.Dispatcher) ← IO.m
 
 initialize dispatcherReady : Unit ← do
   dispatcher.set (some (← LeanWasm.Application.Runtime.createDispatcher
-    (Web.Wasm.Application.description %s)))
+    (Web.Wasm.Application.programDescription (%s).toProgram)))
 
 @[export %s]
-def dispatch (source : String) : IO String := do
+def dispatch (source : ByteArray) : IO ByteArray := do
   let some current ← dispatcher.get | throw (IO.userError "The application runtime is unavailable")
-  current.dispatch source
+  current.dispatchBytes source
 
 end %s
 """ % (
@@ -405,7 +401,7 @@ import Wasm.Application
 def main (arguments : List String) : IO Unit := do
   match arguments with
   | [output] =>
-    match Web.Wasm.Application.configuration %s with
+    match Web.Wasm.Application.programConfiguration (%s).toProgram with
     | .ok configuration => IO.FS.writeFile output configuration
     | .error message => throw (IO.userError message)
   | _ => throw (IO.userError "expected the Wasm application configuration output path")
@@ -453,6 +449,7 @@ def wasm_application(
         bundle_id = "",
         capabilities = [],
         host_modules = {},
+        computations = {},
         source_maps = False,
         publish_source_maps = False,
         visibility = None,
@@ -506,9 +503,10 @@ def wasm_application(
     lean_wasm_binary(
         name = name + "_bundle",
         bundle_id = bundle_id,
-        capabilities = capabilities,
+        capabilities = capabilities + [capability for capability in ["extension:web.navigation", "extension:web.resources"] if capability not in capabilities] + ["computation:" + name for name in computations.values()],
         dispatch_function = dispatch_function,
         dispatch_mode = "io",
+        dispatch_type = "bytes",
         entry_module = module,
         lean = ":" + name + "_application",
         uses_lean_api = False,
@@ -523,6 +521,7 @@ def wasm_application(
         styles = styles,
         worker_name = worker_name,
         host_modules = host_modules,
+        computations = computations,
         **internal
     )
     wasm_static_site(
@@ -530,9 +529,74 @@ def wasm_application(
         bundle = ":" + name + "_bundle",
         entry = ":" + name + "_entry",
         template = template,
-        worker_entries = ({":" + name + "_entry_worker": worker_name} if execution == "worker" else {}),
+        worker_entries = ({":" + name + "_entry_worker": worker_name} if execution == "worker" or computations else {}),
+        additional_bundles = {target: "computations/" + computation for target, computation in computations.items()},
         source_maps = source_maps,
         publish_source_maps = publish_source_maps,
+        visibility = visibility,
+        tags = tags,
+        testonly = testonly,
+    )
+
+def _wasm_computation_source_impl(ctx):
+    ctx.actions.write(ctx.outputs.out, """%s
+import LeanWasm.Computation
+
+@[export %s]
+def %s (input : ByteArray) : IO ByteArray :=
+  (%s).dispatch %s input
+""" % (
+        "\n".join(["import " + _lean_name(module) for module in ctx.attr.imports]),
+        ctx.attr.dispatch_function,
+        _lean_name(ctx.attr.namespace + ".dispatch"),
+        _lean_name(ctx.attr.declaration),
+        _lean_name(ctx.attr.run),
+    ))
+
+_wasm_computation_source = rule(
+    implementation = _wasm_computation_source_impl,
+    attrs = {
+        "imports": attr.string_list(mandatory = True),
+        "declaration": attr.string(mandatory = True),
+        "run": attr.string(mandatory = True),
+        "namespace": attr.string(mandatory = True),
+        "dispatch_function": attr.string(mandatory = True),
+        "out": attr.output(mandatory = True),
+    },
+)
+
+def wasm_computation(name, imports, declaration, run, deps, capabilities = [],
+                     visibility = None, tags = [], testonly = False):
+    identity = _identifier(native.package_name() + ":" + name)
+    module = "LeanWebComputation_" + identity
+    symbol = "lean_web_computation_" + identity
+    internal = {"visibility": ["//visibility:private"], "tags": tags, "testonly": testonly}
+    _wasm_computation_source(
+        name = name + "_source",
+        imports = imports,
+        declaration = declaration,
+        run = run,
+        namespace = "LeanWeb.Generated." + identity,
+        dispatch_function = symbol,
+        out = module + ".lean",
+        **internal
+    )
+    lean_library(
+        name = name + "_library",
+        srcs = [":" + name + "_source"],
+        strip_module_prefix = native.package_name(),
+        deps = deps + [Label("@lean-wasm//lean/LeanWasm:Computation")],
+        **internal
+    )
+    lean_wasm_binary(
+        name = name,
+        lean = ":" + name + "_library",
+        entry_module = module,
+        dispatch_function = symbol,
+        dispatch_mode = "io",
+        dispatch_type = "bytes",
+        uses_lean_api = False,
+        capabilities = capabilities,
         visibility = visibility,
         tags = tags,
         testonly = testonly,

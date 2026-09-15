@@ -40,14 +40,13 @@ def appReceive (state : Web.ComponentState Unit Unit) (props : Unit) := componen
 def application : Web.Browser.Application.Description Unit (Web.ComponentState Unit Unit) Unit Empty where
   host := "#app"
   props _ := ()
-  route := routes.accepts
+  routes := routes
   presentation _ := { title := "Downstream application" }
 
 def wasmSettings : Web.Wasm.Application.Settings Web.EffectSig.empty Unit Unit Unit Empty where
   component := component
   interpreter := Web.Wasm.EffectInterpreter.empty
   application := application
-  routes := routes
 
 def page : Web.Render.Document :=
   Web.Render.Document.application "Downstream application" "app"

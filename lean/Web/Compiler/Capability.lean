@@ -88,6 +88,9 @@ private def collect (env : Environment) (initial : Expr) (context : LocalContext
             found := { found with effects := found.effects.push (item.outward, effect) }
           for argument in arguments.extract 1 arguments.size do
             pending := ⟨argument, item.context, item.path.str "argument", item.outward, item.introduced⟩ :: pending
+        else if name == ``Quot then
+          let some carrier := arguments[0]? | throw "effect analysis encountered a quotient without its carrier"
+          pending := ⟨carrier, item.context, item.path.str "representative", item.outward, item.introduced⟩ :: pending
         else if let some (.inductInfo info) := env.find? name then
           if info.type.getForallBody.isProp then continue
           for constructor in info.ctors do

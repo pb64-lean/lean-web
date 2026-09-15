@@ -59,7 +59,7 @@ def run : IO Unit := do
   match ((page true).map (fun _ => "event")).interpret with
   | .element _ _ _ _ [.element _ _ _ _ [.element _ _ _ (first :: _) []], _] =>
     match first with
-    | ⟨.input, policy, handle, _⟩ =>
+    | ⟨.input, policy, handle, _, _⟩ =>
       assertEqual "mapped event policy" policy input.policy
       assertEqual "mapped tree event" (handle payload) (some "event")
     | _ => throw <| IO.userError "mapped input event type changed"
@@ -86,6 +86,17 @@ def run : IO Unit := do
   | _ => throw <| IO.userError "unexpected namespaced tree"
   assertEqual "distinct keyed siblings" (firstDuplicate ["a", "b", "c"]) none
   assertEqual "duplicate key location" (firstDuplicate ["a", "b", "c", "b"]) (some "b")
+  assertEqual "earliest repeated key, not earliest second occurrence" (firstDuplicate ["a", "b", "b", "a"]) (some "a")
+  let wideKeys := (List.range 4096).map toString
+  assertEqual "wide distinct keyed siblings" (firstDuplicate wideKeys) none
+  assertEqual "wide repeated key" (firstDuplicate (wideKeys ++ ["2048"])) (some "2048")
+  let resource := "web-resource:0123456789abcdef0123456789abcdef"
+  assertEqual "browser resource syntax" (allowsUrlScheme resource) true
+  assertEqual "server resource URL exclusion" (allowsUrlScheme resource (runtimeUrls := false)) false
+  for value in ["web-resource:", "web-resource:0123456789abcdef0123456789abcdeg",
+      " web-resource:0123456789abcdef0123456789abcdef",
+      "web-resource:0123456789abcdef0123456789abcdef/path"] do
+    assertEqual "malformed browser resource exclusion" (allowsUrlScheme value) false
   for value in ["javascript:alert(1)", " \tJaVa\nScRiPt:alert(1)", "data:text/html,<script>", "blob:https://example.test/id"] do
     assertEqual "active URL scheme is excluded" (allowsUrlScheme value) false
   for value in ["/projects/42", "../draft", "#part", "?next=javascript:ignored", "https://example.test/", "mailto:user@example.test", "tel:+12025550123",

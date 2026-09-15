@@ -1,6 +1,7 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
 load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
 load("@bazel_lib//lib:copy_to_bin.bzl", "copy_to_bin")
+load("@bazel_lib//lib:copy_file.bzl", "copy_file")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -119,15 +120,26 @@ ts_project(
     ],
 )
 
+copy_file(
+    name = "event_snapshot_source",
+    src = "@lean-wasm//runtime:event-snapshot.mts",
+    out = "event-snapshot.mts",
+)
+
 ts_project(
     name = "browser_ts",
     srcs = [
+        ":event_snapshot_source",
         "application.mts",
         "bridge.mts",
         "dom.mts",
+        "dialogs.mts",
+        "control-state.mts",
+        "editable.mts",
         "dom-internal.mts",
         "dom-types.mts",
         "hydrate.mts",
+        "hydration-adoption.mts",
         "hydration-dom.mts",
         "immediate.mts",
         "islands.mts",
@@ -140,7 +152,13 @@ ts_project(
         "timer-provider.mts",
         "tree.mts",
         "wasm-view.mts",
+        "wasm-view-update.mts",
+        "wasm-view-patch.mts",
         "wasm-application.mts",
+        "wasm-islands.mts",
+        "wasm-route.mts",
+        "wasm-resources.mts",
+        "wasm-hydration.mts",
     ],
     declaration = True,
     extends = "//:tsconfig",
@@ -154,6 +172,7 @@ ts_project(
         ":lean",
         ":scheduler_ts",
         "//:node_modules/@types/trusted-types",
+        "//:node_modules/focus-trap",
     ],
 )
 
@@ -510,4 +529,40 @@ js_test(
     size = "small",
     data = [":effects_test_ts"],
     entry_point = "effects.test.mjs",
+)
+
+ts_project(
+    name = "wasm_view_update_test_ts",
+    testonly = True,
+    srcs = ["wasm-view-update.test.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [":browser", "//:node_modules/@types/node"],
+)
+
+js_test(
+    name = "wasm_view_update_test",
+    size = "small",
+    data = [":wasm_view_update_test_ts"],
+    entry_point = "wasm-view-update.test.mjs",
+)
+
+ts_project(
+    name = "wasm_resources_test_ts",
+    testonly = True,
+    srcs = ["wasm-resources.test.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [":browser", "//:node_modules/@types/node"],
+)
+
+js_test(
+    name = "wasm_resources_test",
+    size = "small",
+    data = [":wasm_resources_test_ts"],
+    entry_point = "wasm-resources.test.mjs",
 )

@@ -1,0 +1,82 @@
+load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
+load("@rules_lean//lean:defs.bzl", "lean_library")
+load("//bazel/lean_web:defs.bzl", "browser_test", "lean_document", "wasm_application")
+
+lean_library(
+    name = "Main",
+    srcs = ["Main.lean"],
+    strip_module_prefix = "integration",
+    deps = [
+        "//lean/Web/Forms:Controls",
+        "//lean/Web/Syntax",
+        "//lean/Web/Wasm",
+    ],
+    visibility = ["//:__pkg__"],
+)
+
+lean_library(
+    name = "Page",
+    srcs = ["Page.lean"],
+    strip_module_prefix = "integration",
+    deps = [":Main", "//lean/Web/Render"],
+    visibility = ["//:__pkg__"],
+)
+
+lean_document(
+    name = "page",
+    declaration = "Web.Integration.WasmResourcesFixture.page",
+    imports = ["WasmResourcesFixture.Page"],
+    deps = [":Page"],
+)
+
+wasm_application(
+    name = "dist",
+    testonly = True,
+    bundle_id = "lean-web.wasm-resources-fixture",
+    capabilities = ["files"],
+    declaration = "Web.Integration.WasmResourcesFixture.settings",
+    deps = [":Main"],
+    imports = ["WasmResourcesFixture.Main"],
+    template = ":page",
+)
+
+wasm_application(
+    name = "dist_main",
+    testonly = True,
+    bundle_id = "lean-web.wasm-resources-main-fixture",
+    capabilities = ["files"],
+    declaration = "Web.Integration.WasmResourcesFixture.settings",
+    deps = [":Main"],
+    execution = "main",
+    imports = ["WasmResourcesFixture.Main"],
+    template = ":page",
+)
+
+ts_project(
+    name = "browser_test_ts",
+    testonly = True,
+    srcs = ["browser.test.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        "//:node_modules/@types/node",
+        "//:node_modules/playwright-core",
+        "//runtime/Test:browser",
+        "//runtime/Test:preview",
+    ],
+)
+
+browser_test(
+    name = "browser_test",
+    size = "large",
+    src = "browser.test.mjs",
+    data = [
+        ":browser_test_ts",
+        ":dist",
+        ":dist_main",
+        "//runtime/Test:browser",
+        "//runtime/Test:preview",
+    ],
+)

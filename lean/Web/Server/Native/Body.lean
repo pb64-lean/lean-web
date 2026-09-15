@@ -14,6 +14,42 @@ structure ScopedBody where
 
 namespace ScopedBody
 
+def produce (scope : Scope)
+    (write : (ByteArray → Async Unit) → ContextAsync Unit) (chunkBytes : Nat := 8192) :
+    Async Http.Body.Any := do
+  if chunkBytes == 0 then throw <| IO.userError "WEB_STREAM_CHUNK_SIZE"
+  let context ← scope.context.fork
+  let output ← Http.Body.mkStream
+  let failure ← Mutex.new (none : Option IO.Error)
+  let emit (bytes : ByteArray) : Async Unit := do
+    let mut offset := 0
+    while offset < bytes.size do
+      scope.check
+      if ← context.isCancelled then throw <| IO.userError "WEB_CANCELLED"
+      let finish := min bytes.size (offset + chunkBytes)
+      output.send (Http.Chunk.ofByteArray (bytes.extract offset finish))
+      offset := finish
+  background do
+    try write emit |>.runIn context
+    catch error => failure.atomically (set (some error))
+    finally output.close
+  let checkEnd (chunk : Option Http.Chunk) : Async (Option Http.Chunk) := do
+    if chunk.isNone then
+      if let some error ← failure.atomically get then throw error
+    return chunk
+  let close : Async Unit := do
+    context.cancel .cancel
+    output.close
+  let release ← scope.acquire close.block
+  return { Http.Body.Any.ofBody output with
+    close := release
+    recv := do checkEnd (← output.recv)
+    tryRecv := do
+      match ← output.tryRecvBody with
+      | none => return none
+      | some chunk => return some (← checkEnd chunk)
+    recvSelector := mapSelector output.recvSelector checkEnd }
+
 def own (scope : Scope) (body : Http.Body.Any) : Async Http.Body.Any := do
   let released ← Mutex.new false
   let close : Async Unit := do

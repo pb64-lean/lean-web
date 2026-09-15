@@ -1,0 +1,44 @@
+--- a/src/index.js
++++ b/src/index.js
+@@ -70,7 +70,7 @@
+   //  to use the attribute directly to check for this, which can either be empty or 'true';
+   //  if it's `null` (not specified) or 'false', it's a non-editable element
+   const attValue = node?.getAttribute?.('contenteditable');
+-  return attValue === '' || attValue === 'true';
++  return attValue !== null && /^(true|plaintext-only)?$/i.test(attValue);
+ };
+ 
+ /**
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -57,7 +57,7 @@
+   //  to use the attribute directly to check for this, which can either be empty or 'true';
+   //  if it's `null` (not specified) or 'false', it's a non-editable element
+   var attValue = node === null || node === void 0 ? void 0 : (_node$getAttribute2 = node.getAttribute) === null || _node$getAttribute2 === void 0 ? void 0 : _node$getAttribute2.call(node, 'contenteditable');
+-  return attValue === '' || attValue === 'true';
++  return attValue !== null && /^(true|plaintext-only)?$/i.test(attValue);
+ };
+ 
+ /**
+--- a/dist/index.esm.js
++++ b/dist/index.esm.js
+@@ -55,7 +55,7 @@
+   //  to use the attribute directly to check for this, which can either be empty or 'true';
+   //  if it's `null` (not specified) or 'false', it's a non-editable element
+   var attValue = node === null || node === void 0 ? void 0 : (_node$getAttribute2 = node.getAttribute) === null || _node$getAttribute2 === void 0 ? void 0 : _node$getAttribute2.call(node, 'contenteditable');
+-  return attValue === '' || attValue === 'true';
++  return attValue !== null && /^(true|plaintext-only)?$/i.test(attValue);
+ };
+ 
+ /**
+--- a/dist/index.umd.js
++++ b/dist/index.umd.js
+@@ -66,7 +66,7 @@
+     //  to use the attribute directly to check for this, which can either be empty or 'true';
+     //  if it's `null` (not specified) or 'false', it's a non-editable element
+     var attValue = node === null || node === void 0 ? void 0 : (_node$getAttribute2 = node.getAttribute) === null || _node$getAttribute2 === void 0 ? void 0 : _node$getAttribute2.call(node, 'contenteditable');
+-    return attValue === '' || attValue === 'true';
++    return attValue !== null && /^(true|plaintext-only)?$/i.test(attValue);
+   };
+ 
+   /**

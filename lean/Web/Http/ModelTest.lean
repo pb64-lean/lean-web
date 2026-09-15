@@ -20,14 +20,14 @@ def main : IO Unit := do
   let .ok encoded := Http.provider.encode operation | throw (IO.userError "HTTP encoding failed")
   let .ok (.object fields) := Http.Protocol.checkedJson encoded 8192
     | throw (IO.userError "HTTP operation must be an object")
-  check (fields.length == 14) "HTTP operation field count"
-  check (fields.lookup "format" == some (.number "2")) "HTTP operation format"
+  check (fields.length == 17) "HTTP operation field count"
+  check (fields.lookup "format" == some (.number "3")) "HTTP operation format"
   check (fields.lookup "body" == some (.string "007f80ff")) "HTTP request retains binary bytes"
   check (fields.lookup "headers" == some (.array [
     .array [.string "Content-Type", .string "application/octet-stream"],
     .array [.string "X-Tag", .string "first"], .array [.string "X-Tag", .string "second"]]))
     "HTTP request retains header order and repeated headers"
-  let received := "[\"response\",\"422\",[[\"content-type\",\"application/octet-stream\"],[\"x-tag\",\"first\"],[\"x-tag\",\"second\"]],\"007f80ff\"]"
+  let received := "[\"response\",\"422\",[[\"content-type\",\"application/octet-stream\"],[\"x-tag\",\"first\"],[\"x-tag\",\"second\"]],\"007f80ff\",\"\",\"\",\"default\"]"
   let .ok response := Http.provider.success operation received | throw (IO.userError "HTTP response decoding failed")
   check (response.status == 422 && response.body == request.body &&
     response.headers == #[("content-type", "application/octet-stream"), ("x-tag", "first"), ("x-tag", "second")])
@@ -37,14 +37,14 @@ def main : IO Unit := do
   let failed := (client.send request).run (effects := Http.effects) 1 fun _ => .error Remote.TransportFailure.timeout
   check (match failed with | some (.error .timeout) => true | _ => false) "HTTP task retains transport failure"
   for text in [
-      "[\"response\",\"199\",[],\"\"]", "[\"response\",\"600\",[],\"\"]",
-      "[\"response\",\"0200\",[],\"\"]", "[\"response\",\"200\",[],\"f\"]",
-      "[\"response\",\"200\",[],\"GG\"]", "[\"response\",\"200\",[],\"000102030405060708\"]",
-      "[\"response\",\"204\",[],\"00\"]", "[\"response\",\"205\",[],\"00\"]",
-      "[\"response\",\"304\",[],\"00\"]", "[\"response\",\"200\",[[\"bad name\",\"x\"]],\"\"]",
-      "[\"response\",\"200\",[[\"x\",\"bad\\r\\nvalue\"]],\"\"]"] do
+      "[\"response\",\"199\",[],\"\",\"\",\"\",\"default\"]", "[\"response\",\"600\",[],\"\",\"\",\"\",\"default\"]",
+      "[\"response\",\"0200\",[],\"\",\"\",\"\",\"default\"]", "[\"response\",\"200\",[],\"f\",\"\",\"\",\"default\"]",
+      "[\"response\",\"200\",[],\"GG\",\"\",\"\",\"default\"]", "[\"response\",\"200\",[],\"000102030405060708\",\"\",\"\",\"default\"]",
+      "[\"response\",\"204\",[],\"00\",\"\",\"\",\"default\"]", "[\"response\",\"205\",[],\"00\",\"\",\"\",\"default\"]",
+      "[\"response\",\"304\",[],\"00\",\"\",\"\",\"default\"]", "[\"response\",\"200\",[[\"bad name\",\"x\"]],\"\",\"\",\"\",\"default\"]",
+      "[\"response\",\"200\",[[\"x\",\"bad\\r\\nvalue\"]],\"\",\"\",\"\",\"default\"]"] do
     check (rejected (Http.provider.success operation text)) "HTTP malformed response rejected"
-  check (!rejected (Http.provider.success operation "[\"response\",\"200\",[[\"content-length\",\"0\"]],\"\"]"))
+  check (!rejected (Http.provider.success operation "[\"response\",\"200\",[[\"content-length\",\"0\"]],\"\",\"\",\"\",\"default\"]"))
     "HTTP received framing headers are retained"
   for (text, expected) in [
       ("[\"network\",\"offline\"]", Remote.TransportFailure.network "offline"),

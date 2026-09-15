@@ -58,6 +58,7 @@ function mountControls(handle: PickerHandle) {
 
 const picker = {
   mount(node: Element, value: unknown, context: ForeignContext): PickerHandle {
+    if (new URLSearchParams(location.search).get("failure") === "mount") throw new Error("Picker mount failed");
     const heading = document.createElement("h2");
     heading.id = "adapter-title";
     const handle = { node, props: props(value), context, heading };
@@ -66,6 +67,8 @@ const picker = {
     return handle;
   },
   update(handle: PickerHandle, value: unknown, _node: Element, context: ForeignContext) {
+    if (new URLSearchParams(location.search).get("failure") === "update" && props(value).version !== "0")
+      throw new Error("Picker update failed");
     handle.props = props(value);
     handle.context = context;
     handle.heading.textContent = handle.props.label;

@@ -77,6 +77,33 @@ private def lifetimeTest : IO Unit := do
   expect present "Acquired resources must be releasable"
   expect (!(released.release rootResource).2) "Resource release must be idempotent"
 
+private def indexedOwnershipTest : IO Unit := do
+  let root := Ownership.root 41
+  let (owners, references) ← do
+    let mut owners := Ownership.init 41
+    let mut references := #[]
+    for index in List.range 2048 do
+      let (next, reference) ← unwrap (owners.mount root ⟨"rows", "Row", toString index⟩)
+      owners := next
+      references := references.push reference
+    pure (owners, references)
+  let first := references[0]?.getD root
+  let last := references[2047]?.getD root
+  expect (owners.parent? first == some root && owners.parent? last == some root)
+    "Indexed parents must retain the exact live reference"
+  expect (!owners.isLive { last with path := first.path } && !owners.isLive { last with session := 42 })
+    "A generation match must not admit a forged path or another session"
+  let (owners, firstChild) ← unwrap (owners.mount first ⟨"tools", "Tool", "nested"⟩)
+  let (owners, lastChild) ← unwrap (owners.mount last ⟨"tools", "Tool", "nested"⟩)
+  let (owners, firstResource) ← unwrap (owners.acquire first)
+  let (owners, firstChildResource) ← unwrap (owners.acquire firstChild)
+  let (owners, lastResource) ← unwrap (owners.acquire last)
+  let (owners, lastChildResource) ← unwrap (owners.acquire lastChild)
+  let (owners, cleanup) := owners.dispose root
+  expect (cleanup == [lastChildResource, firstChildResource, lastResource, firstResource])
+    "Indexed cleanup must preserve reverse generation and per-owner acquisition order"
+  expect owners.scopes.isEmpty "Disposing a wide root must remove every indexed descendant"
+
 private def completionTest : IO Unit := do
   let owners := Ownership.init 4
   let root := Ownership.root 4
@@ -132,5 +159,6 @@ private def queueTest : IO Unit := do
 def main : IO Unit := do
   preparationTest
   lifetimeTest
+  indexedOwnershipTest
   completionTest
   queueTest

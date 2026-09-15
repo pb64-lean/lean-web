@@ -11,6 +11,111 @@ declare global {
 
 const tools = await browserTools();
 for (const engine of ["chromium", "firefox", "webkit"] as const) {
+  test(`${engine}: a failed island releases its ID when its host is removed`, async () => {
+    const server = await serveFiles(new URL("../../", import.meta.url));
+    const browser = await tools[engine].launch({headless: true});
+    try {
+      const page = await browser.newPage();
+      const errors: string[] = [];
+      page.on("pageerror", error => errors.push(error.message));
+      await page.goto(server.url + "/integration/HydrationFixture/");
+      await page.locator('body[data-ready="true"]').waitFor();
+      const result = await page.evaluate(async () => {
+        const {createIslandManager} = await (import("/runtime/islands.mjs" as string) as Promise<typeof import("../../runtime/islands.mjs")>);
+        const manager = createIslandManager(document);
+        const failures: string[] = [];
+        let releases = 0, mounts = 0, disposals = 0;
+        const host = document.createElement("div");
+        host.id = "replace-failed-island";
+        document.body.append(host);
+        const failed = manager.register(host, {
+          strategy: "manual", mount: async () => {throw new Error("missing island chunk");},
+          release: () => {releases++;}, onError: error => failures.push(String(error)),
+        });
+        const initial = await failed.activate();
+        const failedStatus = failed.status;
+        host.remove();
+        await new Promise(resolve => setTimeout(resolve, 0));
+        const removedStatus = failed.status;
+        const afterRemoval = manager.inspect();
+        const replacement = document.createElement("div");
+        replacement.id = host.id;
+        document.body.append(replacement);
+        const fresh = manager.register(replacement, {
+          strategy: "manual", mount: () => {mounts++; return {status: "running", dispose: () => {disposals++;}};},
+          release: () => {releases++;}, onError: error => failures.push(String(error)),
+        });
+        const mounted = await fresh.activate();
+        const running = fresh.status;
+        await manager.dispose();
+        replacement.remove();
+        return {initial, failedStatus, removedStatus, afterRemoval, running, mounted: mounted !== null,
+          releases, mounts, disposals, failures, remaining: manager.inspect()};
+      });
+      assert.deepEqual(result, {initial: null, failedStatus: "failed", removedStatus: "disposed", afterRemoval: [],
+        running: "running", mounted: true, releases: 2, mounts: 1, disposals: 1,
+        failures: ["Error: missing island chunk"], remaining: []});
+      assert.deepEqual(errors, []);
+    } finally { await browser.close(); await server.close(); }
+  });
+
+  test(`${engine}: concurrent island disposal waits for resource and application cleanup`, async () => {
+    const server = await serveFiles(new URL("../../", import.meta.url));
+    const browser = await tools[engine].launch({headless: true});
+    try {
+      const page = await browser.newPage();
+      const errors: string[] = [];
+      page.on("pageerror", error => errors.push(error.message));
+      await page.goto(server.url + "/integration/HydrationFixture/");
+      await page.locator('body[data-ready="true"]').waitFor();
+      const result = await page.evaluate(async () => {
+        const {createIslandManager} = await (import("/runtime/islands.mjs" as string) as Promise<typeof import("../../runtime/islands.mjs")>);
+        const manager = createIslandManager(document);
+        const host = document.createElement("div"); host.id = "slow-island-cleanup"; document.body.append(host);
+        const failures: string[] = [];
+        let finishApp!: () => void, finishResources!: () => void;
+        const appDone = new Promise<void>(resolve => {finishApp = resolve;});
+        const resourcesDone = new Promise<void>(resolve => {finishResources = resolve;});
+        let releases = 0, disposals = 0, aborted = false, closing: Promise<void> | undefined;
+        const application = {dispose() {
+          if (closing) return closing;
+          disposals++;
+          closing = appDone;
+          return closing;
+        }};
+        const handle = manager.register(host, {
+          strategy: "manual",
+          mount(signal) {
+            signal.addEventListener("abort", () => {aborted = true; void application.dispose();}, {once: true});
+            return application;
+          },
+          release() {releases++; return resourcesDone;}, onError: error => failures.push(String(error)),
+        });
+        await handle.activate();
+        const managerFirst = manager.dispose(), managerSecond = manager.dispose();
+        const first = handle.dispose(), second = handle.dispose();
+        let settled = false;
+        const done = Promise.all([first, second, managerFirst, managerSecond]).then(() => {settled = true;});
+        await new Promise(resolve => setTimeout(resolve, 0));
+        const beforeRelease = settled;
+        finishResources();
+        await new Promise(resolve => setTimeout(resolve, 0));
+        const beforeApp = settled;
+        finishApp();
+        await done;
+        const afterDispose = await handle.activate();
+        host.remove();
+        return {sameHandlePromise: first === second, sameManagerPromise: managerFirst === managerSecond,
+          beforeRelease, beforeApp, settled, afterDispose: afterDispose === null,
+          aborted, releases, disposals, failures, remaining: manager.inspect()};
+      });
+      assert.deepEqual(result, {sameHandlePromise: true, sameManagerPromise: true, beforeRelease: false,
+        beforeApp: false, settled: true, afterDispose: true, aborted: true, releases: 1, disposals: 1,
+        failures: [], remaining: []});
+      assert.deepEqual(errors, []);
+    } finally { await browser.close(); await server.close(); }
+  });
+
   test(`${engine}: typed server markup adopts live drafts and activates once`, async () => {
     const server = await serveFiles(new URL("../../", import.meta.url));
     const browser = await tools[engine].launch({ headless: true });
@@ -45,6 +150,8 @@ for (const engine of ["chromium", "firefox", "webkit"] as const) {
       assert.equal(await page.locator("#first [data-summary]").textContent(), "1:1:1");
       await page.locator("#first textarea").fill("changed");
       await page.locator('#first button[type="reset"]').click();
+      await page.waitForFunction(() =>
+        hydrationExample.api.draftText(hydrationExample.roots.first.state) === "\nserver <&> 🦊");
       assert.equal(await page.locator("#first textarea").inputValue(), "\nserver <&> 🦊");
       assert.equal(await page.evaluate(() => hydrationExample.api.draftText(hydrationExample.roots.first.state)), "\nserver <&> 🦊");
       const restore = await page.evaluate(() => {

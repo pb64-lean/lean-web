@@ -6,10 +6,10 @@ def failureName : Remote.TransportFailure → String
   | .network _ => "network"
   | .timeout => "timeout"
   | .cancelled => "cancelled"
-  | .responseLimit _ => "response-limit"
+  | .responseLimit _ | .limit _ => "response-limit"
   | .policy _ => "policy"
 
-def summarize (result : Except Remote.TransportFailure HttpLean.Response) : Array String :=
+def summarize (result : Except Remote.TransportFailure Http.Response) : Array String :=
   match result with
   | .error error => #["error", failureName error]
   | .ok response =>
@@ -19,7 +19,7 @@ def summarize (result : Except Remote.TransportFailure HttpLean.Response) : Arra
 
 def task (method target : String) (body : ByteArray) (limit timeout : Nat) :
     Task Http.effects (Array String) := do
-  let client : Http.Client := { responseByteLimit := limit, timeoutMs := timeout }
+  let client : Http.Client := { responseByteLimit := limit, timeoutMs := timeout, credentials := .omit, originPolicy := .any }
   let headers := if method == "GET" || method == "HEAD" then
       #[("X-Fixture", "lean")]
     else #[("X-Fixture", "lean"), ("Content-Type", "application/octet-stream")]
@@ -32,6 +32,6 @@ def stdTask (target tag : String) (body : ByteArray) : Task Http.effects (Array 
     |>.header! "X-Fixture" tag
     |>.header! "Content-Type" "application/octet-stream"
     |>.body body
-  return summarize (← ({} : Http.Client).sendStd request)
+  return summarize (← ({ credentials := .omit, originPolicy := .any } : Http.Client).sendStd request)
 
 end Web.Integration.HttpClientFixture

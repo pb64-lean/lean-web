@@ -154,9 +154,9 @@ def run : IO Unit := do
     handle := fun _ => none
     immediate := .callback fun _ => none
   }] []
-  match encodeViewText opaqueView with
-  | .error _ => pure ()
-  | .ok _ => throw (IO.userError "Wasm encoding silently discarded an opaque immediate selector")
+  let opaqueEncoded ← IO.ofExcept (encodeViewText opaqueView)
+  ensure ((opaqueEncoded.splitOn "immediateCallback").length > 1)
+    "Wasm encoding omitted the immediate callback profile requirement"
   let foreignEncoded ← IO.ofExcept (encodeViewText foreignView)
   ensure ((foreignEncoded.splitOn "\"props\":\"alpha\"").length > 1 &&
       (foreignEncoded.splitOn "root:foreign").length > 1)

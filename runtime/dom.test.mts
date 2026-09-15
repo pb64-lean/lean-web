@@ -7,7 +7,7 @@ type RendererOptions = Parameters<typeof createRenderer>[1];
 type Snapshot = ReturnType<typeof snapshotControl>;
 interface Observation {kind: string; serial: bigint; snapshot: Snapshot;}
 interface FormObservation {controls: {observation: Observation}[]; submitter: {name: string; value: string; action: string; method: string; enctype: string; target: string};}
-interface EventSnapshot {value: string; selection: {start: number; stop: number; direction: string};}
+interface EventSnapshot {value: string; selection: {start: number; stop: number; direction: string}; target: {value: string};}
 interface ForeignContext {emit(value: unknown): boolean; capture(): (value: unknown) => boolean; onCleanup(cleanup: () => void): void;}
 
 const text = (value: string) => ({ kind: "text" as const, value });
@@ -35,11 +35,68 @@ export async function runDomTests() {
     finally { for (const value of renderers) value.dispose(); host.remove(); }
   }
 
+  await test("owned browser resources resolve in attributes, properties, srcsets, and sparse updates", (host, renderer) => {
+    const token = "web-resource:0123456789abcdef0123456789abcdef";
+    const url = URL.createObjectURL(new Blob(["resource"], {type: "text/plain"}));
+    let live = true;
+    try {
+      const r = renderer({resolveResourceUrl: value => live && [token, url].includes(value) ? url : undefined});
+      const view = element("a", [], {attributes: [{name: "href", value: token},
+        {name: "ping", value: `${token}  /ordinary`}], properties: {href: token}});
+      r.commit(r.prepare(view));
+      equal(host.firstElementChild!.getAttribute("href"), url, "Owned href resolves");
+      equal(host.firstElementChild!.getAttribute("ping"), `${url}  /ordinary`, "URL lists preserve separators");
+      r.commit(r.prepare({kind: "patch", patch: {kind: "element", properties: {title: "updated"}, children: []}}));
+      equal(host.firstElementChild!.getAttribute("href"), url, "Sparse fields revalidate an owned URL");
+      r.commit(r.prepare({kind: "patch", patch: {kind: "replace", view: element("img", [], {
+        attributes: [{name: "src", value: token}, {name: "srcset", value: `${token} 1x, /other.png 2x`}],
+      })}}));
+      equal(host.firstElementChild!.getAttribute("src"), url, "Sparse replacement resolves resources");
+      equal(host.firstElementChild!.getAttribute("srcset"), `${url} 1x, /other.png 2x`, "Srcset retains descriptors");
+      for (const value of ["blob:https://example.test/unowned", "data:text/html,unsafe", "javascript:alert(1)"]) {
+        let rejected = false;
+        try { r.prepare(element("a", [], {attributes: [{name: "href", value}]})); }
+        catch { rejected = true; }
+        assert(rejected, "Unknown or active URL was accepted");
+      }
+      live = false;
+      for (const value of [token, url]) {
+        let rejected = false;
+        try { r.prepare(element("a", [], {attributes: [{name: "href", value}]})); }
+        catch { rejected = true; }
+        assert(rejected, "Released resource was accepted");
+      }
+    } finally { URL.revokeObjectURL(url); }
+  });
+
+  await test("named event reads copy live properties and refresh on retained listeners", (host, renderer) => {
+    const snapshots: unknown[] = [];
+    const r = renderer();
+    const view = (path: string[]) => element("div", [], {attributes: [{name: "id", value: "live"}], events: [{
+      type: "sample", reads: [{name: "value", path}], handler: (snapshot: {properties: unknown}) => { snapshots.push(snapshot.properties); },
+    }]});
+    r.commit(r.prepare(view(["detail", "item"])));
+    const node = host.firstElementChild!;
+    const detail = {item: {name: "copied", tags: [1, true]}};
+    node.dispatchEvent(new CustomEvent("sample", {detail}));
+    detail.item.name = "changed";
+    equal(JSON.stringify(snapshots[0]), JSON.stringify({value: {name: "copied", tags: [1, true]}}), "Dispatch copies nested values");
+    r.commit(r.prepare(view(["currentTarget", "id"])));
+    equal(host.firstElementChild, node, "Changing reads retains the element");
+    node.dispatchEvent(new Event("sample"));
+    equal(JSON.stringify(snapshots[1]), JSON.stringify({value: "live"}), "Retained listeners use current reads");
+    let rejected = false;
+    try { r.prepare(view(["constructor"])); } catch { rejected = true; }
+    assert(rejected, "Reserved event paths must fail before installation");
+  });
+
   await test("literal text, namespace transitions, attributes, and properties", (host, renderer) => {
     const r = renderer();
     r.commit(r.prepare(element("div", [
       text("<script>throw 'bad'</script>"),
-      element("svg", [element("a", [element("foreignObject", [element("input", [], { properties: { value: "🦆abc", checked: true } })], { namespace: "svg" })], {
+      element("svg", [element("a", [element("foreignObject", [element("input", [], {
+        attributes: [{ name: "value", value: "initial" }], properties: { value: "🦆abc", checked: true },
+      })], { namespace: "svg" })], {
         namespace: "svg", attributes: [{ name: "xlink:href", namespace: "http://www.w3.org/1999/xlink", value: "#target" }],
       })], { namespace: "svg" }),
       element("math", [element("mi", [text("x")], { namespace: "mathml" })], { namespace: "mathml" }),
@@ -52,7 +109,7 @@ export async function runDomTests() {
     equal((host.firstChild as HTMLElement).getAttribute("data-empty"), "", "Empty attribute retained");
     equal((host.firstChild as HTMLElement).hasAttribute("hidden"), false, "Absent attribute retained");
     equal(host.querySelector("input")!.value, "🦆abc", "Live value set");
-    equal(host.querySelector("input")!.getAttribute("value"), null, "Property differs from initial attribute");
+    equal(host.querySelector("input")!.getAttribute("value"), "initial", "The live property differs from the explicit default attribute");
   });
 
   await test("preparation rejects nested duplicates before any DOM mutation", (host, renderer) => {
@@ -176,7 +233,9 @@ export async function runDomTests() {
     equal(messages[0].snapshot.selection.stop, 3, "Selection uses UTF-16 offsets");
     equal(messages[0].snapshot.selection.direction, "backward", "Selection direction copied");
     assert(Object.isFrozen(messages[0].snapshot) && Object.isFrozen(messages[0].snapshot.selection), "Snapshots are immutable");
-    equal("target" in messages[0].snapshot, false, "Native targets do not escape");
+    const target = messages[0].snapshot.target;
+    assert(target !== input && !(target instanceof Node) && Object.isFrozen(target), "Target observations contain immutable copied fields");
+    equal(target.value, "a🦆b", "The target observation survives later native edits");
     r.commit(r.prepare(view("second")));
     input.dispatchEvent(new InputEvent("input", { bubbles: true }));
     equal(messages.length, 2, "Listener is not duplicated");
@@ -189,6 +248,119 @@ export async function runDomTests() {
     r.dispose();
     input.dispatchEvent(new InputEvent("input", { bubbles: true }));
     equal(messages.length, 2, "Disposed listener is removed");
+  });
+
+  await test("rich editing sanitizes replacements and retains native markup observations", (host, renderer) => {
+    const observations: Observation[] = [];
+    let sanitized = 0;
+    const r = renderer({rawHtml: {sanitizers: {editable(value) {
+      sanitized++; return `<strong>${value}</strong>`;
+    }}}});
+    const binding = (snapshot: Snapshot, serial = 0n, externalRevision = 0n) =>
+      control("rich", snapshot.value, input => { observations.push(input); return null; }, {
+        surface: {kind: "rich", policy: {mode: "sanitize", sanitizer: "editable"}}, snapshot, serial, externalRevision,
+      });
+    const initial: Snapshot = {kind: "markup", value: "initial", checked: false, selectedValues: [], files: [],
+      selection: null, composition: "inactive", capabilities: {draft: "markup", selection: "none"}};
+    r.commit(r.prepare(element("div", [], {control: binding(initial)})));
+    const node = host.firstElementChild as HTMLElement;
+    equal(node.innerHTML, "<strong>initial</strong>", "Initial markup is sanitized");
+    const inserted = document.createElement("em"); inserted.textContent = "native"; node.append(inserted);
+    node.focus();
+    document.getSelection()!.setBaseAndExtent(inserted.firstChild!, 1, inserted.firstChild!, 3);
+    node.dispatchEvent(new InputEvent("input", {bubbles: true, inputType: "insertFromPaste"}));
+    const observed = observations.at(-1)!;
+    equal(observed.snapshot.kind, "markup", "Rich contents are copied as markup data");
+    assert(Object.isFrozen(observed.snapshot.domSelection!.anchor.path), "Selection paths are immutable");
+    r.commit(r.prepare(element("div", [], {control: binding(initial)})));
+    equal(node.lastChild, inserted, "A stale frame preserves native children");
+    r.commit(r.prepare(element("div", [], {control: binding(observed.snapshot, observed.serial)})));
+    equal(sanitized, 1, "Observed browser markup does not pass through an injection sink");
+    equal(node.lastChild, inserted, "Acknowledged markup preserves native children");
+    r.commit(r.prepare({kind: "patch", patch: {kind: "control", binding: binding({
+      ...observed.snapshot, value: "replacement", domSelection: null,
+    }, observed.serial, 1n), patch: {kind: "keep"}}}));
+    equal(node.innerHTML, "<strong>replacement</strong>", "Sparse replacement prepares the new source");
+    equal(sanitized, 2, "Explicit replacement uses its sanitizer");
+  });
+
+  await test("rich observation matching follows component identities across movement", (host, renderer) => {
+    const observations = new Map<string, Observation>();
+    let sanitized = 0;
+    const r = renderer({movement: "fallback", rawHtml: {sanitizers: {editable(value) {
+      sanitized++;
+      if (value.includes("<")) throw new Error("Browser markup must remain data");
+      return `<strong>${value}</strong>`;
+    }}}});
+    const view = (keys: string[]) => ({kind: "fragment" as const, children: keys.map(key => {
+      const observation = observations.get(key);
+      const snapshot: Snapshot = observation?.snapshot ?? {kind: "markup", value: key, checked: false,
+        selectedValues: [], files: [], selection: null, composition: "inactive",
+        capabilities: {draft: "markup", selection: "none"}};
+      return {kind: "component" as const, slot: "editor", componentType: "rich", key,
+        view: element("div", [], {attributes: [{name: "data-editor", value: key}],
+          control: control("shared", snapshot.value, value => {observations.set(key, value); return null;}, {
+            surface: {kind: "rich", policy: {mode: "sanitize", sanitizer: "editable"}},
+            snapshot, serial: observation?.serial ?? 0n,
+          })})};
+    })});
+    r.commit(r.prepare(view(["first", "second"])));
+    const first = host.querySelector('[data-editor="first"]')!;
+    const inserted = document.createElement("em"); inserted.textContent = " native"; first.append(inserted);
+    (first as HTMLElement).focus();
+    document.getSelection()!.setBaseAndExtent(inserted.firstChild!, 5, inserted.firstChild!, 1);
+    first.dispatchEvent(new InputEvent("input", {bubbles: true}));
+    r.commit(r.prepare(view(["second", "first"])));
+    equal(sanitized, 2, "Moved components retain their own observed markup");
+    equal(host.querySelector('[data-editor="first"]'), first, "The moved editable keeps its host");
+    equal(first.lastChild, inserted, "Moving preserves native editable descendants");
+    equal(document.activeElement, first, "Fallback movement restores the focused editor");
+    equal(document.getSelection()!.anchorNode, inserted.firstChild, "Fallback movement retains selection text");
+    equal(document.getSelection()!.anchorOffset, 5, "Fallback movement retains a backward selection anchor");
+    equal(document.getSelection()!.focusOffset, 1, "Fallback movement retains a backward selection focus");
+  });
+
+  for (const mode of ["open", "closed"] as const) {
+    await test(`editable selections round-trip through nested ${mode} shadow roots`, host => {
+      const outer = host.attachShadow({mode});
+      const shell = document.createElement("div"); outer.append(shell);
+      const inner = shell.attachShadow({mode});
+      const mount = document.createElement("div"); inner.append(mount);
+      const r = createRenderer(mount);
+      const observations: Observation[] = [];
+      const view = (snapshot?: Snapshot, serial = 0n) => element("pre", [], {
+        control: control("shadow", "shadow edit", value => {observations.push(value); return null;}, {
+          surface: {kind: "plain"}, ...(snapshot ? {snapshot} : {}), serial,
+        }),
+      });
+      try {
+        r.commit(r.prepare(view()));
+        const editor = mount.firstElementChild as HTMLElement;
+        editor.focus();
+        document.getSelection()!.setBaseAndExtent(editor.firstChild!, 6, editor.firstChild!, 1);
+        editor.dispatchEvent(new InputEvent("input", {bubbles: true}));
+        const observed = observations.at(-1)!;
+        equal(JSON.stringify(observed.snapshot.domSelection), JSON.stringify({
+          anchor: {path: [0], offset: 6}, focus: {path: [0], offset: 1},
+        }), "A shadow selection keeps its actual direction and endpoints");
+        r.commit(r.prepare(view({...observed.snapshot, domSelection: {
+          anchor: {path: [0], offset: 2}, focus: {path: [0], offset: 4},
+        }}, observed.serial)));
+        const actual = snapshotControl(editor).domSelection!;
+        equal(actual.anchor.offset, 2, "A requested shadow selection anchor applies");
+        equal(actual.focus.offset, 4, "A requested shadow selection focus applies");
+      } finally { r.dispose(); }
+    });
+  }
+
+  await test("ordinary editable attributes retain normal child ownership", (host, renderer) => {
+    const r = renderer();
+    const view = element("div", [text("owned")], {attributes: [{name: "contenteditable", value: "true"}]});
+    r.commit(r.prepare(view));
+    host.firstElementChild!.append(document.createElement("b"));
+    let rejected = false;
+    try { r.prepare(view); } catch { rejected = true; }
+    assert(rejected, "Opaque native contents require an explicit semantic surface");
   });
 
   await test("semantic controls distinguish equal-value accepted edits from intentions and composition", (host, renderer) => {
@@ -272,6 +444,41 @@ export async function runDomTests() {
     equal(deliveries.length, 1, "Disposal cancels a pending reset observation");
   });
 
+  await test("native output reset retains renderer consistency and form association", async (host, renderer) => {
+    const resets: FormObservation[] = [];
+    const r = renderer();
+    const view = (value: string) => element("section", [
+      element("form", [], { attributes: [{ name: "id", value: "output-form" }],
+        form: { identity: "output-form", mode: "intercept", handler(input: FormObservation) { resets.push(input); return null; } } }),
+      element("output", [element("strong", [text(value)])], { attributes: [{ name: "form", value: "output-form" }] }),
+    ]);
+    r.commit(r.prepare(view("initial")));
+    const form = host.querySelector("form")!;
+    const output = host.querySelector("output")!;
+    form.reset();
+    r.commit(r.prepare(view("next")));
+    equal(output.querySelector("strong")?.textContent, "next", "A render immediately after native reset remains valid");
+    await tick();
+    equal(resets.length, 1, "A form without editable controls still reports its reset");
+    equal(resets[0].controls.length, 0, "Output elements are not editable form observations");
+
+    const strong = output.firstChild;
+    form.addEventListener("reset", event => event.preventDefault(), { once: true });
+    form.reset();
+    await tick();
+    equal(output.firstChild, strong, "A cancelled reset keeps its children");
+    equal(resets.length, 1, "A cancelled reset is not delivered");
+    form.reset();
+    await tick();
+    r.commit(r.prepare(view("after deferred reset")));
+    equal(output.textContent, "after deferred reset", "An associated output outside the form can render after reset");
+
+    output.replaceChildren(document.createTextNode("external"));
+    let error: unknown;
+    try { r.prepare(view("external")); } catch (value) { error = value; }
+    assert(error instanceof DomError && error.code === "detached-boundary", "Unrelated output mutations remain detectable");
+  });
+
   await test("semantic checkboxes, radio peers, options, and permissive numeric text expose their drafts", (host, renderer) => {
     const observed: [string, Observation][] = [];
     const binding = (identity: string, snapshot: unknown) => control(identity, "", value => { observed.push([identity, value]); return null; }, { snapshot });
@@ -295,7 +502,7 @@ export async function runDomTests() {
     let failure: unknown;
     try { r.prepare(element("input", [], { attributes: [{ name: "type", value: "file" }], control: control("files", "", () => null) })); }
     catch (error) { failure = error; }
-    equal((failure as {code?: string} | undefined)?.code, "unsupported-control", "File ownership requires an explicit supported adapter");
+    equal((failure as {code?: string} | undefined)?.code, "invalid-control", "File controls require a file snapshot");
   });
 
   await test("semantic submission preserves constraints and snapshots submitter overrides", (host, renderer) => {
@@ -503,6 +710,41 @@ export async function runDomTests() {
     equal(r.inspectDrafts().orders.length, 0, "Pending order clears");
   });
 
+  for (const surface of ["plain", "rich", "native"] as const) {
+    await test(`${surface} semantic editing defers fallback movement during composition`, async (host, renderer) => {
+      const observations = new Map<string, Observation>();
+      const r = renderer({movement: "fallback"});
+      const view = (keys: string[]) => keyed(keys.map(key => {
+        const observed = observations.get(key);
+        const snapshot: Snapshot = observed?.snapshot ?? {kind: surface === "rich" ? "markup" : "text",
+          value: surface === "rich" ? `<b>${key} editing</b>` : `${key} editing`, checked: false,
+          selectedValues: [], files: [], selection: null, composition: "inactive",
+          capabilities: {draft: surface === "rich" ? "markup" : "text", selection: surface === "native" ? "utf16" : "none"}};
+        return [key, element(surface === "native" ? "input" : "pre", [], {
+          attributes: [{name: "data-key", value: key}],
+          control: control(key, snapshot.value, value => {observations.set(key, value); return null;}, {
+            surface: surface === "rich" ? {kind: "rich", policy: {mode: "trusted"}} : {kind: surface},
+            snapshot, serial: observed?.serial ?? 0n,
+          }),
+        })];
+      }));
+      r.commit(r.prepare(view(["a", "b"])));
+      const editor = host.querySelector<HTMLElement>('[data-key="a"]')!;
+      editor.focus();
+      editor.dispatchEvent(new CompositionEvent("compositionstart", {bubbles: true}));
+      r.commit(r.prepare(view(["b", "a"])));
+      equal([...host.querySelectorAll("[data-key]")].map(node => node.getAttribute("data-key")).join(","),
+        "a,b", "Composing controls retain their native position");
+      equal(r.inspectDrafts().orders.length, 1, "The movement is pending");
+      editor.dispatchEvent(new CompositionEvent("compositionend", {bubbles: true}));
+      await tick();
+      equal([...host.querySelectorAll("[data-key]")].map(node => node.getAttribute("data-key")).join(","),
+        "b,a", "Completion applies the requested order");
+      equal(r.inspectDrafts().orders.length, 0, "Completion clears the pending movement");
+      equal(document.activeElement, editor, "Completion retains editor focus");
+    });
+  }
+
   await test("newer edits exclude an older pending external replacement", async (host, renderer) => {
     const r = renderer();
     const view = (value: string, revision: number) => element("input", [], { properties: { value }, draft: { revision, reconciliation: "external" } });
@@ -677,7 +919,10 @@ export async function runDomTests() {
   await test("partial foreign mount failure releases every registered resource", (host, renderer) => {
     const actions: string[] = [];
     const errors: (Error & {code?: string})[] = [];
-    const r = renderer({ onError: (error: unknown) => errors.push(error as Error), foreignAdapters: {
+    const failures: unknown[] = [];
+    const owner = { session: "1", generation: "2" };
+    const r = renderer({ onError: (error: unknown) => errors.push(error as Error),
+      onBoundaryError(error, failedOwner) { failures.push(error); equal(failedOwner, owner, "Failure retains its owner"); }, foreignAdapters: {
       broken: {
         mount(node: Element, props: unknown, api: ForeignContext) {
           api.onCleanup(() => actions.push("first"));
@@ -688,13 +933,21 @@ export async function runDomTests() {
         dispose() { actions.push("unacquired"); },
       },
     } });
-    let failure: unknown;
-    try { r.commit(r.prepare({ kind: "foreign", identity: "broken", adapter: "broken", tag: "div" })); }
-    catch (error) { failure = error; }
-    equal((failure as Error | undefined)?.message, "mount failed", "Mount failure is surfaced");
+    r.commit(r.prepare(element("main", [
+      { kind: "foreign", identity: "broken", adapter: "broken", tag: "div", owner },
+      element("button", [text("Healthy sibling")], { attributes: [{ name: "id", value: "healthy" }] }),
+    ])));
+    equal((failures[0] as Error)?.message, "mount failed", "Mount failure is surfaced to its boundary");
     equal(actions.join(","), "third,second,first", "A throwing cleanup does not skip the others");
     assert(errors.length >= 1, "Host receives failures");
-    equal(host.textContent, "The application could not continue.", "Failure fallback is plain text");
+    equal(host.textContent, "This component could not continue.Healthy sibling", "Failure fallback stays inside its boundary");
+    const sibling = host.querySelector("#healthy");
+    r.commit(r.prepare(element("main", [
+      element("p", [text("Recovered")]),
+      element("button", [text("Healthy sibling")], { attributes: [{ name: "id", value: "healthy" }] }),
+    ])));
+    equal(host.querySelector("#healthy"), sibling, "Fallback rendering preserves the healthy sibling");
+    equal(host.textContent, "RecoveredHealthy sibling", "The renderer accepts recovery updates");
   });
 
   await test("foreign replacement releases before acquiring the replacement", (host, renderer) => {

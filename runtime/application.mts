@@ -35,22 +35,12 @@ export interface BrowserApplicationOptions {
   effects?: { [name: string]: object };
   onError?(error: unknown): unknown;
 }
-interface DialogState {
-  key: string;
-  node: HTMLElement;
-  initial: string;
-  fallback: string;
-  returnFocus: HTMLElement | null;
-}
-
 import { mountComponent } from "./mount.mjs";
 import { createRouter } from "./router.mjs";
+import { createDialogManager } from "./dialogs.mjs";
 import { stringFromJs } from "./strings.mjs";
 
 const bit = (value: unknown) => value ? 1 : 0;
-const focusable = (node: Element): HTMLElement[] => [...node.querySelectorAll<HTMLElement>('button:not(:disabled),a[href],input:not(:disabled),textarea:not(:disabled),select:not(:disabled),[tabindex="0"]')]
-  .filter(item => !item.closest("[inert]") && item.getClientRects().length);
-
 export function startBrowserApplication(api: BrowserApplicationApi, options: BrowserApplicationOptions = {}) {
   const window = options.window ?? globalThis.window;
   const document = window.document;
@@ -61,34 +51,22 @@ export function startBrowserApplication(api: BrowserApplicationApi, options: Bro
   const report = (error: unknown) => { errors.push(String(error)); options.onError?.(error); };
   const background = api.applicationModalBackground(description);
   const bodyClass = api.applicationModalBodyClass(description);
-  const originalBodyClass = bodyClass && document.body.classList.contains(bodyClass);
-  const inert = new Map<HTMLElement, boolean>();
-  let stack: DialogState[] = [];
-  let revision = 0;
+  const dialogs = createDialogManager(host);
   let disposed = false;
   let current: unknown;
   let pendingRoute: bigint | undefined;
   let app: ReturnType<typeof mountComponent>;
   let stopRouter: (() => void) | undefined;
-  const afterCommit = (callback: () => void) => {
-    const expected = revision;
-    window.queueMicrotask(() => { if (!disposed && expected === revision) callback(); });
-  };
   const query = (selector: string) => selector ? document.querySelector<HTMLElement>(selector) : null;
-  const setInert = (node: HTMLElement, value: boolean) => {
-    if (!inert.has(node)) inert.set(node, node.inert);
-    node.inert = value;
-  };
-  const clearInert = () => {
-    for (const [node, value] of inert) node.inert = value;
-    inert.clear();
-  };
   const environment = (path: string) => {
     const date = new window.Date();
     return api.applicationEnvironment(stringFromJs(path), BigInt(date.getFullYear()), BigInt(date.getMonth() + 1), BigInt(date.getDate()));
   };
   const router = createRouter(window, {
-    parse: path => ({ ok: true, value: api.applicationRoute(description, stringFromJs(path)) ? path : null }),
+    deferHistory: true,
+    parse: path => api.applicationRoute(description, stringFromJs(path))
+      ? { ok: true, value: path }
+      : { ok: false, error: new Error(`Unsupported application route ${path}`) },
     focus: () => query(api.applicationRouteFocus(description)), onError: report,
   });
   const execute = (commands: unknown[]) => {
@@ -96,7 +74,11 @@ export function startBrowserApplication(api: BrowserApplicationApi, options: Bro
       switch (api.applicationCommandKind(command)) {
         case "send": for (const message of api.applicationCommandMessages(command)) app.send(message); break;
         case "focus": query(api.applicationCommandFirst(command))?.focus(); break;
-        case "navigate": router.navigate(api.applicationCommandFirst(command)); break;
+        case "navigate": {
+          const result = router.navigate(api.applicationCommandFirst(command));
+          if (!result.ok) report(result.error);
+          break;
+        }
         case "store":
           try { window.localStorage.setItem(api.applicationCommandFirst(command), api.applicationCommandSecond(command)); } catch {}
           break;
@@ -108,53 +90,18 @@ export function startBrowserApplication(api: BrowserApplicationApi, options: Bro
     current = state;
     const value = api.applicationPresentation(description, state);
     document.title = api.applicationTitle(value);
-    const descriptions = api.applicationDialogs(value);
-    const keys = descriptions.map(dialog => api.applicationDialogKey(dialog));
-    if (new Set(keys).size !== keys.length) throw new Error("Dialog keys must be unique");
-    let common = 0;
-    while (common < stack.length && common < keys.length && stack[common].key === keys[common]) common++;
-    const removed = stack.slice(common);
-    const active = document.activeElement as HTMLElement | null;
-    const next = descriptions.map((dialog, index) => {
-      const selector = api.applicationDialogSelector(dialog);
-      const node = query(selector);
-      if (!node || !host.contains(node)) throw new Error("A declared dialog is missing from its application");
-      return { key: keys[index], node, initial: api.applicationDialogInitialFocus(dialog),
-        fallback: api.applicationDialogFallbackFocus(dialog), returnFocus: index < common ? stack[index].returnFocus : active };
-    });
-    const added = next.length > common;
-    if (added || removed.length) revision++;
-    stack = next;
-    clearInert();
-    const top = stack.at(-1);
-    if (bodyClass) document.body.classList.toggle(bodyClass, Boolean(top));
-    if (background && top) for (const node of document.querySelectorAll<HTMLElement>(background)) setInert(node, true);
-    for (const dialog of stack) setInert(dialog.node, dialog !== top);
-    if (added) afterCommit(() => {
-      (top!.initial ? top!.node.querySelector<HTMLElement>(top!.initial) : focusable(top!.node)[0])?.focus();
-    });
-    else if (removed.length) afterCommit(() => {
-      const saved = removed[0].returnFocus;
-      if (saved?.isConnected && (!top || top.node.contains(saved))) saved.focus();
-      else (top ? focusable(top.node)[0] : query(removed[0].fallback))?.focus();
-    });
+    dialogs.update(api.applicationDialogs(value).map(dialog => ({
+      key: api.applicationDialogKey(dialog),
+      selector: api.applicationDialogSelector(dialog),
+      initialFocus: api.applicationDialogInitialFocus(dialog),
+      fallbackFocus: api.applicationDialogFallbackFocus(dialog),
+    })), background, bodyClass);
     if (pendingRoute !== undefined) { router.commit(pendingRoute); pendingRoute = undefined; }
   };
   const keydown = (event: KeyboardEvent) => {
     if (disposed || app.status !== "running") return;
-    const top = stack.at(-1);
-    if (top && event.key === "Tab" && !event.isComposing) {
-      const targets = focusable(top.node);
-      const first = targets[0], last = targets.at(-1);
-      if (!targets.length) event.preventDefault();
-      else if (event.shiftKey && (document.activeElement === first || !top.node.contains(document.activeElement))) {
-        event.preventDefault(); last!.focus();
-      } else if (!event.shiftKey && (document.activeElement === last || !top.node.contains(document.activeElement))) {
-        event.preventDefault(); first.focus();
-      }
-    }
     const input = api.applicationKeyboard(stringFromJs(event.key), bit(event.ctrlKey), bit(event.metaKey), bit(event.altKey),
-      bit(event.shiftKey), bit((event.target as Element | null)?.closest?.("input,textarea,select,[contenteditable=true]")), bit(event.isComposing), bit(event.repeat));
+      bit(event.shiftKey), bit((event.target as Element | null)?.closest?.("input,textarea,select") || (event.target as HTMLElement | null)?.isContentEditable), bit(event.isComposing), bit(event.repeat));
     const result = api.applicationOnKeyboard(description, current, input);
     if (api.applicationPreventDefault(result)) event.preventDefault();
     if (api.applicationStopPropagation(result)) event.stopPropagation();
@@ -163,13 +110,11 @@ export function startBrowserApplication(api: BrowserApplicationApi, options: Bro
   const releaseHost = () => {
     if (disposed) return;
     disposed = true;
-    revision++;
     document.removeEventListener("keydown", keydown, true);
     window.removeEventListener("pagehide", pagehide);
     stopRouter?.();
     router.dispose();
-    clearInert();
-    if (bodyClass) document.body.classList.toggle(bodyClass, Boolean(originalBodyClass));
+    dialogs.dispose();
   };
   const dispose = () => { releaseHost(); app?.dispose(); };
   const pagehide = (event: PageTransitionEvent) => { if (!event.persisted) dispose(); };
@@ -178,7 +123,7 @@ export function startBrowserApplication(api: BrowserApplicationApi, options: Bro
     for (const name of api.applicationHttpProviders(description)) effects[name] = {
       baseURL: window.location.origin, allowedOrigins: [window.location.origin], credentials: "same-origin", ...effects[name],
     };
-    app = mountComponent(host, api, api.applicationProps(description, environment(window.location.pathname)), {
+    app = mountComponent(host, api, api.applicationProps(description, environment(window.location.pathname + window.location.search)), {
       effects, decodeProps: value => ({ ok: true, value }), onCommit: committed, onDispose: releaseHost,
       onOutput: value => execute(api.applicationOutput(description, current, value)), onError: report,
     });
@@ -189,8 +134,22 @@ export function startBrowserApplication(api: BrowserApplicationApi, options: Bro
       for (const message of api.applicationRestorePreference(description, key, value == null ? [] : [stringFromJs(value)])) app.send(message);
     }
     stopRouter = router.subscribe(location => {
+      if (!location.result.ok) {
+        router.reject(location.sequence);
+        report(location.result.error);
+        return;
+      }
       pendingRoute = location.sequence;
-      app.updateProps(api.applicationProps(description, environment(location.target)));
+      try {
+        if (!app.updateProps(api.applicationProps(description, environment(location.target)))) {
+          pendingRoute = undefined;
+          router.reject(location.sequence);
+        }
+      } catch (error) {
+        pendingRoute = undefined;
+        router.reject(location.sequence);
+        report(error);
+      }
     });
     document.addEventListener("keydown", keydown, true);
     window.addEventListener("pagehide", pagehide);

@@ -19,11 +19,11 @@ def view (state : Model) : Html Msg :=
     .element ⟨.html, "p"⟩ [attr "data-literal" ""] [] [] [.text state.value],
     .raw {
       identity := "article", attributes := [attr "data-article" ""],
-      source := .sanitize "article" state.value, server := .placeholder },
+      source := .sanitize "article" state.value, server := .render },
     .raw {
       identity := "trusted", attributes := [attr "data-trusted" ""],
       source := .deliberatelyTrusted "<em>Trusted formatting</em><form><input value=\"opaque\"></form>",
-      server := .placeholder },
+      server := .render },
     .element ⟨.html, "button"⟩ [attr "type" "button", attr "data-increment" ""] []
       [{ eventType := .click, handle := fun _ => some .increment }] [.text (toString state.count)]]
 
@@ -51,10 +51,10 @@ def modelValue (state : ComponentState String Model) := state.state.value
 def identity (rootId : String) : Render.Identity :=
   ⟨"raw-fixture", 1, 1, 1, rootId, "raw-v1", Browser.browserViewFormat⟩
 def decodeEnvelope (text rootId : String) := Render.Envelope.decode (identity rootId) Codec.string Codec.string text
-def renderParts (rootId : String) : Except String (String × String) := do
+def renderParts (rootId : String) (options : Render.Options := {}) : Except String (String × String) := do
   let html := appView (appInit initialText)
-  let envelope : Render.Envelope String String := ⟨identity rootId, .initialize initialText, Render.paths html⟩
-  let rendered ← (Render.root (identity rootId) html).mapError (·.code)
+  let envelope : Render.Envelope String String := ⟨identity rootId, .initialize initialText, Render.paths html, none⟩
+  let rendered ← (Render.root (identity rootId) html options).mapError (·.code)
   let data ← (envelope.encode Codec.string Codec.string).mapError (fun _ => "envelope")
   return (rendered, data)
 

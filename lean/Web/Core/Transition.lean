@@ -55,4 +55,22 @@ def Program.evolve (program : Program effects Model Msg InitialData View)
   | [] => state
   | message :: rest => program.evolve (program.update state message).1 rest
 
+def Step.mapEffects (mapping : EffectMap source target) (step : Step source State Msg Output) :
+    Step target State Msg Output := { step with plan := step.plan.mapEffects mapping }
+
+def Component.mapEffects (mapping : EffectMap source target)
+    (component : Component source Props State Msg Output View) :
+    Component target Props State Msg Output View where
+  init := component.init
+  activate props state := (component.activate props state).mapEffects mapping
+  receive previous next state := (component.receive previous next state).mapEffects mapping
+  update props state message := (component.update props state message).mapEffects mapping
+  view := component.view
+
+def Component.left (component : Component leftEffects Props State Msg Output View) :
+    Component (EffectSig.sum leftEffects rightEffects) Props State Msg Output View := component.mapEffects .left
+
+def Component.right (component : Component rightEffects Props State Msg Output View) :
+    Component (EffectSig.sum leftEffects rightEffects) Props State Msg Output View := component.mapEffects .right
+
 end Web

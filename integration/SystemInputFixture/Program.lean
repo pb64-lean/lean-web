@@ -39,12 +39,12 @@ def label (name title : String) : Html Msg :=
   .element ⟨.html, "label"⟩ [attr "for" name] [] [] [.text title]
 
 def field (state : Model) (index : Nat) (name : String) : Html.ControlBinding Msg :=
-  ⟨name, state.fields[index]?.getD { snapshot := {} }, {}, fun input => some (.edit index input)⟩
+  {identity := name, state := state.fields[index]?.getD {snapshot := {}}, handle := fun input => some (.edit index input)}
 
 def view (state : Model) : Html Msg :=
   .element ⟨.html, "main"⟩ [] [] [] [
     .element ⟨.html, "h1"⟩ [] [] [] [.text "Native form controls"],
-    Forms.form ⟨"controls", .intercept, fun input => some (.form input)⟩ [attr "aria-label" "Example form"] [
+    Forms.form ⟨"controls", .intercept, (fun input => some (.form input)), false⟩ [attr "aria-label" "Example form"] [
       label "text" "Name", Forms.textInput (field state 0 "text") [attr "id" "text", attr "name" "text"],
       label "notes" "Notes", Forms.textArea (field state 1 "notes") [attr "id" "notes", attr "name" "notes"],
       label "decimal" "Amount", Forms.decimalInput (field state 2 "decimal") [attr "id" "decimal", attr "name" "decimal"],

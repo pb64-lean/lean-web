@@ -64,6 +64,7 @@ inductive TransportFailure where
   | timeout
   | cancelled
   | responseLimit (limit : Nat)
+  | limit (message : String)
   | policy (message : String)
   deriving BEq, DecidableEq, Repr
 

@@ -1,6 +1,9 @@
+import {editable} from "./editable.mjs";
 import { snapshotControl } from "./dom.mjs";
+import { emptySelectionAttribute, initialControlDefaults, serverControlFields } from "./control-state.mjs";
 import type { ControlSnapshot, HydrationOptions, ViewPath, ViewSource } from "./dom-types.mjs";
 import type { Entry, RenderNode, ViewData } from "./dom-internal.mjs";
+import { rawHtmlMatches, type prepareRawHtml } from "./raw-html.mjs";
 
 const htmlNamespace = "http://www.w3.org/1999/xhtml";
 const textElements = new Set(["textarea", "title", "style", "iframe"]);
@@ -44,34 +47,19 @@ export function hydrationPaths(view: ViewData, path: readonly string[] = []): st
   }
 }
 
-function projectedAttributes(view: ViewData) {
-  const values = new Map(view.attributes.filter(attribute => attribute.value !== null).map(attribute =>
-    [JSON.stringify([attribute.namespace, attribute.name]), attribute]));
-  const reflected = new Map<string, string>([
-    ["disabled", "disabled"], ["readOnly", "readonly"], ["tabIndex", "tabindex"],
-    ...["id", "title", "name", "type", "placeholder", "href", "src", "action", "method", "target", "rel", "role"].map(name => [name, name] as [string, string]),
-    ["className", "class"], ["htmlFor", "for"],
-  ]);
-  for (const [name, value] of Object.entries(view.properties)) {
-    if (!reflected.has(name)) continue;
-    const field = reflected.get(name)!;
-    const key = JSON.stringify([null, field]);
-    if (typeof value === "boolean" && !value) values.delete(key);
-    else values.set(key, { namespace: null, name: field, value: typeof value === "boolean" ? "" : String(value) });
-  }
-  return values;
-}
-
 function sameSnapshot(left: ControlSnapshot, right: ControlSnapshot) {
-  return left.kind === right.kind && (left.kind !== "text" || left.value === right.value) &&
+  return left.kind === right.kind && (!["text", "markup"].includes(left.kind) || left.value === right.value) &&
     (left.kind !== "checked" || left.checked === right.checked) &&
+    (left.kind !== "files" || JSON.stringify(left.files) === JSON.stringify(right.files)) &&
     (left.kind !== "options" || JSON.stringify(left.selectedValues) === JSON.stringify(right.selectedValues)) &&
     left.composition === right.composition && JSON.stringify(left.selection) === JSON.stringify(right.selection) &&
-    JSON.stringify(left.capabilities) === JSON.stringify(right.capabilities);
+    JSON.stringify(left.capabilities) === JSON.stringify(right.capabilities) &&
+    JSON.stringify(left.domSelection ?? null) === JSON.stringify(right.domSelection ?? null);
 }
 
-export function verifyHydration(host: Element | DocumentFragment, view: ViewData, options: HydrationOptions = {}) {
-  const removals: Comment[] = [];
+export function verifyHydration(host: Element | DocumentFragment, view: ViewData, options: HydrationOptions = {},
+  rawValue?: (view: ViewData) => ReturnType<typeof prepareRawHtml> | undefined) {
+  const removals: ChildNode[] = [];
   const controls: { view: ViewData; node: Element; snapshot: ControlSnapshot; changed: boolean }[] = [];
   const nativeControls: { view: ViewData; node: Element; snapshot: ControlSnapshot }[] = [];
   const forms: { view: ViewData; node: Element }[] = [];
@@ -87,7 +75,7 @@ export function verifyHydration(host: Element | DocumentFragment, view: ViewData
     if (remove) removals.push(node);
     return node;
   };
-  const walk = (view: ViewData, parent: Element | DocumentFragment, cursor: { node: Node | null }, rawText = false): Entry => {
+  const walk = (view: ViewData, parent: Element | DocumentFragment, cursor: { node: Node | null }, rawText = false, selected?: readonly string[]): Entry => {
     if (!childLists.has(parent)) childLists.set(parent, [...parent.childNodes]);
     const entry = { kind: view.kind, view, disposed: false, defaults: Object.create(null), cleanups: [] } as unknown as Entry;
     if (view.kind === "text") {
@@ -110,12 +98,13 @@ export function verifyHydration(host: Element | DocumentFragment, view: ViewData
       if (view.control) comment(cursor, hydrationMarker("control", [view.control.identity]), view, true);
       if (view.kind === "foreign") comment(cursor, hydrationMarker("foreign", [view.identity, view.adapter]), view, true);
       if (view.kind === "raw") {
-        if (view.server !== "placeholder") failure("raw-html-server", view);
+        if (view.server !== "placeholder" && view.server !== "render") failure("raw-html-server", view);
         comment(cursor, hydrationMarker("raw", [view.identity]), view, true);
       }
       const node = cursor.node as RenderNode | null;
       if (node?.nodeType !== 1 || node.localName !== view.tag || node.namespaceURI !== view.namespace) failure("element", view);
-      const attributes = projectedAttributes(view);
+      const projection = serverControlFields(view, selected);
+      const attributes = projection.attributes;
       if (node.attributes.length !== attributes.size) failure("attributes", view);
       for (const attribute of node.attributes) {
         const expected = attributes.get(JSON.stringify([attribute.namespaceURI, attribute.name]));
@@ -126,27 +115,66 @@ export function verifyHydration(host: Element | DocumentFragment, view: ViewData
       cursor.node = node.nextSibling;
       inspected.push([node, parent, null]);
       if (view.kind === "foreign") {
-        if (node.childNodes.length && typeof view.implementation.hydrate !== "function") failure("foreign-handoff", view);
+        if (!options.deferResources && node.childNodes.length && typeof view.implementation.hydrate !== "function") failure("foreign-handoff", view);
         return entry;
       }
       if (view.kind === "raw") {
-        if (node.childNodes.length) failure("raw-html-placeholder", view);
-        childLists.set(node, []);
+        if (view.server === "placeholder") {
+          if (node.childNodes.length) failure("raw-html-placeholder", view);
+          childLists.set(node, []);
+        } else {
+          const value = rawValue?.(view);
+          if (!options.deferResources) {
+            if (!value) failure("raw-html-preparation", view);
+            if (!rawHtmlMatches(node, value)) failure("raw-html-content", view);
+            entry.rawMounted = true;
+            entry.rawText = value.text;
+          } else entry.rawAdoptionPending = true;
+          const remember = (root: Node) => {
+            childLists.set(root, [...root.childNodes]);
+            for (const child of root.childNodes) {
+              inspected.push([child, root, child.nodeType === 3 || child.nodeType === 8 ? (child as CharacterData).data : null]);
+              if (child.nodeType === 1) {
+                const element = child as Element;
+                attributeLists.set(element, JSON.stringify([...element.attributes].map(attribute =>
+                  [attribute.namespaceURI, attribute.name, attribute.value])));
+                if (element.namespaceURI === htmlNamespace && element.localName === "template") remember((element as HTMLTemplateElement).content);
+              }
+              remember(child);
+            }
+          };
+          remember(node);
+        }
         return entry;
       }
       childLists.set(node, [...node.childNodes]);
       const children = { node: node.firstChild };
+      if (projection.emptySelection) {
+        const placeholder = children.node as HTMLOptionElement | null;
+        const expected = new Map([[emptySelectionAttribute, ""], ["value", ""], ["selected", ""], ["disabled", ""], ["hidden", ""]]);
+        if (placeholder?.nodeType !== 1 || placeholder.namespaceURI !== htmlNamespace || placeholder.localName !== "option" ||
+            placeholder.childNodes.length !== 0 || placeholder.attributes.length !== expected.size ||
+            [...placeholder.attributes].some(attribute => attribute.namespaceURI !== null || expected.get(attribute.name) !== attribute.value)) {
+          failure("empty-selection", view);
+        }
+        inspected.push([placeholder!, node, null]);
+        attributeLists.set(placeholder!, JSON.stringify([...placeholder!.attributes].map(attribute => [attribute.namespaceURI, attribute.name, attribute.value])));
+        removals.push(placeholder!);
+        children.node = placeholder!.nextSibling;
+      }
       const raw = view.namespace === htmlNamespace && textElements.has(view.tag);
-      entry.children = view.children.map(child => walk(child, node, children, raw));
-      if (children.node !== null) failure("extra-child", view);
+      entry.controlDefaults = initialControlDefaults(view);
+      entry.children = editable(view.control) ? [] : projection.children.map(child => walk(child, node, children, raw, projection.childSelection));
+      if (!editable(view.control) && children.node !== null) failure("extra-child", view);
       if (view.form) forms.push({ view, node });
-      if (["input", "textarea", "select"].includes(view.tag) && view.namespace === htmlNamespace) {
+      if ((editable(view.control) || ["input", "textarea", "select"].includes(view.tag)) && view.namespace === htmlNamespace) {
         const snapshot = options.tracker ? options.tracker.snapshot(node)
           : snapshotControl(node, (node.getRootNode() as Document | ShadowRoot).activeElement === node ? "uncertain" : "inactive");
-        entry.hydrationSnapshot = snapshot;
+        const adopted = snapshot;
+        entry.hydrationSnapshot = adopted;
         nativeControls.push({ view, node, snapshot });
-        if (view.control) controls.push({ view, node, snapshot, changed: !sameSnapshot(view.control!.snapshot, snapshot) });
-        else if (options.drafts !== "replace" && ((Object.hasOwn(view.properties, "value") && node.value !== String(view.properties.value)) ||
+        if (view.control) controls.push({ view, node, snapshot: adopted, changed: !sameSnapshot(view.control.snapshot, adopted) });
+        else if (options.drafts !== "replace" && ((Object.hasOwn(view.properties, "value") && node.value !== (projection.emptySelection ? "" : String(view.properties.value))) ||
           (Object.hasOwn(view.properties, "checked") && node.checked !== view.properties.checked))) failure("unhandled-draft", view);
       }
       return entry;
@@ -155,14 +183,14 @@ export function verifyHydration(host: Element | DocumentFragment, view: ViewData
       : view.kind === "keyed" ? [view.identity]
       : view.kind === "component" ? [view.slot, view.componentType, view.key] : [];
     entry.start = comment(cursor, hydrationMarker(view.kind, values), view);
-    if (view.kind === "fragment") entry.children = view.children.map(child => walk(child, parent, cursor));
+    if (view.kind === "fragment") entry.children = view.children.map(child => walk(child, parent, cursor, rawText, selected));
     else if (view.kind === "keyed") entry.children = view.children.map(child => {
       comment(cursor, hydrationMarker("key", [child.key]), view, true);
-      const entry = walk(child.view, parent, cursor);
+      const entry = walk(child.view, parent, cursor, rawText, selected);
       comment(cursor, "/web:key", view, true);
       return { key: child.key, entry } as Entry;
     });
-    else entry.child = walk(view.view, parent, cursor);
+    else entry.child = walk(view.view, parent, cursor, rawText, selected);
     entry.end = comment(cursor, `/web:${view.kind}`, view);
     return entry;
   };

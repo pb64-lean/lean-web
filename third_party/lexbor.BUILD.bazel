@@ -1,0 +1,20 @@
+load("@rules_cc//cc:defs.bzl", "cc_library")
+
+cc_library(
+    name = "html",
+    srcs = glob([
+        "source/lexbor/core/**/*.c",
+        "source/lexbor/dom/**/*.c",
+        "source/lexbor/html/**/*.c",
+        "source/lexbor/ns/**/*.c",
+        "source/lexbor/tag/**/*.c",
+    ]) + select({
+        "@platforms//os:windows": glob(["source/lexbor/ports/windows_nt/lexbor/core/*.c"]),
+        "//conditions:default": glob(["source/lexbor/ports/posix/lexbor/core/*.c"]),
+    }),
+    hdrs = glob(["source/lexbor/**/*.h"]),
+    defines = ["LEXBOR_STATIC"],
+    includes = ["source"],
+    linkopts = select({"@platforms//os:windows": [], "//conditions:default": ["-lm"]}),
+    visibility = ["//visibility:public"],
+)

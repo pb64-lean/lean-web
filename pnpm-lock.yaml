@@ -4,9 +4,18 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  tabbable@6.5.0:
+    hash: 3cd3d8e663f4f328c96547bcb2b7fbf3391cd2d6f4220b356d720c49c24caedf
+    path: patches/tabbable@6.5.0.patch
+
 importers:
 
   .:
+    dependencies:
+      focus-trap:
+        specifier: 8.2.2
+        version: 8.2.2
     devDependencies:
       '@types/node':
         specifier: 22.19.15
@@ -14,12 +23,18 @@ importers:
       '@types/trusted-types':
         specifier: 2.0.7
         version: 2.0.7
+      '@types/ws':
+        specifier: 8.18.1
+        version: 8.18.1
       playwright-core:
-        specifier: 1.50.1
-        version: 1.50.1
+        specifier: 1.61.1
+        version: 1.61.1
       typescript:
         specifier: 5.9.3
         version: 5.9.3
+      ws:
+        specifier: 8.21.3
+        version: 8.21.3
 
 packages:
 
@@ -29,10 +44,19 @@ packages:
   '@types/trusted-types@2.0.7':
     resolution: {integrity: sha512-ScaPdn1dQczgbl0QFTeTOmVHFULt394XJgOQNoyVhZ6r2vLnMLJfBPd53SB52T/3G36VI1/g2MZaX0cwDuXsfw==}
 
-  playwright-core@1.50.1:
-    resolution: {integrity: sha512-ra9fsNWayuYumt+NiM069M6OkcRb1FZSK8bgi66AtpFoWkg2+y0bJSNmkFrWhMbEBbVKC/EruAHH3g0zmtwGmQ==}
+  '@types/ws@8.18.1':
+    resolution: {integrity: sha512-ThVF6DCVhA8kUGy+aazFQ4kXQ7E1Ty7A3ypFOe0IcJV8O/M511G99AW24irKrW56Wt44yG9+ij8FaqoBGkuBXg==}
+
+  focus-trap@8.2.2:
+    resolution: {integrity: sha512-qV0g8hRYBqgACcFOH3f9wXc4zPKhr/0z9RI2a6ZijZ72EeBi4g8oBy8zAWuUR1TsMpOzwpUMFvjdasrC41Joug==}
+
+  playwright-core@1.61.1:
+    resolution: {integrity: sha512-h7Qlt6m4REp25qvIdvbDtVmD4LqVXfpRxhORv9L0jzETM05p4fuPJ3dKyuSXQxDSbXnmS79HAgi9589lGSpLkg==}
     engines: {node: '>=18'}
     hasBin: true
+
+  tabbable@6.5.0:
+    resolution: {integrity: sha512-wieBHXygIm7OyQOu5hQlkk62/WyCFYGlWg7L6/ZCUZwx0o398Zkn4pVmMyfYhfMG8kGrj/Krt8eIk6UKC6VzwA==}
 
   typescript@5.9.3:
     resolution: {integrity: sha512-jl1vZzPDinLr9eUt3J/t7V6FgNEw9QjvBPdysz9KfQDD41fQrC2Y4vKQdiaUpFT4bXlb1RHhLpp8wtm6M5TgSw==}
@@ -42,6 +66,18 @@ packages:
   undici-types@6.21.0:
     resolution: {integrity: sha512-iwDZqg0QAGrg9Rav5H4n0M64c3mkR59cJ6wQp+7C4nI0gsmExaedaYLNO44eT4AtBBwjbTiGPMlt2Md0T9H9JQ==}
 
+  ws@8.21.3:
+    resolution: {integrity: sha512-201TZ/kPWxoPr/OKWjquZR1SWKXcvxdH+e1xrx89b3YbmzLMFCLfnaG1HFIgWzJOEWZ7MvpK++odZufgYR50Rw==}
+    engines: {node: '>=10.0.0'}
+    peerDependencies:
+      bufferutil: ^4.0.1
+      utf-8-validate: '>=5.0.2'
+    peerDependenciesMeta:
+      bufferutil:
+        optional: true
+      utf-8-validate:
+        optional: true
+
 snapshots:
 
   '@types/node@22.19.15':
@@ -50,8 +86,20 @@ snapshots:
 
   '@types/trusted-types@2.0.7': {}
 
-  playwright-core@1.50.1: {}
+  '@types/ws@8.18.1':
+    dependencies:
+      '@types/node': 22.19.15
+
+  focus-trap@8.2.2:
+    dependencies:
+      tabbable: 6.5.0(patch_hash=3cd3d8e663f4f328c96547bcb2b7fbf3391cd2d6f4220b356d720c49c24caedf)
+
+  playwright-core@1.61.1: {}
+
+  tabbable@6.5.0(patch_hash=3cd3d8e663f4f328c96547bcb2b7fbf3391cd2d6f4220b356d720c49c24caedf): {}
 
   typescript@5.9.3: {}
 
   undici-types@6.21.0: {}
+
+  ws@8.21.3: {}

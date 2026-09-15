@@ -85,9 +85,9 @@ for (const engine of ["chromium", "firefox", "webkit"] as const) {
     t.after(() => browser.close());
     const page = await browser.newPage();
     await page.goto(server.url + "/integration/BrowserFixture/dom.html");
-    const cases = await page.evaluate(async () => (await import("../../runtime/dom.test.mjs")).runDomTests());
+    const cases = await page.evaluate(async path => (await import(path)).runDomTests(), "./dom-tests.mjs");
     assert.ok(cases.length > 0);
-    cases.push(...await page.evaluate(async () => (await import("../../runtime/mount.test.mjs")).runMountTests()));
+    cases.push(...await page.evaluate(async path => (await import(path)).runMountTests(), "./mount-tests.mjs"));
     console.log(`${engine} ${browser.version()}: ${cases.join(", ")}`);
   });
 

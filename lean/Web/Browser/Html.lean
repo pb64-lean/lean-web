@@ -78,6 +78,29 @@ def htmlAdapter : Html Msg → String
   | .foreign boundary _ => boundary.adapter
   | _ => ""
 
+def foreignProps : Html Msg → Codec.Value
+  | .foreign _ binding => binding.props
+  | _ => .null
+
+def foreignHasHandler : Html Msg → Bool
+  | .foreign _ binding => binding.handle.isSome
+  | _ => false
+
+def foreignResult (view : Html Msg) (value : Codec.Value) : Except Codec.Error (Option Msg) :=
+  match view with
+  | .foreign _ binding => match binding.handle with
+    | some handle => handle value
+    | none => .ok none
+  | _ => .ok none
+
+def foreignResultError : Except Codec.Error (Option Msg) → Array String
+  | .error error => #[reprStr error]
+  | .ok _ => #[]
+
+def foreignResultMessages : Except Codec.Error (Option Msg) → Array Msg
+  | .ok value => value.toArray
+  | .error _ => #[]
+
 def htmlAttributes : Html Msg → Array Html.Attribute
   | .element _ attributes .. => attributes.toArray
   | .foreign boundary _ => boundary.attributes.toArray
@@ -113,6 +136,7 @@ def rawSanitizer : Html Msg → String
 
 def rawServerMode : Html Msg → String
   | .raw { server := .placeholder, .. } => "placeholder"
+  | .raw { server := .render, .. } => "render"
   | _ => "reject"
 
 def sourceFile (source : Html.SourceLocation) : String := source.file

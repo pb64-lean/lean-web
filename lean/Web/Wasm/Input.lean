@@ -12,6 +12,7 @@ inductive BindingInput where
   | event (binding : String) (input : Browser.EventInput)
   | immediate (binding : String) (rule : Nat) (input : Browser.EventInput)
       (outcome : ImmediateOutcome)
+  | immediateCallback (binding : String) (input : Browser.EventInput) (outcome : ImmediateOutcome)
   | control (binding : String) (input : Forms.Observation)
   | form (binding : String) (input : Forms.FormInput)
   | foreign (binding : String) (value : Codec.Value)
@@ -78,47 +79,9 @@ private def decodeModifiers (value : Value) : Except String Html.Modifiers := do
   return ⟨← boolField "altKey" values, ← boolField "controlKey" values,
     ← boolField "metaKey" values, ← boolField "shiftKey" values⟩
 
-private def decodeEvent (value : Value) : Except String Browser.EventInput := do
-  let values ← fields value
-  return {
-    facts := ← decodeFacts (← valueField "facts" values)
-    modifiers := ← decodeModifiers (← valueField "modifiers" values)
-    button := ← intField "button" values
-    key := ← stringField "key" values
-    code := ← stringField "code" values
-    repeating := ← boolField "repeating" values
-    composing := ← boolField "composing" values
-    value := ← stringField "value" values
-    inputType := ← stringField "inputType" values
-    data := ← optionalStringField "data" values
-    compositionData := ← stringField "compositionData" values
-    selection := ← decodeSelection (← valueField "selection" values)
-  }
+private def decodeEvent := Browser.EventInput.decode
 
-private def decodeSnapshot (value : Value) : Except String Forms.Snapshot := do
-  let values ← fields value
-  let kind ← stringField "kind" values
-  let draft ← match kind with
-    | "checked" => pure (.checked (← boolField "checked" values))
-    | "options" => pure (.options (← stringList (← valueField "selectedValues" values)))
-    | "text" => pure (.text (← stringField "value" values))
-    | _ => throw "Unknown control snapshot kind"
-  let composition ← match ← stringField "composition" values with
-    | "active" => pure Forms.Composition.active
-    | "uncertain" => pure .uncertain
-    | "inactive" => pure .inactive
-    | _ => throw "Unknown control composition state"
-  let capabilityValues ← fields (← valueField "capabilities" values)
-  let capability ← match ← stringField "draft" capabilityValues with
-    | "native" => pure Forms.DraftCapability.native
-    | "checked" => pure .checked
-    | "options" => pure .options
-    | "files" => pure .files
-    | "text" => pure .text
-    | _ => throw "Unknown control draft capability"
-  let canSelect := (← stringField "selection" capabilityValues) == "utf16"
-  return ⟨draft, ← decodeSelection (← valueField "selection" values), composition,
-    ⟨capability, canSelect⟩⟩
+private def decodeSnapshot := Forms.Snapshot.decode
 
 private def decodeObservation (value : Value) : Except String Forms.Observation := do
   let values ← fields value
@@ -139,8 +102,12 @@ private def decodeObservation (value : Value) : Except String Forms.Observation 
 
 private def decodeControlObservation (value : Value) : Except String Forms.ControlObservation := do
   let values ← fields value
+  let owner ← match values.find? (·.1 == "owner") with
+    | none | some (_, .null) => pure none
+    | some (_, .string value) => pure (some value)
+    | _ => throw "A form control owner must be text or null"
   return ⟨← stringField "identity" values,
-    ← decodeObservation (← valueField "observation" values)⟩
+    ← decodeObservation (← valueField "observation" values), owner⟩
 
 private def decodeSubmitter (value : Value) : Except String (Option Forms.Submitter) := do
   match value with
@@ -171,15 +138,16 @@ private def decodeImmediateOutcome (value : Value) : Except String ImmediateOutc
     return .success (← stringField "value" values)
   return .failure (← stringField "error" values) (← stringField "message" values)
 
+private def bindingLimits : Codec.Limits := {
+  maxDepth := 32
+  maxCollection := 65536
+  maxNodes := 262144
+  maxStringBytes := 1048576
+  maxBytes := 16777216
+}
+
 def decodeBindingInput (text : String) : Except String BindingInput := do
-  let limits : Codec.Limits := {
-    maxDepth := 32
-    maxCollection := 65536
-    maxNodes := 262144
-    maxStringBytes := 1048576
-    maxBytes := 16777216
-  }
-  let value ← (Codec.parse text limits).mapError textError
+  let value ← (Codec.parse text bindingLimits).mapError textError
   let values ← fields value
   let binding ← stringField "binding" values
   let payload ← valueField "payload" values
@@ -190,10 +158,28 @@ def decodeBindingInput (text : String) : Except String BindingInput := do
       return .immediate binding (← natField "rule" immediate)
         (← decodeEvent (← valueField "event" immediate))
         (← decodeImmediateOutcome (← valueField "outcome" immediate))
+  | "immediateCallback" => do
+      let immediate ← fields payload
+      return .immediateCallback binding
+        (← decodeEvent (← valueField "event" immediate))
+        (← decodeImmediateOutcome (← valueField "outcome" immediate))
   | "control" => return .control binding (← decodeObservation payload)
   | "form" => return .form binding (← decodeForm payload)
   | "foreign" => return .foreign binding payload
   | _ => throw "Unknown binding input kind"
+
+private def callbackRequest (binding : Html.EventBinding Msg) (input : Browser.EventInput) :
+    Except String (Option (Html.Immediate.Request Msg)) :=
+  match binding.immediate with
+  | .callback _ => pure ((Browser.eventImmediate binding input)[0]?)
+  | _ => throw "The retained event binding has no immediate callback"
+
+private def callbackMessages (binding : Html.EventBinding Msg) (input : Browser.EventInput)
+    (outcome : ImmediateOutcome) : Except String (List Msg) := do
+  let some request ← callbackRequest binding input | throw "The immediate callback selected no action"
+  return match outcome with
+    | .success value => (request.success value).toList
+    | .failure kind message => (request.failure kind message).toList
 
 private def ownMessages (path : String) (view : Html Msg) (input : BindingInput) : List Msg :=
   match view, input with
@@ -208,6 +194,10 @@ private def ownMessages (path : String) (view : Html Msg) (input : BindingInput)
           | .ok request => match outcome with
             | .success value => (request.success value).toList
             | .failure kind message => (request.failure kind message).toList) |>.flatten
+  | .element _ _ _ events _, .immediateCallback address payload outcome =>
+      events.mapIdx (fun index binding =>
+        if bindingEventAddress path index == address then
+          (callbackMessages binding payload outcome).toOption.getD [] else []) |>.flatten
   | .control binding _, .control address payload =>
       if bindingControlAddress path == address then (binding.handle (.observe payload)).toList else []
   | .form binding _, .form address payload =>
@@ -222,7 +212,7 @@ private def ownMessages (path : String) (view : Html Msg) (input : BindingInput)
   | _, _ => []
 
 def BindingInput.address : BindingInput → String
-  | .event address _ | .immediate address _ _ _ | .control address _ | .form address _ |
+  | .event address _ | .immediate address _ _ _ | .immediateCallback address _ _ | .control address _ | .form address _ |
       .foreign address _ => address
 
 private def addressWithin (path address : String) : Bool :=
@@ -278,6 +268,9 @@ private def BindingHandler.messages (handler : BindingHandler Msg)
       return match outcome with
         | .success value => (request.success value).toList
         | .failure kind message => (request.failure kind message).toList
+  | .event expected binding, .immediateCallback actual payload outcome => do
+      if expected != actual then return []
+      callbackMessages binding payload outcome
   | .control expected binding, .control actual payload =>
       pure <| if expected == actual then (binding.handle (.observe payload)).toList else []
   | .form expected binding, .form actual payload =>
@@ -323,6 +316,25 @@ decreasing_by
       have h := List.sizeOf_lt_of_mem child.property
       rcases child with ⟨child, hmem⟩
       cases child <;> simp_all [Prod.mk.sizeOf_spec] <;> omega
+
+structure ImmediateSelection where
+  generation : Nat
+  binding : String
+  input : Browser.EventInput
+
+def decodeImmediateSelection (source : String) : Except String ImmediateSelection := do
+  let values ← fields (← Codec.parse source bindingLimits |>.mapError textError)
+  unless (← stringField "kind" values) == "immediate" do throw "Unknown browser query kind"
+  return ⟨← natField "generation" values, ← stringField "binding" values,
+    ← decodeEvent (← valueField "event" values)⟩
+
+def selectImmediateBinding (handlers : List (BindingHandler Msg))
+    (selection : ImmediateSelection) : Except String Codec.Value := do
+  let candidate := handlers.findSome? fun handler => match handler with
+    | .event address binding => if address == selection.binding then some binding else none
+    | _ => none
+  let some binding := candidate | throw "The immediate event binding is unavailable"
+  return ((← callbackRequest binding selection.input).map (·.operation.toValue)).getD .null
 
 def compileBindingHandlers (view : Html Msg) : List (BindingHandler Msg) :=
   bindingHandlers "root" view

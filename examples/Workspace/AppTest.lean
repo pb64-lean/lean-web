@@ -35,7 +35,7 @@ private def runPlan (workspace : Workspace) (plan : Plan effects Msg) : IO Msg :
     let (status, body) := match outcome with
       | .ok value => (200, (encodeWorkspace value).toOption.getD "")
       | .error error => (409, (Codec.serialize (.object [("error", .string error)]) workspaceLimits).toOption.getD "")
-    return .ok ⟨status, #[("Content-Type", "application/json")], body.toUTF8⟩
+    return .ok { status, headers := #[("Content-Type", "application/json")], body := body.toUTF8 }
   let some message := result | throw <| IO.userError "Workspace operation did not finish"
   return message
 

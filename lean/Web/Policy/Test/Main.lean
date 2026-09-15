@@ -67,7 +67,7 @@ def checked (value : Except Policy.Error (Change effects State Msg)) :
   pure result
 
 def pureStart (value : Nat) : TaskStart effects Nat :=
-  ⟨.pure value, some (1000 + value)⟩
+  { task := .pure value, cancelled := some (1000 + value) }
 
 def started (plan : Plan effects Msg) : IO (TaskStart effects Msg) :=
   match plan.directives.findSome? (fun directive => match directive with
@@ -172,6 +172,17 @@ def debounceChecks : IO Unit := do
   assertEqual "cancel all removes pending debounce" all.state.pending.isNone true
   assertEqual "cancel all plans stay unique" all.plan.keys [⟨"search/delay"⟩]
 
+def resourceChecks : IO Unit := do
+  let start := { pureStart 7 with resources := .component }
+  let queue := Queue.sequential (effects := effects) (α := Nat) ⟨"resources"⟩ 2
+  let queued ← checked (queue.submit start)
+  assertEqual "queued tasks retain component resources" (← started queued.plan).resources .component
+  let debounce : Debounce effects Nat := { config := ⟨⟨"resources"⟩, 25, .keep⟩ }
+  let pending ← checked (debounce.submit delay start)
+  assertEqual "debounce timers use task resources" (← started pending.plan).resources .task
+  let ready ← checked (pending.state.accept (.ready ⟨0⟩))
+  assertEqual "debounced tasks retain component resources" (← started ready.plan).resources .component
+
 def retryChecks : IO Unit := do
   let config : RetryConfig String := ⟨3, (· == "temporary"), fun index _ => index * 10⟩
   let task := retry config (.idempotent "request-17") delay attempt
@@ -206,4 +217,5 @@ end Web.PolicyTest
 def main : IO Unit := do
   Web.PolicyTest.queueChecks
   Web.PolicyTest.debounceChecks
+  Web.PolicyTest.resourceChecks
   Web.PolicyTest.retryChecks

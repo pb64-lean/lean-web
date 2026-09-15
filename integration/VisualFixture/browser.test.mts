@@ -87,3 +87,26 @@ test("generated Stop view has exact pixels and click targets in the restricted C
     if (output) { await mkdir(output, { recursive: true }); await writeFile(join(output, "visual-results.json"), JSON.stringify(result, null, 2) + "\n"); }
   } finally { await browser.close(); await server.close(); }
 });
+
+for (const engine of ["chromium", "firefox", "webkit"] as const) {
+  test(`${engine}: keyboard focus visibly decorates the generated button`, async () => {
+    const server = await serveFiles(new URL("../../", import.meta.url));
+    const browser = await tools[engine].launch({ headless: true });
+    try {
+      const page = await browser.newPage({ viewport: { width: 320, height: 240 } });
+      await page.goto(server.url + "/integration/VisualFixture/");
+      const button = page.locator("button");
+      await button.waitFor();
+      const before = await page.screenshot();
+      await page.keyboard.press("Tab");
+      assert.deepEqual(await button.evaluate(node => {
+        const style = getComputedStyle(node);
+        return [document.activeElement === node, node.matches(":focus-visible"), style.outlineStyle,
+          style.outlineWidth, style.outlineOffset, style.boxShadow !== "none"];
+      }), [true, true, "solid", "2px", "2px", true]);
+      assert.ok(!before.equals(await page.screenshot()));
+      await page.keyboard.press("Enter");
+      assert.deepEqual(await page.evaluate(() => [fixture.state.running, fixture.messages, fixture.errors]), [false, [false], []]);
+    } finally { await browser.close(); await server.close(); }
+  });
+}

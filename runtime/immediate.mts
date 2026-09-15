@@ -3,10 +3,20 @@ import type { Owner, Outcome } from "./effects.mjs";
 export type ImmediateOperation =
   | { kind: "focus"; target: "current" | "id"; value: string; preventScroll?: boolean }
   | { kind: "openWindow" | "writeClipboard"; value: string }
-  | { kind: "extension"; name: string; value: string };
+  | { kind: "extension"; name: string; value: string }
+  | { kind: "preventDefault" }
+  | { kind: "stopPropagation"; immediate: boolean }
+  | { kind: "setTransferData"; target: "drag" | "clipboard"; format: string; value: string }
+  | { kind: "clearTransferData"; target: "drag" | "clipboard"; format: string | null }
+  | { kind: "setDropEffect"; value: DataTransfer["dropEffect"] }
+  | { kind: "setDragEffect"; value: DataTransfer["effectAllowed"] }
+  | { kind: "pointerCapture"; capture: boolean }
+  | { kind: "sequence"; operations: readonly ImmediateOperation[] };
 export interface ImmediateContext {
   host: Element | DocumentFragment;
   currentTarget: Element;
+  nativeEvent?: Event;
+  passive?: boolean;
   owner?: Owner | null;
   isLive(): boolean;
   onCleanup(cleanup: () => void): unknown;
@@ -44,7 +54,78 @@ export function initiateImmediate(operation: ImmediateOperation, context: Immedi
   const document = host.ownerDocument;
   const window = document.defaultView;
   try {
+    const event = () => {
+      if (!context.nativeEvent || context.nativeEvent.eventPhase === Event.NONE) {
+        throw new ImmediateError("denied", "The native event is no longer being dispatched");
+      }
+      return context.nativeEvent;
+    };
+    const transfer = (target: "drag" | "clipboard") => {
+      const current = event() as DragEvent & ClipboardEvent;
+      const value = target === "drag" ? current.dataTransfer : current.clipboardData;
+      if (!value) throw new ImmediateError("unsupported", `The event has no ${target} data`);
+      return value;
+    };
     switch (operation.kind) {
+      case "preventDefault": {
+        const current = event();
+        if (context.passive || !current.cancelable) throw new ImmediateError("denied", "The event cannot be cancelled");
+        current.preventDefault();
+        if (!current.defaultPrevented) throw new ImmediateError("denied", "The browser did not cancel the event");
+        return "";
+      }
+      case "stopPropagation": {
+        const current = event();
+        if (operation.immediate) current.stopImmediatePropagation(); else current.stopPropagation();
+        return "";
+      }
+      case "setTransferData": {
+        const current = event();
+        if ((operation.target === "drag" && current.type !== "dragstart") ||
+            (operation.target === "clipboard" && current.type !== "copy" && current.type !== "cut")) {
+          throw new ImmediateError("denied", "Event data can only be changed while starting a drag, copy, or cut");
+        }
+        transfer(operation.target).setData(operation.format, operation.value);
+        return "";
+      }
+      case "clearTransferData": {
+        const current = event();
+        if ((operation.target === "drag" && current.type !== "dragstart") ||
+            (operation.target === "clipboard" && current.type !== "copy" && current.type !== "cut")) {
+          throw new ImmediateError("denied", "Event data can only be changed while starting a drag, copy, or cut");
+        }
+        const data = transfer(operation.target);
+        if (operation.format === null) data.clearData(); else data.clearData(operation.format);
+        return "";
+      }
+      case "setDropEffect": {
+        const current = event();
+        if (current.type !== "dragenter" && current.type !== "dragover") throw new ImmediateError("denied", "Drop feedback requires dragenter or dragover");
+        transfer("drag").dropEffect = operation.value;
+        return "";
+      }
+      case "setDragEffect": {
+        if (event().type !== "dragstart") throw new ImmediateError("denied", "Allowed drag effects require dragstart");
+        transfer("drag").effectAllowed = operation.value;
+        return "";
+      }
+      case "pointerCapture": {
+        const current = event() as PointerEvent;
+        if (!Number.isInteger(current.pointerId)) throw new ImmediateError("unsupported", "The event has no pointer");
+        const target = context.currentTarget;
+        if (operation.capture) target.setPointerCapture(current.pointerId); else target.releasePointerCapture(current.pointerId);
+        return "";
+      }
+      case "sequence": {
+        const results: (string | Promise<string>)[] = [];
+        try {
+          for (const value of operation.operations) results.push(initiateImmediate(value, context, registry));
+        } catch (error) {
+          void Promise.allSettled(results);
+          throw error;
+        }
+        return results.some(value => typeof value !== "string") ? Promise.all(results).then(() => "") : "";
+      }
       case "focus": {
         const target = (operation.target === "current" ? context.currentTarget
           : [...host.querySelectorAll("[id]")].find(node => node.id === operation.value)) as (Element & { focus?: (options: FocusOptions) => void }) | undefined;
@@ -87,7 +168,7 @@ export function initiateImmediate(operation: ImmediateOperation, context: Immedi
           : Object.hasOwn(registry, operation.name) ? registry[operation.name] : undefined;
         if (typeof interpreter !== "function") throw new ImmediateError("unsupported", `Immediate extension ${operation.name} is not installed`);
         const result = interpreter(operation.value, Object.freeze({ host, currentTarget: context.currentTarget,
-          owner: context.owner, isLive: context.isLive, onCleanup: context.onCleanup }));
+          owner: context.owner, nativeEvent: context.nativeEvent, passive: context.passive, isLive: context.isLive, onCleanup: context.onCleanup }));
         return result && typeof (result as PromiseLike<unknown>).then === "function" ? Promise.resolve(result).then(extensionResult,
           error => { throw immediateError(error); }) : extensionResult(result);
       }

@@ -1,0 +1,27 @@
+load("@rules_cc//cc:defs.bzl", "cc_library")
+load("@rules_lean//lean:defs.bzl", "lean_library", "lean_runtime_headers", "lean_test")
+
+lean_runtime_headers(name = "lean_headers")
+
+cc_library(
+    name = "fragment_ffi",
+    srcs = ["fragment.c"],
+    copts = ["-std=c17", "-Wall", "-Wextra", "-Werror"],
+    deps = [":lean_headers", "@lexbor//:html"],
+)
+
+lean_library(
+    name = "Native",
+    srcs = ["Raw.lean"],
+    strip_module_prefix = "lean/Web",
+    deps = ["//lean/Web/Render", ":fragment_ffi"],
+    visibility = ["//visibility:public"],
+)
+
+lean_test(
+    name = "raw_test",
+    size = "small",
+    srcs = ["RawTest.lean"],
+    strip_module_prefix = "lean/Web",
+    deps = [":Native"],
+)

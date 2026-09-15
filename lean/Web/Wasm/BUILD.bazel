@@ -8,11 +8,20 @@ lean_library(
         "Input.lean",
         "Effect.lean",
         "Browser.lean",
+        "Dom.lean",
         "BrowserEvents.lean",
         "Application.lean",
         "Component.lean",
+        "Runtime.lean",
+        "Tree.lean",
+        "TreeApplication.lean",
+        "TreeHydration.lean",
+        "Hydration.lean",
         "Http.lean",
+        "Route.lean",
+        "Resources.lean",
         "View.lean",
+        "ViewUpdate.lean",
     ],
     strip_module_prefix = "lean/Web",
     deps = [
@@ -21,8 +30,21 @@ lean_library(
         "//lean/Web/Codec",
         "//lean/Web/Http",
         "//lean/Web/Route",
+        "//lean/Web/Route:Protocol",
+        "//lean/Web/Render",
+        "//lean/Web/Runtime",
         "@lean-wasm//lean/LeanWasm:Application",
+        "@lean-wasm//lean/LeanWasm:Computation",
+        "@lean-wasm//lean/LeanWasm:Extension",
     ],
+)
+
+lean_test(
+    name = "dom_test",
+    size = "small",
+    srcs = ["DomTest.lean"],
+    strip_module_prefix = "lean/Web",
+    deps = [":Wasm"],
 )
 
 lean_test(
@@ -50,4 +72,20 @@ lean_test(
         ":Wasm",
         "//lean/Web/Forms:Controls",
     ],
+)
+
+lean_test(
+    name = "view_update_test",
+    size = "small",
+    srcs = ["ViewUpdateTest.lean"],
+    strip_module_prefix = "lean/Web",
+    deps = [":Wasm"],
+)
+
+lean_test(
+    name = "resources_test",
+    size = "small",
+    srcs = ["ResourcesTest.lean"],
+    strip_module_prefix = "lean/Web",
+    deps = [":Wasm"],
 )

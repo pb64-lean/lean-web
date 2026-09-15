@@ -48,6 +48,8 @@ def main : IO Unit := do
   unless css.contains "right:16px;top:16px;width:48px;height:48px;" &&
       css.contains "left:16px;top:16px;width:16px;height:16px;" do
     throw (IO.userError "Stylesheet geometry differs from the semantic layout")
+  unless css.contains ":focus-visible{outline:2px solid" && css.contains "outline-offset:2px;box-shadow:" do
+    throw (IO.userError "Keyboard focus has no visible decoration")
   let changed := { stopButton with iconColor := Color.red }
   unless changed.className != stopButton.className do
     throw (IO.userError "Distinct paint values share a stylesheet selector")

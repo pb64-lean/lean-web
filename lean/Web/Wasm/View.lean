@@ -1,5 +1,6 @@
 import Browser.Browser
 import Codec.Model
+import Forms.Codec
 
 namespace Web.Wasm
 
@@ -34,20 +35,7 @@ private def property : Html.Property → String × Value
   | .customBoolean name value => field name (.bool value)
   | .customInteger name value => field name (.number (toString value))
 
-private def eventName : Html.EventType → String
-  | .click => "click"
-  | .submit => "submit"
-  | .input => "input"
-  | .beforeInput => "beforeinput"
-  | .change => "change"
-  | .keyDown => "keydown"
-  | .keyUp => "keyup"
-  | .focus => "focus"
-  | .blur => "blur"
-  | .compositionStart => "compositionstart"
-  | .compositionUpdate => "compositionupdate"
-  | .compositionEnd => "compositionend"
-  | .custom name => name
+private def eventName := Html.EventType.name
 
 private def propagation : Html.Propagation → String
   | .normal => "normal"
@@ -89,6 +77,15 @@ private def immediateText (source : Html.Immediate.Text) : Value :=
     | .field eventField => .object [field "kind" (.string "field"),
         field "field" (.string (immediateField eventField))]
 
+private def immediatePattern : Html.Immediate.Pattern → Value
+  | .literal value => .object [field "kind" (.string "literal"), field "value" (.string value)]
+  | .any => .object [field "kind" (.string "any")]
+  | .range first last => .object [field "kind" (.string "range"),
+      field "first" (.string (toString first.toNat)), field "last" (.string (toString last.toNat))]
+  | .sequence patterns => .object [field "kind" (.string "sequence"), field "patterns" (.array (patterns.map immediatePattern))]
+  | .choice patterns => .object [field "kind" (.string "choice"), field "patterns" (.array (patterns.map immediatePattern))]
+  | .star pattern => .object [field "kind" (.string "star"), field "pattern" (immediatePattern pattern)]
+
 private def immediateTest : Html.Immediate.FieldTest → Value
   | .equals name value => .object [field "kind" (.string "equals"),
       field "field" (.string (immediateField name)), field "value" (.string value)]
@@ -98,6 +95,12 @@ private def immediateTest : Html.Immediate.FieldTest → Value
       field "field" (.string (immediateField name))]
   | .absent name => .object [field "kind" (.string "absent"),
       field "field" (.string (immediateField name))]
+  | .matching name pattern => .object [field "kind" (.string "matching"),
+      field "field" (.string (immediateField name)), field "pattern" (immediatePattern pattern)]
+  | .notMatching name pattern => .object [field "kind" (.string "notMatching"),
+      field "field" (.string (immediateField name)), field "pattern" (immediatePattern pattern)]
+  | .any tests => .object [field "kind" (.string "any"), field "tests" (.array (tests.map immediateTest))]
+  | .not test => .object [field "kind" (.string "not"), field "test" (immediateTest test)]
 
 private def immediateOperation : Html.Immediate.OperationTemplate → Value
   | .focusCurrent preventScroll => .object [field "kind" (.string "focus"),
@@ -112,6 +115,16 @@ private def immediateOperation : Html.Immediate.OperationTemplate → Value
       field "value" (immediateText text)]
   | .extension name arguments => .object [field "kind" (.string "extension"),
       field "name" (.string name), field "value" (immediateText arguments)]
+  | .preventDefault => .object [field "kind" (.string "preventDefault")]
+  | .stopPropagation immediate => .object [field "kind" (.string "stopPropagation"), field "immediate" (.bool immediate)]
+  | .setTransferData target format value => .object [field "kind" (.string "setTransferData"),
+      field "target" (.string target.name), field "format" (immediateText format), field "value" (immediateText value)]
+  | .clearTransferData target format => .object [field "kind" (.string "clearTransferData"),
+      field "target" (.string target.name), field "format" (format.map immediateText |>.getD .null)]
+  | .setDropEffect effect => .object [field "kind" (.string "setDropEffect"), field "value" (.string effect.name)]
+  | .setDragEffect effect => .object [field "kind" (.string "setDragEffect"), field "value" (.string effect.name)]
+  | .pointerCapture capture => .object [field "kind" (.string "pointerCapture"), field "capture" (.bool capture)]
+  | .sequence operations => .object [field "kind" (.string "sequence"), field "operations" (.array (operations.map immediateOperation))]
 
 private def immediateRule (rule : Html.Immediate.Rule Msg) : Value :=
   .object [field "predicate" (.array (rule.predicate.all.map immediateTest)),
@@ -122,45 +135,16 @@ private def event (path : String) (index : Nat) (binding : Html.EventBinding Msg
   let immediate ← match binding.immediate with
     | .none => pure []
     | .rules rules => pure [field "immediate" (.array (rules.map immediateRule))]
-    | .callback _ => throw "Opaque immediate event selectors cannot be encoded for WebAssembly; use declarative immediate rules"
+    | .callback _ => pure [field "immediateCallback" (.bool true)]
+  let reads := if binding.reads.isEmpty then [] else [field "reads" (Browser.eventReadsValue binding)]
   return .object ([field "binding" (.string (bindingEventAddress path index)),
     field "type" (.string (eventName binding.eventType)),
     field "capture" (.bool (binding.policy.phase == .capture)),
     field "passive" (.bool binding.policy.passive),
     field "preventDefault" (.bool binding.policy.preventDefault),
-    field "propagation" (.string (propagation binding.policy.propagation))] ++ immediate)
+    field "propagation" (.string (propagation binding.policy.propagation))] ++ reads ++ immediate)
 
-private def selection (value : Option Forms.Selection) : Value :=
-  match value with
-  | none => .null
-  | some value => .object [
-      field "start" (.number (toString value.start.value)),
-      field "stop" (.number (toString value.stop.value)),
-      field "direction" (.string <| match value.direction with
-        | .forward => "forward"
-        | .backward => "backward"
-        | .none => "none")]
-
-private def snapshot (value : Forms.Snapshot) : Value :=
-  let (kind, text, checked, options) := match value.draft with
-    | .text text => ("text", text, false, [])
-    | .checked checked => ("checked", "", checked, [])
-    | .options options => ("options", "", false, options)
-  .object [field "kind" (.string kind), field "value" (.string text),
-    field "checked" (.bool checked), field "selectedValues" (.array (options.map Value.string)),
-    field "selection" (selection value.selection),
-    field "composition" (.string <| match value.composition with
-      | .inactive => "inactive"
-      | .active => "active"
-      | .uncertain => "uncertain"),
-    field "capabilities" (.object [
-      field "draft" (.string <| match value.capabilities.draft with
-        | .text => "text"
-        | .native => "native"
-        | .checked => "checked"
-        | .options => "options"
-        | .files => "files"),
-      field "selection" (.string (if value.capabilities.selection then "utf16" else "none"))])]
+private def snapshot := Forms.Snapshot.toValue
 
 private def appendField (value : Value) (entry : String × Value) : Except String Value :=
   match value with
@@ -214,7 +198,8 @@ private def encodeAt (path : String) : Html Msg → Except String Value
       .ok (.object [field "kind" (.string "raw"), field "identity" (.string boundary.identity),
         field "tag" (.string boundary.host.localName), field "namespace" (.string (namespaceUri boundary.host.space)),
         field "attributes" (.array (boundary.attributes.map encodeAttribute)),
-        field "server" (.string (if boundary.server == .placeholder then "placeholder" else "reject")),
+        field "server" (.string (match boundary.server with
+          | .reject => "reject" | .placeholder => "placeholder" | .render => "render")),
         field "raw" (.object [field "mode" (.string mode), field "value" (.string input),
           field "sanitizer" (.string sanitizer)])])
   | .located source content => do
@@ -226,7 +211,8 @@ private def encodeAt (path : String) : Html Msg → Except String Value
   | .control binding content => do
       let content ← encodeAt (bindingChildPath path 0) content
       appendField content <| field "control" (.object [field "binding" (.string (bindingControlAddress path)),
-        field "identity" (.string binding.identity), field "snapshot" (snapshot binding.state.snapshot),
+        field "identity" (.string binding.identity), field "surface" binding.surface.toValue,
+        field "snapshot" (snapshot binding.state.snapshot),
         field "serial" (.string (toString binding.state.lastObservation)),
         field "revision" (.string (toString binding.state.editRevision)),
         field "externalRevision" (.string (toString binding.state.externalRevision)),
@@ -236,6 +222,7 @@ private def encodeAt (path : String) : Html Msg → Except String Value
       let content ← encodeAt (bindingChildPath path 0) content
       appendField content <| field "form" (.object [field "binding" (.string (bindingFormAddress path)),
         field "identity" (.string binding.identity),
+        field "descendants" (.bool binding.descendants),
         field "mode" (.string (if binding.mode == .intercept then "intercept" else "native"))])
 termination_by view => sizeOf view
 decreasing_by
@@ -264,14 +251,9 @@ def buttonTextAndEvent? (value : Value) : Option (String × String) := do
   let .string label ← valueField? "value" textFields | none
   return (label, binding)
 
-private def immediateEncodable : Html.Immediate.Selector Payload Msg → Prop
-  | .callback _ => False
-  | .none | .rules _ => True
-
 private theorem encodeViewValue_singleButton_valid
     (label : String) (binding : Html.EventBinding Msg)
-    (valid : (Html.element ⟨.html, "button"⟩ [] [] [binding] [.text label]).validate = [])
-    (encodable : immediateEncodable binding.immediate) :
+    (valid : (Html.element ⟨.html, "button"⟩ [] [] [binding] [.text label]).validate = []) :
     (encodeViewValue (Html.element ⟨.html, "button"⟩ [] [] [binding] [.text label])).toOption.bind
       buttonTextAndEvent? = some (label, bindingEventAddress "root" 0) := by
   have mapOk {α β : Type} (f : α → β) (value : α) :
@@ -281,7 +263,7 @@ private theorem encodeViewValue_singleButton_valid
   have bindSome {α β : Type} (value : α) (next : α → Option β) :
       (some value).bind next = next value := rfl
   cases immediate : binding.immediate <;>
-    simp_all [immediateEncodable, encodeViewValue, encodeAt, event, field,
+    simp_all [encodeViewValue, encodeAt, event, field,
       buttonTextAndEvent?, valueField?, List.mapIdxM, List.mapIdxM.go, List.attach]
 
 theorem encodeViewValue_singleButton
@@ -292,28 +274,16 @@ theorem encodeViewValue_singleButton
   let view := Html.element ⟨.html, "button"⟩ [] [] [binding] [.text label]
   cases valid : view.validate with
   | nil =>
-      cases immediate : binding.immediate with
-      | none | rules =>
-          have result := encodeViewValue_singleButton_valid label binding valid (by
-            simp [immediateEncodable, immediate])
-          rw [success] at result
-          exact result
-      | callback select =>
-          unfold encodeViewValue at success
-          rw [valid] at success
-          dsimp only at success
-          simp only [LawfulMonad.pure_bind] at success
-          simp [encodeAt, event, immediate, List.mapIdxM, List.mapIdxM.go, List.attach] at success
-          change Except.error _ = Except.ok encoded at success
-          contradiction
+      have result := encodeViewValue_singleButton_valid label binding valid
+      rw [success] at result
+      exact result
   | cons issue rest =>
       unfold encodeViewValue at success
       rw [valid] at success
       change Except.error _ = Except.ok encoded at success
       contradiction
 
-def encodeViewText (view : Html Msg) : Except String String := do
-  let value ← encodeViewValue view
+def serializeViewValue (value : Value) : Except String String := do
   let limits : Codec.Limits := {
     maxDepth := 128
     maxCollection := 262144
@@ -322,5 +292,8 @@ def encodeViewText (view : Html Msg) : Except String String := do
     maxBytes := 67108864
   }
   (Codec.serialize value limits).mapError reprStr
+
+def encodeViewText (view : Html Msg) : Except String String := do
+  serializeViewValue (← encodeViewValue view)
 
 end Web.Wasm

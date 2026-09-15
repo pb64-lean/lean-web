@@ -8,6 +8,7 @@ lean_library(
         "Map.lean",
         "Forms.lean",
         "Immediate.lean",
+        "Pattern.lean",
         "ImmediateTheorems.lean",
         "Model.lean",
         "ModelTheorems.lean",

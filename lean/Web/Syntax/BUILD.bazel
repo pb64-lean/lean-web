@@ -4,15 +4,23 @@ package(default_visibility = ["//visibility:public"])
 
 lean_library(
     name = "Syntax",
-    srcs = ["Component.lean", "Css.lean", "Html.lean", "Syntax.lean"],
+    srcs = ["Component.lean", "Css.lean", "Html.lean", "Syntax.lean", "Tree.lean"],
     strip_module_prefix = "lean/Web",
-    deps = ["//lean/Web/Core", "//lean/Web/Css:Model", "//lean/Web/Html"],
+    deps = ["//lean/Web/Core", "//lean/Web/Css:Model", "//lean/Web/Html", "//lean/Web/Runtime"],
 )
 
 lean_test(
     name = "syntax_test",
     size = "small",
     srcs = ["SyntaxTest.lean"],
+    strip_module_prefix = "lean/Web",
+    deps = [":Syntax"],
+)
+
+lean_test(
+    name = "tree_test",
+    size = "small",
+    srcs = ["TreeTest.lean"],
     strip_module_prefix = "lean/Web",
     deps = [":Syntax"],
 )

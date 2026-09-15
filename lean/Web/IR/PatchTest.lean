@@ -27,7 +27,8 @@ def run : IO Unit := do
       assertEqual "changed attributes" attributes [.text ⟨none, "id"⟩ (some "new")]
       assertEqual "changed properties" properties [.customBoolean "hidden" true]
       match event with
-      | ⟨.click, _, handler, _⟩ => assertEqual "captured handler state" (handler ⟨{}, 0, {}⟩) (some "new")
+      | ⟨.click, _, handler, _, _⟩ =>
+        assertEqual "captured handler state" (handler { facts := {}, button := 0 }) (some "new")
       | _ => throw <| IO.userError "unexpected event"
     | _ => throw <| IO.userError "missing element"
   let initial := cache.initialize ("first", 0)

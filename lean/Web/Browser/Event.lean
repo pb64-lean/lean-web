@@ -15,6 +15,22 @@ structure EventInput where
   data : Option String := none
   compositionData : String := ""
   selection : Option Html.Selection := none
+  eventType : String := ""
+  timestamp : Float := 0
+  pointer : Html.PointerData := { facts := {}, button := 0 }
+  deltaX : Float := 0
+  deltaY : Float := 0
+  deltaZ : Float := 0
+  deltaMode : Nat := 0
+  detail : Codec.Value := .null
+  properties : List (String × Codec.Value) := []
+  clipboard : Option Html.TransferData := none
+  dataTransfer : Option Html.TransferData := none
+  files : List Forms.File := []
+  defaultPrevented : Bool := false
+  checked : Bool := false
+  selected : Bool := false
+  clipboardText : Option String := none
 
 def eventInputEmpty : EventInput := {}
 
@@ -45,21 +61,11 @@ def eventInputSelection (input : EventInput) (start stop : Nat) (direction : Str
 def eventInputComposition (input : EventInput) (data value : String) : EventInput :=
   { input with compositionData := data, value }
 
-def eventName (binding : Html.EventBinding Msg) : String :=
-  match binding.eventType with
-  | .click => "click"
-  | .submit => "submit"
-  | .input => "input"
-  | .beforeInput => "beforeinput"
-  | .change => "change"
-  | .keyDown => "keydown"
-  | .keyUp => "keyup"
-  | .focus => "focus"
-  | .blur => "blur"
-  | .compositionStart => "compositionstart"
-  | .compositionUpdate => "compositionupdate"
-  | .compositionEnd => "compositionend"
-  | .custom name => name
+def eventName (binding : Html.EventBinding Msg) : String := binding.eventType.name
+
+def eventReadsValue (binding : Html.EventBinding Msg) : Codec.Value :=
+  .array (binding.reads.map fun read => .object [
+    ("name", .string read.name), ("path", .array (read.path.map Codec.Value.string))])
 
 def eventPhase (binding : Html.EventBinding Msg) : String :=
   match binding.policy.phase with
@@ -76,15 +82,44 @@ def eventPropagation (binding : Html.EventBinding Msg) : String :=
   | .stop => "stop"
   | .stopImmediate => "stopImmediate"
 
+def EventInput.pointerData (input : EventInput) : Html.PointerData :=
+  { input.pointer with
+    facts := input.facts, button := input.button, modifiers := input.modifiers
+    timestamp := input.timestamp }
+
+def EventInput.wheelData (input : EventInput) : Html.WheelData :=
+  { toPointerData := input.pointerData, deltaX := input.deltaX, deltaY := input.deltaY,
+    deltaZ := input.deltaZ, deltaMode := input.deltaMode }
+
+def EventInput.inputData (input : EventInput) : Html.InputData := {
+  facts := input.facts, value := input.value, inputType := input.inputType
+  data := input.data, composing := input.composing, selection := input.selection
+  files := input.files, checked := input.checked, selected := input.selected
+}
+
 private def eventPayload (input : EventInput) : (eventType : Html.EventType) → eventType.Payload
-  | .click => ⟨input.facts, input.button, input.modifiers⟩
+  | .click | .doubleClick | .contextMenu
+  | .mouseDown | .mouseUp | .mouseMove | .mouseEnter | .mouseLeave | .mouseOver | .mouseOut
+  | .pointerDown | .pointerUp | .pointerMove | .pointerEnter | .pointerLeave | .pointerOver | .pointerOut
+  | .pointerCancel | .gotPointerCapture | .lostPointerCapture => input.pointerData
+  | .wheel => input.wheelData
+  | .dragStart | .drag | .dragEnd | .dragEnter | .dragLeave | .dragOver | .drop =>
+      { toPointerData := input.pointerData, dataTransfer := input.dataTransfer }
+  | .copy | .cut | .paste => ⟨input.facts, input.clipboard⟩
   | .input | .beforeInput | .change =>
-      ⟨input.facts, input.value, input.inputType, input.data, input.composing, input.selection⟩
+      input.inputData
   | .keyDown | .keyUp =>
       ⟨input.facts, input.key, input.code, input.repeating, input.composing, input.modifiers⟩
   | .compositionStart | .compositionUpdate | .compositionEnd =>
       ⟨input.facts, input.compositionData, input.value⟩
-  | .submit | .focus | .blur | .custom _ => input.facts
+  | .submit | .focus | .blur => input.facts
+  | .custom _ => {
+      toEventFacts := input.facts, eventType := input.eventType, timestamp := input.timestamp
+      detail := input.detail, properties := input.properties, pointer := input.pointerData, wheel := input.wheelData,
+      clipboard := input.clipboard, dataTransfer := input.dataTransfer, files := input.files,
+      input := input.inputData,
+      keyboard := ⟨input.facts, input.key, input.code, input.repeating, input.composing, input.modifiers⟩,
+      defaultPrevented := input.defaultPrevented }
 
 def eventMessages (binding : Html.EventBinding Msg) (input : EventInput) : Array Msg :=
   (binding.handle (eventPayload input binding.eventType)).toArray
@@ -141,34 +176,7 @@ def eventImmediateAt (binding : Html.EventBinding Msg) (input : EventInput) (ind
       if actual == index then .ok request else .error "Immediate event rule does not match the browser selection"
   | none => .error "Immediate event has no matching declarative rule"
 
-def immediateKind (request : Html.Immediate.Request Msg) : String :=
-  match request.operation with
-  | .focus .. => "focus"
-  | .openWindow .. => "openWindow"
-  | .writeClipboard .. => "writeClipboard"
-  | .extension .. => "extension"
-
-def immediateTarget (request : Html.Immediate.Request Msg) : String :=
-  match request.operation with
-  | .focus .current _ => "current"
-  | .focus (.id _) _ => "id"
-  | _ => ""
-
-def immediateValue (request : Html.Immediate.Request Msg) : String :=
-  match request.operation with
-  | .focus (.id value) _ | .openWindow value | .writeClipboard value => value
-  | .extension _ args => args
-  | _ => ""
-
-def immediateName (request : Html.Immediate.Request Msg) : String :=
-  match request.operation with
-  | .extension name _ => name
-  | _ => ""
-
-def immediatePreventScroll (request : Html.Immediate.Request Msg) : Bool :=
-  match request.operation with
-  | .focus _ value => value
-  | _ => false
+def immediateOperationValue (request : Html.Immediate.Request Msg) : Codec.Value := request.operation.toValue
 
 def immediateSuccess (request : Html.Immediate.Request Msg) (value : String) : Array Msg :=
   (request.success value).toArray

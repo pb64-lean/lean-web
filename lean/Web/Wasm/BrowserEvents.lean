@@ -1,39 +1,59 @@
 import Wasm.Effect
+import Browser.EventCodec
 
 namespace Web.Wasm.Browser.Events
 
-structure Target where
-  value : Option String := none
-  checked : Option Bool := none
-  selectedIndex : Option String := none
-  deriving BEq, Repr
+abbrev Snapshot := Web.Browser.EventInput
 
-structure Snapshot where
-  eventType : String
-  bubbles : Bool
-  cancelable : Bool
-  defaultPrevented : Bool
-  timeStamp : String
-  target : Option Target := none
-  key : Option String := none
-  code : Option String := none
-  inputType : Option String := none
-  data : Option String := none
-  pointerType : Option String := none
-  repeated : Option Bool := none
-  altKey : Option Bool := none
-  controlKey : Option Bool := none
-  metaKey : Option Bool := none
-  shiftKey : Option Bool := none
-  composing : Option Bool := none
-  button : Option String := none
-  buttons : Option String := none
-  clientX : Option String := none
-  clientY : Option String := none
-  deltaX : Option String := none
-  deltaY : Option String := none
-  detail : Option String := none
-  deriving BEq, Repr
+namespace Snapshot
+
+def decode (source : String) : Except String Snapshot := do
+  let value ← Web.Codec.parse source |>.mapError reprStr
+  Web.Browser.EventInput.decode value
+
+end Snapshot
+
+structure Rectangle where
+  x : Float
+  y : Float
+  width : Float
+  height : Float
+  top : Float
+  right : Float
+  bottom : Float
+  left : Float
+  deriving Repr
+
+structure BoxSize where
+  inlineSize : Float
+  blockSize : Float
+  deriving Repr
+
+structure MediaQuerySnapshot where
+  «matches» : Bool
+  media : String
+  deriving Repr
+
+structure ResizeSnapshot where
+  contentRect : Rectangle
+  contentBoxSize : Array BoxSize
+  borderBoxSize : Array BoxSize
+  devicePixelContentBoxSize : Array BoxSize
+  deriving Repr
+
+structure IntersectionSnapshot where
+  time : Float
+  isIntersecting : Bool
+  intersectionRatio : Float
+  boundingClientRect : Rectangle
+  intersectionRect : Rectangle
+  rootBounds : Option Rectangle
+  deriving Repr
+
+inductive WebSocketEvent where
+  | opened (socket : LeanWasm.Browser.Handle) (protocol : String)
+  | message (data : LeanWasm.Browser.SocketData)
+  | closed (code : UInt16) (reason : String) (wasClean : Bool)
 
 inductive SourceTarget where
   | element (selector : String)
@@ -41,114 +61,137 @@ inductive SourceTarget where
   | window
   deriving BEq, Repr
 
-structure Source where
-  target : SourceTarget
-  eventType : String
-  options : LeanWasm.Application.EventOptions := {}
+inductive Source where
+  | event (target : SourceTarget) (eventType : String) (options : LeanWasm.Application.EventOptions := {})
+  | mediaQuery (query : String)
+  | resize (selector : String) (box : LeanWasm.Application.ResizeBox := .content)
+  | intersection (selector : String) (rootSelector : Option String := none)
+      (rootMargin : String := "0px") (thresholds : Array Float := #[0])
+  | webSocket (url : String) (protocols : Array String := #[])
+  | extension (name payload : String)
   deriving BEq, Repr
+
+def Source.Result : Source → Type
+  | .event .. => Snapshot
+  | .mediaQuery _ => MediaQuerySnapshot
+  | .resize .. => ResizeSnapshot
+  | .intersection .. => IntersectionSnapshot
+  | .webSocket .. => WebSocketEvent
+  | .extension .. => String
 
 def effects : EffectSig where
   Operation := Source
-  Result _ := Snapshot
+  Result := Source.Result
   Error _ := String
-
-private abbrev Members := Array (String × LeanWasm.Json.Value)
-
-private def members : LeanWasm.Json.Value → Except String Members
-  | .object fields => pure fields
-  | _ => throw "A browser event snapshot must be an object"
-
-private def optional (fields : Members) (name : String) : Except String (Option LeanWasm.Json.Value) :=
-  match fields.filter (fun field => field.1 == name) with
-  | #[] => pure none
-  | #[(_, value)] => pure (some value)
-  | _ => throw s!"Browser event snapshot field {name} occurs more than once"
-
-private def required (fields : Members) (name : String) : Except String LeanWasm.Json.Value := do
-  let some value ← optional fields name
-    | throw s!"Browser event snapshot requires field {name}"
-  pure value
-
-private def text : LeanWasm.Json.Value → Except String String
-  | .string value => pure value
-  | _ => throw "Browser event snapshot field must be text"
-
-private def boolean : LeanWasm.Json.Value → Except String Bool
-  | .bool value => pure value
-  | _ => throw "Browser event snapshot field must be boolean"
-
-private def number : LeanWasm.Json.Value → Except String String
-  | .number value => pure value
-  | _ => throw "Browser event snapshot field must be numeric"
-
-private def optionalAs (fields : Members) (name : String)
-    (decode : LeanWasm.Json.Value → Except String α) : Except String (Option α) := do
-  match ← optional fields name with
-  | none => pure none
-  | some value => some <$> decode value
-
-private def decodeTarget (value : LeanWasm.Json.Value) : Except String Target := do
-  let fields ← members value
-  return {
-    value := ← optionalAs fields "value" text
-    checked := ← optionalAs fields "checked" boolean
-    selectedIndex := ← optionalAs fields "selectedIndex" number
-  }
-
-def Snapshot.decode (source : String) : Except String Snapshot := do
-  let fields ← members (← LeanWasm.Json.Parser.parse source)
-  return {
-    eventType := ← text (← required fields "type")
-    bubbles := ← boolean (← required fields "bubbles")
-    cancelable := ← boolean (← required fields "cancelable")
-    defaultPrevented := ← boolean (← required fields "defaultPrevented")
-    timeStamp := ← number (← required fields "timeStamp")
-    target := ← optionalAs fields "target" decodeTarget
-    key := ← optionalAs fields "key" text
-    code := ← optionalAs fields "code" text
-    inputType := ← optionalAs fields "inputType" text
-    data := ← optionalAs fields "data" text
-    pointerType := ← optionalAs fields "pointerType" text
-    repeated := ← optionalAs fields "repeat" boolean
-    altKey := ← optionalAs fields "altKey" boolean
-    controlKey := ← optionalAs fields "ctrlKey" boolean
-    metaKey := ← optionalAs fields "metaKey" boolean
-    shiftKey := ← optionalAs fields "shiftKey" boolean
-    composing := ← optionalAs fields "isComposing" boolean
-    button := ← optionalAs fields "button" number
-    buttons := ← optionalAs fields "buttons" number
-    clientX := ← optionalAs fields "clientX" number
-    clientY := ← optionalAs fields "clientY" number
-    deltaX := ← optionalAs fields "deltaX" number
-    deltaY := ← optionalAs fields "deltaY" number
-    detail := ← optionalAs fields "detail" number
-  }
 
 private def selector : SourceTarget → String
   | .element value => value
   | .document => LeanWasm.Application.Subscription.documentSelector
   | .window => LeanWasm.Application.Subscription.windowSelector
 
+def Source.host : Source → LeanWasm.Application.SubscriptionSource
+  | .event target eventType options => .dom (selector target) eventType options
+  | .mediaQuery query => .mediaQuery query
+  | .resize selector box => .resize selector box
+  | .intersection selector root margin thresholds => .intersection selector root margin thresholds
+  | .webSocket url protocols => .webSocket url protocols
+  | .extension name payload => .extension name payload
+
+private def number (value : Lean.Json) : Except String Float := do
+  let value := (← value.getNum?).toFloat
+  unless value.isFinite do throw "Subscription geometry must be finite"
+  pure value
+
+private def field (value : Lean.Json) (name : String) := value.getObjVal? name
+
+private def rectangle (value : Lean.Json) : Except String Rectangle := do
+  return {
+    x := ← number (← field value "x"), y := ← number (← field value "y"),
+    width := ← number (← field value "width"), height := ← number (← field value "height"),
+    top := ← number (← field value "top"), right := ← number (← field value "right"),
+    bottom := ← number (← field value "bottom"), left := ← number (← field value "left") }
+
+private def boxSizes (value : Lean.Json) : Except String (Array BoxSize) := do
+  (← value.getArr?).mapM fun value => do
+    return { inlineSize := ← number (← field value "inlineSize"), blockSize := ← number (← field value "blockSize") }
+
+private def webSocketEvent (value : Lean.Json) (attachments : Option (Array ByteArray)) : Except String WebSocketEvent := do
+  match ← (← field value "kind").getStr? with
+  | "open" =>
+    let socket ← field value "socket"
+    let slot ← (← field socket "slot").getNat?
+    let generation ← (← field socket "generation").getNat?
+    unless slot ≤ 4294967295 && generation ≤ 4294967295 do throw "Invalid WebSocket handle"
+    return .opened ⟨slot.toUInt32, generation.toUInt32⟩ (← (← field value "protocol").getStr?)
+  | "message" =>
+    let data ← field value "data"
+    let payload ← field data "value"
+    match ← (← field data "kind").getStr? with
+    | "text" => return .message (.text (← payload.getStr?))
+    | "bytes" =>
+      let bytes ← match attachments with
+        | none => LeanWasm.Browser.Wire.decodeBase64Url (← payload.getStr?)
+        | some attachments => LeanWasm.Packet.bytes (← LeanWasm.Json.Parser.parse payload.compress) attachments
+      return .message (.bytes bytes)
+    | _ => throw "Invalid WebSocket data kind"
+  | "close" =>
+    let code ← (← field value "code").getNat?
+    unless code ≤ 65535 do throw "Invalid WebSocket close code"
+    return .closed code.toUInt16 (← (← field value "reason").getStr?) (← (← field value "wasClean").getBool?)
+  | _ => throw "Invalid WebSocket event kind"
+
+private def payloadText (source : Source) (payload : LeanWasm.Application.EventPayload) : Except String String :=
+  match source with
+  | .webSocket .. => LeanWasm.Application.Codec.rawJson.decode payload.source
+  | _ => LeanWasm.Application.Codec.rawJson.decodePayload payload.source payload.attachments
+
+def Source.decode (source : Source) (payload : LeanWasm.Application.EventPayload) : Except String source.Result := do
+  let sourceText ← payloadText source payload
+  let value ← Lean.Json.parse sourceText
+  match source with
+  | .event .. => Snapshot.decode sourceText
+  | .mediaQuery _ => return { «matches» := ← (← field value "matches").getBool?, media := ← (← field value "media").getStr? }
+  | .resize .. => return {
+      contentRect := ← rectangle (← field value "contentRect"),
+      contentBoxSize := ← boxSizes (← field value "contentBoxSize"),
+      borderBoxSize := ← boxSizes (← field value "borderBoxSize"),
+      devicePixelContentBoxSize := ← boxSizes (← field value "devicePixelContentBoxSize") }
+  | .intersection .. =>
+    let bounds ← field value "rootBounds"
+    return {
+      time := ← number (← field value "time"), isIntersecting := ← (← field value "isIntersecting").getBool?,
+      intersectionRatio := ← number (← field value "intersectionRatio"),
+      boundingClientRect := ← rectangle (← field value "boundingClientRect"),
+      intersectionRect := ← rectangle (← field value "intersectionRect"),
+      rootBounds := ← if bounds == .null then pure none else some <$> rectangle bounds }
+  | .webSocket .. => webSocketEvent value payload.attachments
+  | .extension .. => pure sourceText
+
 def interpreter : EffectInterpreter effects where
   task _ := throw "Browser events are subscription sources"
   subscription operation := return {
-    selector := selector operation.target
-    eventType := operation.eventType
-    options := operation.options
-    decode := fun source => return .ok (← Snapshot.decode source)
+    source := operation.host
+    decode := fun
+      | .ok source => return .ok (← operation.decode source)
+      | .error error => return .error error.message
   }
 
-def element (selector eventType : String)
-    (options : LeanWasm.Application.EventOptions := {}) : Source :=
-  { target := .element selector, eventType, options }
+def element (selector eventType : String) (options : LeanWasm.Application.EventOptions := {}) : Source :=
+  .event (.element selector) eventType options
 
 def document (eventType : String) (options : LeanWasm.Application.EventOptions := {}) : Source :=
-  { target := .document, eventType, options }
+  .event .document eventType options
 
 def window (eventType : String) (options : LeanWasm.Application.EventOptions := {}) : Source :=
-  { target := .window, eventType, options }
+  .event .window eventType options
 
-def subscribe (source : Source) (success : Snapshot → Msg) (failure : String → Msg) :
+def mediaQuery := Source.mediaQuery
+def resize := Source.resize
+def intersection := Source.intersection
+def webSocket := Source.webSocket
+def extension := Source.extension
+
+def subscribe (source : Source) (success : source.Result → Msg) (failure : String → Msg) :
     Subscription effects Msg :=
   { operation := source, success, failure }
 

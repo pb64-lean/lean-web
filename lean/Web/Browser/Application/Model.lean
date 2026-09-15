@@ -1,4 +1,4 @@
-import Init
+import Route.Policy
 
 namespace Web.Browser.Application
 
@@ -76,7 +76,7 @@ structure Presentation where
 structure Description (Props State Msg Output : Type) where
   host : String
   props : Environment → Props
-  route : String → Bool
+  routes : Route.Policy := .any
   routeFocus : String := ""
   preferenceKeys : Array String := #[]
   restorePreference : String → Option String → Array Msg := fun _ _ => #[]
@@ -97,7 +97,7 @@ def keyboard (key : String) (control metaKey alt shift editing composing repeate
 
 def host (app : Description Props State Msg Output) : String := app.host
 def props (app : Description Props State Msg Output) (value : Environment) : Props := app.props value
-def route (app : Description Props State Msg Output) (value : String) : Bool := app.route value
+def route (app : Description Props State Msg Output) (value : String) : Bool := app.routes.accepts value
 def routeFocus (app : Description Props State Msg Output) : String := app.routeFocus
 def preferenceKeys (app : Description Props State Msg Output) : Array String := app.preferenceKeys
 def restorePreference (app : Description Props State Msg Output) (key : String) (values : Array String) : Array Msg :=

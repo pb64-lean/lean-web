@@ -259,3 +259,15 @@ test("startup, serialization, and stale owners fail explicitly without retained 
     pool.dispose();
   }
 });
+
+test("worker session IDs do not require secure-context randomUUID", () => {
+  const own = Object.getOwnPropertyDescriptor(globalThis.crypto, "randomUUID");
+  Object.defineProperty(globalThis.crypto, "randomUUID", {value: undefined, configurable: true});
+  try {
+    const {pool} = fixture({sessionPrefix: undefined});
+    pool.dispose();
+  } finally {
+    if (own) Object.defineProperty(globalThis.crypto, "randomUUID", own);
+    else Reflect.deleteProperty(globalThis.crypto, "randomUUID");
+  }
+});

@@ -20,6 +20,29 @@ const configurations = [
 ] as const;
 
 for (const { engine, directory, execution } of configurations) {
+  for (const failure of ["mount", "update"]) {
+    test(`${engine}: Lean recovers ${failure} failure on ${execution}`, { timeout: 90000 }, async t => {
+      const server = await serveStatic(new URL(directory, import.meta.url));
+      t.after(() => server.close());
+      const browser = await tools[engine].launch({ headless: true });
+      t.after(() => browser.close());
+      const page = await browser.newPage();
+      page.setDefaultTimeout(20000);
+      const errors: string[] = [];
+      page.on("pageerror", error => errors.push(error.message));
+      page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
+      await page.goto(`${server.url}/?failure=${failure}`);
+      if (failure === "update") {
+        await page.locator("#adapter-title").filter({ hasText: /^Picker 0$/ }).waitFor();
+        await page.locator("#advance").click();
+      }
+      await page.locator("#failure").filter({ hasText: new RegExp(`^Picker ${failure} failed$`) }).waitFor();
+      await page.locator("#removed").waitFor();
+      await page.locator("#advance").click();
+      await page.locator("#version").filter({ hasText: failure === "mount" ? /^1$/ : /^2$/ }).waitFor();
+      assert.deepEqual(errors, []);
+    });
+  }
   test(`${engine}: typed foreign callbacks on ${execution}`, { timeout: 90000 }, async t => {
     const server = await serveStatic(new URL(directory, import.meta.url));
     t.after(() => server.close());

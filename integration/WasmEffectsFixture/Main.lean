@@ -49,6 +49,19 @@ structure Model where
   staleCompletions : Nat := 0
   raceObserved : Bool := false
   error : String := ""
+  mediaMatches : Bool := false
+  resizeWidth : Nat := 0
+  boxWidth : Nat := 120
+  intersectionVisible : Bool := false
+  pushMessages : Nat := 0
+  setupFailures : Nat := 0
+  conditionalVisible : Bool := true
+  conditionalEvents : Nat := 0
+  conditionalEffect : Bool := false
+  socket : Option LeanWasm.Browser.Handle := none
+  socketText : String := ""
+  socketBytes : Nat := 0
+  socketClosed : Bool := false
 
 inductive Msg where
   | clockReady
@@ -73,6 +86,17 @@ inductive Msg where
   | edit (input : Forms.Input)
   | navigate (path : String)
   | failed (message : String)
+  | media (value : Wasm.Browser.Events.MediaQuerySnapshot)
+  | resize (value : Wasm.Browser.Events.ResizeSnapshot)
+  | intersection (value : Wasm.Browser.Events.IntersectionSnapshot)
+  | push (payload : String)
+  | socket (value : Wasm.Browser.Events.WebSocketEvent)
+  | socketSent
+  | setupFailed
+  | toggleConditional
+  | conditionalEvent
+  | conditionalEffect
+  | widen
 
 inductive Output where
   | navigate (path : String)
@@ -103,10 +127,16 @@ private def eventSubscription (source : Web.Wasm.Browser.Events.Source) (message
   (Web.Wasm.Browser.Events.subscribe source (fun _ => message) .failed).right
 
 private def onceDirective : Directive effects Msg := .setSubscription ⟨"once"⟩
-  (eventSubscription { Web.Wasm.Browser.Events.element "#observed" "fixture-once" with
-    options := { once := true } } .onceEvent)
+  (eventSubscription (Web.Wasm.Browser.Events.element "#observed" "fixture-once" { once := true }) .onceEvent)
 
 private def activation : Plan effects Msg := ⟨[
+  .setSubscription ⟨"media"⟩ ((Wasm.Browser.Events.subscribe (.mediaQuery "(min-width: 1000px)") .media .failed).right),
+  .setSubscription ⟨"resize"⟩ ((Wasm.Browser.Events.subscribe (.resize "#geometry-target") .resize .failed).right),
+  .setSubscription ⟨"intersection"⟩ ((Wasm.Browser.Events.subscribe (.intersection "#geometry-target") .intersection .failed).right),
+  .setSubscription ⟨"push"⟩ ((Wasm.Browser.Events.subscribe (.extension "fixture.push" "null") .push .failed).right),
+  .setSubscription ⟨"socket"⟩ ((Wasm.Browser.Events.subscribe (.webSocket "/fixture-websocket") .socket .failed).right),
+  .setSubscription ⟨"missing"⟩ ((Wasm.Browser.Events.subscribe (Wasm.Browser.Events.element "#absent" "click") (fun _ => .increment) (fun _ => .setupFailed)).right),
+  .setSubscription ⟨"conditional"⟩ ((Wasm.Browser.Events.subscribe (Wasm.Browser.Events.element "#conditional-target" "fixture") (fun _ => .conditionalEvent) (fun _ => .setupFailed)).right),
   onceDirective,
   .start ⟨"clock"⟩ { task := clock },
   .start ⟨"host-title"⟩ { task :=
@@ -114,7 +144,7 @@ private def activation : Plan effects Msg := ⟨[
       name := "fixture.documentTitle"
       input := LeanWasm.Application.Codec.unit
       output := LeanWasm.Application.Codec.json String
-    } : Wasm.Browser.Extension Unit String).call () |>.bind fun result =>
+    } : Wasm.Browser.Extension Unit String).callText () |>.bind fun result =>
       .pure <| match result with
       | .ok title => .hostTitle title
       | .error error => .failed error.message).left },
@@ -145,6 +175,20 @@ private def view (environment : Wasm.Application.Environment) (model : Model) : 
     (fun info => if info.execution == .worker then "worker" else "main") |>.getD "missing"
   html! main [id := "fixture", attr "data-runtime" := execution] {
     h1 { "Generic Wasm effects" },
+    output [id := "media-matches"] { {Html.text (toString model.mediaMatches)} },
+    output [id := "resize-width"] { {Html.text (toString model.resizeWidth)} },
+    output [id := "intersection-visible"] { {Html.text (toString model.intersectionVisible)} },
+    output [id := "push-messages"] { {Html.text (toString model.pushMessages)} },
+    output [id := "setup-failures"] { {Html.text (toString model.setupFailures)} },
+    output [id := "conditional-events"] { {Html.text (toString model.conditionalEvents)} },
+    output [id := "conditional-effect"] { {Html.text (toString model.conditionalEffect)} },
+    output [id := "socket-text"] { {Html.text model.socketText} },
+    output [id := "socket-bytes"] { {Html.text (toString model.socketBytes)} },
+    output [id := "socket-closed"] { {Html.text (toString model.socketClosed)} },
+    div [id := "geometry-target", attr "class" := if model.boxWidth == 240 then "geometry wide" else "geometry"] { "Observed geometry" },
+    {if model.conditionalVisible then html! div [id := "conditional-target"] { "Conditional target" } else Html.text ""},
+    {button "toggle-conditional" "Toggle conditional target" .toggleConditional},
+    {button "widen" "Widen observed box" .widen},
     output [id := "path"] { {Html.text model.path} },
     output [id := "clock-ready"] { {Html.text (toString model.clockReady)} },
     output [id := "host-title"] { {Html.text model.hostTitle} },
@@ -193,6 +237,36 @@ private def view (environment : Wasm.Application.Environment) (model : Model) : 
 
 private def update (_ : Wasm.Application.Environment) (model : Model) : Msg →
     Step effects Model Msg Output
+  | .media value => .stay { model with mediaMatches := value.«matches» }
+  | .resize value => .stay { model with resizeWidth := value.contentRect.width.toUInt64.toNat }
+  | .intersection value => .stay { model with intersectionVisible := value.isIntersecting }
+  | .push payload => match LeanWasm.Application.Codec.json Nat |>.decode payload with
+      | .ok count => .stay { model with pushMessages := count }
+      | .error message => .stay { model with error := message }
+  | .setupFailed => .stay { model with setupFailures := model.setupFailures + 1 }
+  | .toggleConditional => {
+      state := { model with conditionalVisible := !model.conditionalVisible }
+      plan := .single (.start ⟨"conditional-effect"⟩ { task := delayed 1 .conditionalEffect }) }
+  | .conditionalEvent => .stay { model with conditionalEvents := model.conditionalEvents + 1 }
+  | .conditionalEffect => .stay { model with conditionalEffect := true }
+  | .widen => .stay { model with boxWidth := 240 }
+  | .socketSent => .stay model
+  | .socket value =>
+    let run := fun (task : Task Wasm.Browser.effects (Except LeanWasm.Browser.HostError Unit)) =>
+      (task.bind fun result => .pure <| match result with | .ok _ => .socketSent | .error error => .failed error.message).left
+    match value with
+    | .opened handle _ => {
+        state := { model with socket := some handle }
+        plan := .single (.start ⟨"socket-send"⟩ { task := run (Wasm.Browser.webSocketSend handle (.text "Lean socket")) }) }
+    | .message (.text text) => {
+        state := { model with socketText := text }
+        plan := model.socket.elim .empty fun handle => .single (.start ⟨"socket-send"⟩ {
+          task := run (Wasm.Browser.webSocketSend handle (.bytes (ByteArray.mk #[0, 127, 255]))) }) }
+    | .message (.bytes bytes) => {
+        state := { model with socketBytes := bytes.size }
+        plan := model.socket.elim .empty fun handle => .single (.start ⟨"socket-close"⟩ {
+          task := run (Wasm.Browser.webSocketClose handle 1000 "done") }) }
+    | .closed _ _ _ => .stay { model with socketClosed := true }
   | .clockReady => {
       state := { model with clockReady := true }
       outputs := List.replicate 1025 .configurationBoundary
@@ -207,7 +281,14 @@ private def update (_ : Wasm.Application.Environment) (model : Model) : Msg →
   | .removeSubscriptions => { state := { model with subscriptionsActive := false }, plan := ⟨[
       .removeSubscription ⟨"element"⟩,
       .removeSubscription ⟨"document"⟩,
-      .removeSubscription ⟨"window"⟩
+      .removeSubscription ⟨"window"⟩,
+      .removeSubscription ⟨"media"⟩,
+      .removeSubscription ⟨"resize"⟩,
+      .removeSubscription ⟨"intersection"⟩,
+      .removeSubscription ⟨"push"⟩,
+      .removeSubscription ⟨"socket"⟩,
+      .removeSubscription ⟨"conditional"⟩,
+      .removeSubscription ⟨"missing"⟩
     ]⟩ }
   | .elementEvent => .stay { model with elementEvents := model.elementEvents + 1 }
   | .documentEvent => .stay { model with documentEvents := model.documentEvents + 1 }
@@ -265,7 +346,7 @@ def application : Browser.Application.Description Wasm.Application.Environment
     month := environment.month
     day := environment.day
   }
-  route := routes.accepts
+  routes := routes
   presentation _ := { title := "Generic Wasm effects" }
   keyboardRules state := #[{
     pattern := { keys := #["F8"], editing := some false }
@@ -282,7 +363,6 @@ def settings : Wasm.Application.Settings effects Wasm.Application.Environment Mo
   component := component
   interpreter := Wasm.EffectInterpreter.sum Wasm.Browser.interpreter Wasm.Browser.Events.interpreter
   application := application
-  routes := routes
   props := id
   maxOutputsPerFrame := 1030
 } : Wasm.Application.Settings effects Wasm.Application.Environment Model Msg Output).withRouter router

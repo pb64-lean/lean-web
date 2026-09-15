@@ -15,7 +15,7 @@ private def retained {before after : Html.Tree Msg} : Patch Msg before after →
 
 private def handlers (cache : KeyedCache row) : List String :=
   cache.children.filterMap fun (_, tree) => match tree with
-    | .element _ _ _ [⟨.click, _, handler, _⟩] _ => handler ⟨{}, 0, {}⟩
+    | .element _ _ _ [⟨.click, _, handler, _, _⟩] _ => handler { facts := {}, button := 0 }
     | _ => none
 
 def run : IO Unit := do

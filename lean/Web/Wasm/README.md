@@ -20,7 +20,7 @@ def application : Web.Browser.Application.Description Props
     (Web.ComponentState Props Model) Msg Output where
   host := "#app"
   props := propsFromEnvironment
-  route := routes.accepts
+  routes := routes
   presentation := present
   output := handleOutput
 
@@ -29,7 +29,6 @@ def settings : Web.Wasm.Application.Settings Web.Wasm.Browser.effects
   component := component
   interpreter := Web.Wasm.Browser.interpreter
   application := application
-  routes := routes
 
 end Example
 ```
@@ -37,6 +36,13 @@ end Example
 Use `Web.Wasm.Browser` tasks for facilities such as timers, storage, `fetch`,
 random bytes, and scoped DOM handles. `Web.Wasm.Http.interpreter` adapts the
 framework's higher-level `Web.Http` requests to the browser fetch provider.
+`Web.Wasm.Route.interpreter` runs `Web.Route.navigationEffects` on the application's
+router, including push/replace navigation, fragments, current location, and scoped
+location subscriptions. When a component subscribes with `Web.Route.locationChanges`,
+call `Web.Route.navigationCommitted location.sequence` after updating its state to
+commit history and restore focus/scroll. Without a location subscription, the
+application commits after receiving its route props. Generated applications supply
+the navigation host module automatically.
 Every `Web.Wasm.Browser` host call used by the application must also be allowed
 by the build's `capabilities` list.
 
@@ -59,6 +65,30 @@ subscription sources; add and remove them through the component's
 `Directive.setSubscription` and `Directive.removeSubscription` values. The
 [`WasmEffectsFixture`](../../../integration/WasmEffectsFixture/Main.lean) shows
 timer cancellation, subscriptions, and a combined interpreter.
+
+An HTML event binding can request additional browser properties by name. Paths
+start at the dispatched event; `.target` and `.currentTarget` select common
+sources:
+
+```lean
+{ eventType := .custom "scroll"
+  reads := [.target "top" "scrollTop"]
+  handle := fun event => (event.property? "top").map Msg.scrolled }
+```
+
+`CustomData.properties` contains the copied JSON values. Property reads happen
+during browser event dispatch, before messages reach Lean. The
+[`WasmEventReadsFixture`](../../../integration/WasmEventReadsFixture/Main.lean)
+uses scroll positions, media state, and nested custom-event values with both
+worker and main-thread execution.
+
+`Html.Immediate.Selector.callback` supports arbitrary pure Lean selectors when
+`execution = "main"`. Selection runs during the native browser event against the
+retained binding for the displayed view. Its result handler uses that same
+binding when the browser operation completes. Worker execution supports
+`.rules` and reports an unsupported profile for `.callback`. The
+[`WasmCallbackFixture`](../../../integration/WasmCallbackFixture/Main.lean)
+shows arithmetic input validation and state-dependent drag and clipboard data.
 
 The public `wasm_application` macro generates the resident Lean dispatcher,
 compiles it with the Lean runtime, creates the browser entry, and assembles the

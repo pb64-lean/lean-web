@@ -116,7 +116,34 @@ def planChecks : IO Unit := do
   assertEqual "subscription configuration includes operation inputs"
     (subscription.sameConfiguration changed) false
 
+def effectful : Component effects Unit Nat Message Unit Nat where
+  init _ := 0
+  activate _ _ := .single (.start (key "load") { start with resources := .component })
+  receive _ _ state := { state, plan := .single (.setSubscription (key "updates") subscription) }
+  update _ state _ := { state := state + 1, plan := .single (.start (key "load") start) }
+  view _ state := state
+
 def componentChecks : IO Unit := do
+  let lifted : Component (effects.sum effects) Unit Nat Message Unit Nat := effectful.left
+  let interpreter : (effects.sum effects).Handler := fun op => match op with
+    | .inl operation => (handle operation []).1
+    | .inr _ => .error "Unexpected effect branch"
+  match (lifted.activate () 0).directives with
+  | [.start operation task] =>
+      assertEqual "component lift preserves task identity" operation (key "load")
+      assertEqual "component lift preserves resource owner" task.resources .component
+      assertEqual "component lift executes typed continuations" (task.task.run 3 interpreter)
+        (some (.finished "18"))
+      assertEqual "component lift preserves cancellation message" task.cancelled (some .cancelled)
+  | _ => throw (IO.userError "Missing lifted activation")
+  match (lifted.receive () () 4).plan.directives with
+  | [.setSubscription _ value] =>
+      let result := match interpreter value.operation with
+        | .ok result => value.success result
+        | .error error => value.failure error
+      assertEqual "component lift routes subscription outcomes" result (.finished "7")
+  | _ => throw (IO.userError "Missing lifted subscription")
+  assertEqual "component lift preserves state transitions" (lifted.update () 4 .cancelled).state 5
   assertEqual "component initializes state independently" (counter.init 10) 0
   assertEqual "startup defaults to empty plan" (counter.activate 10 0).keys []
   assertEqual "props reduction clamps owned state" (counter.receive 10 3 8).state 3

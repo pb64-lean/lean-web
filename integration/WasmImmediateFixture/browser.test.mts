@@ -70,6 +70,37 @@ for (const { engine, directory, execution } of configurations) {
       assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "copied:true:0");
     }
 
+    await page.locator("#digits").pressSequentially("1a2");
+    await page.locator("#messages").filter({ hasText: /rejected:ok/ }).waitFor();
+    assert.equal(await page.locator("#digits").inputValue(), "12");
+    await page.locator("#digits").press("Backspace");
+    assert.equal(await page.locator("#digits").inputValue(), "1", "Deletion with no inserted data remains available");
+    const compositionDefault = await page.locator("#digits").evaluate(node => {
+      const event = new InputEvent("beforeinput", { bubbles: true, cancelable: false,
+        inputType: "insertCompositionText", data: "🦀", isComposing: true });
+      return node.dispatchEvent(event) && !event.defaultPrevented;
+    });
+    assert.equal(compositionDefault, true, "Noncancelable composition input is not rejected by the insertion filter");
+
+    await page.locator("#capture").click();
+    await page.locator("#messages").filter({ hasText: /pointer-captured/ }).waitFor();
+
+    await page.locator("#drag-source").dragTo(page.locator("#drop-target"));
+    await page.locator("#messages").filter({ hasText: /dropped:resource\/42/ }).waitFor();
+    assert.match((await page.locator("#messages").textContent())!, /drag:ok/);
+
+    if (engine === "chromium") {
+      await page.locator("#copy-event").selectText();
+      await page.locator("#copy-event").press("Control+c");
+      await page.locator("#messages").filter({ hasText: /copy-event:ok/ }).waitFor();
+      assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "custom clipboard");
+    }
+
+    await page.locator("#checkbox").check();
+    await page.locator("#messages").filter({ hasText: /checked:true$/ }).waitFor();
+    await page.locator("#checkbox").uncheck();
+    await page.locator("#messages").filter({ hasText: /checked:false$/ }).waitFor();
+
     assert.deepEqual(pageErrors, []);
     assert.deepEqual(await Promise.all(consoleErrors), []);
     assert.deepEqual(requestFailures, []);

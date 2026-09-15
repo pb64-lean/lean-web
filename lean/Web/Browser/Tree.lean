@@ -19,10 +19,7 @@ def ownershipScopes (owners : Runtime.Ownership) : Array Runtime.Scope := owners
 def scopeOwner (scope : Runtime.Scope) : Runtime.InstanceRef := scope.reference
 
 def scopeParent (owners : Runtime.Ownership) (scope : Runtime.Scope) : Array Runtime.InstanceRef :=
-  if scope.reference.path.isEmpty then #[]
-  else (owners.scopes.find? fun candidate =>
-    candidate.reference.session == scope.reference.session &&
-      candidate.reference.path == scope.reference.path.dropLast).map (·.reference) |>.toArray
+  (owners.parent? scope.reference).toArray
 
 def resourceOwner (resource : Runtime.ResourceRef) : Runtime.InstanceRef := resource.owner
 

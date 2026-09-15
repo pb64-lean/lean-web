@@ -25,6 +25,10 @@ def Task.translate (handle : (op : source.Operation) → Task target (source.Out
   | .pure value => .pure value
   | .request op next => (handle op).bind fun outcome => (next outcome).translate handle
 
+def Task.mapEffects (mapping : EffectMap source target) (task : Task source α) : Task target α :=
+  task.translate fun op => (Task.perform (mapping.operation op)).bind fun outcome =>
+    pure (mapping.outcome op outcome)
+
 def Task.left {leftEffects rightEffects : EffectSig} (task : Task leftEffects α) :
     Task (leftEffects.sum rightEffects) α :=
   task.translate fun op => Task.perform (effects := leftEffects.sum rightEffects) (Sum.inl op)

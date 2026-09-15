@@ -96,7 +96,7 @@ def appUpdate (state : Model) : Msg → Step effects Model Msg Empty
   | .submitRetry value attempts key =>
     let config : RetryConfig String := ⟨attempts, (· == "temporary"), fun index _ => index * 10⟩
     let task := (retry config (.idempotent key) delay (job value)).bind fun outcome => .pure (.retried outcome)
-    ⟨state, .single (.start ⟨"retry"⟩ ⟨task, some .retryCancelled⟩), []⟩
+    ⟨state, .single (.start ⟨"retry"⟩ { task, cancelled := some .retryCancelled }), []⟩
   | .cancelRetry => ⟨state, .single (.cancel ⟨"retry"⟩), []⟩
   | .retried outcome =>
     let result := match outcome with

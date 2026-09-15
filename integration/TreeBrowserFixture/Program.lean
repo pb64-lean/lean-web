@@ -169,9 +169,9 @@ def editor : Component effects EditorProps EditorState EditorMsg EditorOutput (T
       | .error (.tooLong limit actual) => s!"Use at most {limit} characters; entered {actual}."
       | .error .wrongDraft => "Expected a text draft."
     .html (.element ⟨.html, "section"⟩ [attr "data-key" props.key] [] [] [
-      Forms.form ⟨"editor", .intercept, fun input => some (.form input)⟩ [attr "id" (identity "form")] [
+      Forms.form ⟨"editor", .intercept, (fun input => some (.form input)), false⟩ [attr "id" (identity "form")] [
         .element ⟨.html, "label"⟩ [attr "for" (identity "draft")] [] [] [.text ("Draft " ++ props.key)],
-        Forms.textInput ⟨"draft", state.draft.editing, {}, fun input => some (.edit input)⟩
+        Forms.textInput { identity := "draft", state := state.draft.editing, handle := fun input => some (.edit input) }
           [attr "id" (identity "draft"), attr "name" "draft", attr "aria-describedby" (identity "error"),
             attr "aria-invalid" (if error.isEmpty then "false" else "true")],
         .element ⟨.html, "p"⟩ [attr "id" (identity "error"), attr "aria-live" "polite"] [] [] [.text error],
@@ -196,10 +196,10 @@ def appTreeInput (state : TreePrepared family effects) (input : TreeInput family
   prepareTreeInput program 64 state.owners state.tree input
 
 def appTreeProps (state : TreePrepared family effects) (props : Props) :=
-  appTreeInput state ⟨.app, state.tree.reference, .props props, none⟩
+  appTreeInput state ⟨.app, state.tree.reference, .props props, none, .ok []⟩
 
 def widgetMessage (reference : InstanceRef) (value : String) : TreeMessage family :=
-  ⟨.editor, reference, .widget value⟩
+  { kind := .editor, target := reference, value := .widget value }
 
 def outputValues (output : Browser.ExternalOutput family) : Array String :=
   match output with

@@ -49,3 +49,20 @@ def main : IO Unit := do
   ensure (dynamicRequest.operation == .writeClipboard "trusted=true")
     "A declarative action did not preserve its event input"
   ensure (dynamicRequest.success "" == some "copied") "A declarative action lost its typed result"
+
+  ensure ((Pattern.star .digit).matches "123456") "Digit repetition rejected valid input"
+  ensure (!(Pattern.star .digit).matches "12x") "Digit repetition accepted invalid input"
+  ensure ((Pattern.star (.optional (.literal "🦀"))).matches "🦀🦀") "Nullable Unicode repetition failed"
+  ensure (!(Pattern.star (.literal "")).matches "x") "Nullable repetition did not terminate correctly"
+  let decimal : Pattern := .sequence [.optional (.literal "-"), .some .digit,
+    .optional (.sequence [.literal ".", .some .digit])]
+  ensure (decimal.matches "-12.50" && decimal.matches "0" && !decimal.matches ".5" && !decimal.matches "1.")
+    "A composed pattern did not match its complete input"
+  let invalid : Predicate := { all := [.notMatching .data (.star .digit), .not (.equals .composing "true")] }
+  ensure (invalid.matches fun | .data => some "a" | .composing => some "false" | _ => none)
+    "Conditional edit rejection lost its input"
+  ensure (!(invalid.matches fun _ => none)) "An absent insertion was treated as invalid text"
+  let transfer := (ActionTemplate.sequence [.preventDefault, .setTransferData .drag "text/plain" (.field .data)]).operation
+  ensure (transfer.evaluate (fun | .data => some "resource" | _ => none) ==
+    .sequence [.preventDefault, .setTransferData .drag "text/plain" "resource"])
+    "An immediate sequence lost operation order or event input"

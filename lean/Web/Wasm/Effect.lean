@@ -8,10 +8,8 @@ structure EffectTask (effects : EffectSig) (operation : effects.Operation) where
   complete : LeanWasm.Browser.HostCompletion → Except String (effects.Outcome operation)
 
 structure EffectSubscription (effects : EffectSig) (operation : effects.Operation) where
-  selector : String
-  eventType : String
-  options : LeanWasm.Application.EventOptions := {}
-  decode : String → Except String (effects.Outcome operation)
+  source : LeanWasm.Application.SubscriptionSource
+  decode : Except LeanWasm.Browser.HostError LeanWasm.Application.EventPayload → Except String (effects.Outcome operation)
 
 structure EffectInterpreter (effects : EffectSig) where
   task : (operation : effects.Operation) → Except String (EffectTask effects operation)
@@ -37,37 +35,15 @@ def sum (left : EffectInterpreter leftEffects) (right : EffectInterpreter rightE
     | .inl operation => do
         let subscription ← left.subscription operation
         return {
-          selector := subscription.selector
-          eventType := subscription.eventType
-          options := subscription.options
+          source := subscription.source
           decode := subscription.decode
         }
     | .inr operation => do
         let subscription ← right.subscription operation
         return {
-          selector := subscription.selector
-          eventType := subscription.eventType
-          options := subscription.options
+          source := subscription.source
           decode := subscription.decode
         }
 end EffectInterpreter
 
 end Web.Wasm
-
-namespace Web.Subscription
-
-def left {leftEffects rightEffects : EffectSig}
-    (subscription : Subscription leftEffects Msg) : Subscription (leftEffects.sum rightEffects) Msg := {
-  operation := .inl subscription.operation
-  success := subscription.success
-  failure := subscription.failure
-}
-
-def right {leftEffects rightEffects : EffectSig}
-    (subscription : Subscription rightEffects Msg) : Subscription (leftEffects.sum rightEffects) Msg := {
-  operation := .inr subscription.operation
-  success := subscription.success
-  failure := subscription.failure
-}
-
-end Web.Subscription

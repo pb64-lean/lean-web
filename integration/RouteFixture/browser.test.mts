@@ -22,7 +22,7 @@ for (const engine of ["chromium", "firefox", "webkit"] as const) {
     const values = await page.evaluate(async () => (await (import("/integration/RouteFixture/program.mjs" as string) as Promise<typeof import("./program.mjs")>)).corpusResults());
     assert.deepEqual(values, native);
     const cases = await page.evaluate(async () => (await (import("/runtime/router.test.mjs" as string) as Promise<typeof import("../../runtime/router.test.mjs")>)).runRouterTests());
-    assert.equal(cases.length, 5);
+    assert.equal(cases.length, 6);
     assert.deepEqual(failures, []);
     console.log(`${engine} ${browser.version()}: ${cases.join(", ")}`);
   });

@@ -7,7 +7,7 @@ lean_library(
     name = "Fixture",
     srcs = ["Fixture.lean"],
     strip_module_prefix = "lean/Web",
-    deps = ["//lean/Web/Browser"],
+    deps = ["//lean/Web/Browser", "//lean/Web/Codec"],
 )
 
 lean_js_module(

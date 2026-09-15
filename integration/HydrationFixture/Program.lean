@@ -80,7 +80,7 @@ def renderParts (rootId : String) (restore : Bool) : Except String (String × St
   let state := if restore then initial "restored snapshot" else initial
   let html := view rootId state
   let envelope : Render.Envelope String String := ⟨identity rootId,
-    if restore then .restore rootId "restored snapshot" else .initialize rootId, Render.paths html⟩
+    if restore then .restore rootId "restored snapshot" else .initialize rootId, Render.paths html, none⟩
   let rendered ← (Render.root (identity rootId) html).mapError (fun error => error.code)
   let data ← (envelope.encode Codec.string Codec.string).mapError (fun _ => "envelope")
   return (rendered, data)

@@ -195,6 +195,10 @@ test("host bridge invokes generated exports for branches, foreign hosts, and nat
     ["chart", "plot", "svg", "http://www.w3.org/2000/svg"]);
   assert.deepEqual(foreign.attributes, [{ name: "xlink:href", namespace: "http://www.w3.org/1999/xlink", value: "#data" }]);
   assert.deepEqual({ ...foreign.properties }, { label: "series", visible: true, count: 3 });
+  assert.deepEqual(foreign.props, ["series", [true, false]]);
+  assert.equal(foreign.handler!("A🦊B"), "selected:A🦊B");
+  assert.throws(() => foreign.handler!(42), /returned an invalid value/);
+  assert.throws(() => foreign.handler!(undefined), /must contain JSON values/);
   const eventView = bridge.html(api.fixtureEvents(), owner);
   assert.equal(eventView.kind, "element");
   const events = eventView.events!;
@@ -207,6 +211,8 @@ test("host bridge invokes generated exports for branches, foreign hosts, and nat
     "Process:KeyA:true:true:true");
   assert.equal(handlers[2]({ data: "🦊", value: "A🦊B" }), "🦊:A🦊B");
   assert.equal(handlers[3]({ cancelable: true, bubbles: true }), "true:true");
+  assert.deepEqual(events[3].reads, [{name: "name", path: ["target", "id"]}]);
+  assert.equal(handlers[3]({ cancelable: true, bubbles: true, properties: {name: "copied"} }), "true:true:copied");
   const [start, subscription] = bridge.plan(api.fixturePlan(), owner, (left, right) => left === right).directives;
   assert.equal(start.cancelled, "cancelled");
   const task = bridge.taskAdapter.inspect(start.task);

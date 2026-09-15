@@ -17,10 +17,10 @@ def TreeRuntime.install (runtime : TreeRuntime family effects)
     (init := (runtime.queue, [])) fun (queue, externalOutputs) output =>
       match output with
       | .parent message => (queue.enqueue message.input, externalOutputs)
-      | .external _ _ => (queue, externalOutputs ++ [output])
+      | .external _ _ => (queue, output :: externalOutputs)
   ({ runtime with owners := prepared.owners, operations, tree := prepared.tree, queue },
     ⟨prepared.changes.cleanup, cancelled, prepared.changes.plans,
-      prepared.changes.plans.map acquisitions, externalOutputs⟩)
+      prepared.changes.plans.map acquisitions, externalOutputs.reverse⟩)
 
 def TreeRuntime.mount (program : TreeProgram family effects) (budget session capacity : Nat)
     (kind : family.Kind) (props : family.Props kind) :
@@ -28,6 +28,20 @@ def TreeRuntime.mount (program : TreeProgram family effects) (budget session cap
   let prepared ← prepareTreeMount program budget session kind props
   let runtime : TreeRuntime family effects :=
     ⟨prepared.owners, {}, prepared.tree, { capacity }⟩
+  pure (runtime.install prepared)
+
+def TreeRuntime.initialize (program : TreeProgram family effects) (budget session capacity : Nat)
+    (kind : family.Kind) (props : family.Props kind) :
+    Except TreeError (TreeRuntime family effects × TreePhases family effects) := do
+  let prepared ← prepareTreeInitialize program budget session kind props
+  let runtime : TreeRuntime family effects :=
+    ⟨prepared.owners, {}, prepared.tree, { capacity }⟩
+  pure (runtime.install prepared)
+
+def TreeRuntime.activate (runtime : TreeRuntime family effects)
+    (program : TreeProgram family effects) (budget : Nat) :
+    Except TreeError (TreeRuntime family effects × TreePhases family effects) := do
+  let prepared ← prepareTreeActivation program budget runtime.owners runtime.tree
   pure (runtime.install prepared)
 
 def TreeRuntime.enqueue (runtime : TreeRuntime family effects) (input : TreeInput family) :
@@ -53,7 +67,17 @@ def TreeRuntime.fail (runtime : TreeRuntime family effects) (error : TreeError) 
   ⟨{ runtime with owners, operations, queue := runtime.queue.fail (reprStr error) },
     { cleanup, cancelled }, .failed error⟩
 
-def TreeRuntime.step (program : TreeProgram family effects) (budget : Nat)
+def TreeRuntime.recover (program : TreeProgram family effects) (budget : Nat)
+    (runtime : TreeRuntime family effects) (target : InstanceRef) (error : TreeError)
+    (activateNew : Bool := true) : TreeAdvance family effects :=
+  if !runtime.owners.isLive target then ⟨runtime, {}, .ignored⟩ else
+  match prepareTreeRecovery program activateNew budget runtime.owners runtime.tree target error with
+  | .error error => runtime.fail error
+  | .ok prepared =>
+    let (runtime, phases) := runtime.install prepared
+    ⟨runtime, phases, .committed⟩
+
+def TreeRuntime.stepWith (program : TreeProgram family effects) (activateNew : Bool) (budget : Nat)
     (runtime : TreeRuntime family effects) : TreeAdvance family effects :=
   if let some failure := runtime.queue.failure then runtime.fail (.queueFailure failure)
   else
@@ -69,7 +93,8 @@ def TreeRuntime.step (program : TreeProgram family effects) (budget : Nat)
     if !accepted then
       ⟨{ runtime with queue := runtime.queue.finish }, {}, .ignored⟩
     else
-      match prepareTreeInput program budget runtime.owners runtime.tree input with
+      match (if activateNew then prepareTreeInput else prepareTreeInputInactive)
+          program budget runtime.owners runtime.tree input with
       | .error error => runtime.fail error
       | .ok prepared =>
         let (runtime, phases) := runtime.install prepared
@@ -80,5 +105,13 @@ def TreeRuntime.step (program : TreeProgram family effects) (budget : Nat)
               cancelled := phases.cancelled ++ failed.phases.cancelled } }
         else
           ⟨{ runtime with queue := runtime.queue.finish }, phases, .committed⟩
+
+def TreeRuntime.step (program : TreeProgram family effects) (budget : Nat)
+    (runtime : TreeRuntime family effects) : TreeAdvance family effects :=
+  runtime.stepWith program true budget
+
+def TreeRuntime.stepInactive (program : TreeProgram family effects) (budget : Nat)
+    (runtime : TreeRuntime family effects) : TreeAdvance family effects :=
+  runtime.stepWith program false budget
 
 end Web.Runtime

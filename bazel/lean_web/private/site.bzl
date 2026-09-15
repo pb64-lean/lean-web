@@ -224,27 +224,25 @@ def static_site(name, entry, template, srcs = [], worker_entries = {}, source_ma
     )
 
 def wasm_static_site(name, entry, bundle, template, srcs = [], worker_entries = {}, source_maps = False,
-                     publish_source_maps = False, hydration_schemas = [], public_assets = {}, **kwargs):
-    bundle_label = Label(bundle)
-    files = {
-        "module": bundle_label.name + ".mjs",
-        "wasm": bundle_label.name + ".wasm",
-        "types": bundle_label.name + ".d.mts",
-        "manifest": bundle_label.name + ".manifest.json",
-    }
+                     publish_source_maps = False, hydration_schemas = [], public_assets = {}, additional_bundles = {}, **kwargs):
     assets = dict(public_assets)
     internal = {"visibility": ["//visibility:private"]}
     if "testonly" in kwargs:
         internal["testonly"] = kwargs["testonly"]
-    for output_group, destination in files.items():
-        target = name + "_" + output_group
-        native.filegroup(
-            name = target,
-            srcs = [bundle],
-            output_group = output_group,
-            **internal
-        )
-        assets[":" + target] = "assets/" + destination
+    bundles = [(bundle, "")] + additional_bundles.items()
+    for index, (target, directory) in enumerate(bundles):
+        if directory and (directory.startswith("/") or any([part in ["", ".", ".."] for part in directory.split("/")])):
+            fail("Additional Wasm bundle directories must be relative paths")
+        bundle_name = Label(target).name
+        for output_group, extension in {"module": ".mjs", "wasm": ".wasm", "types": ".d.mts", "manifest": ".manifest.json"}.items():
+            group = name + "_wasm_" + str(index) + "_" + output_group
+            native.filegroup(
+                name = group,
+                srcs = [target],
+                output_group = output_group,
+                **internal
+            )
+            assets[":" + group] = "assets/" + (directory + "/" if directory else "") + bundle_name + extension
     static_site(
         name = name,
         entry = entry,

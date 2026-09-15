@@ -34,9 +34,8 @@ private def interpreter : EffectInterpreter effects where
     | .watch => throw "Watch is a subscription source"
   subscription
     | .watch => pure {
-        selector := "#watch"
-        eventType := "change"
-        decode := fun source => pure (.ok source)
+        source := .dom "#watch" "change"
+        decode := fun source => pure ((source.map (·.source)).mapError (·.message))
       }
     | .delay => throw "Delay is a task operation"
 
@@ -129,6 +128,11 @@ private def bindingComponent : Component effects Unit BindingModel BindingMsg Un
   view _ state := .element ⟨.html, "button"⟩ [] [] [{
     eventType := .click
     handle := fun _ => some (.choose state.selected)
+    immediate := .callback fun _ => some {
+      operation := .writeClipboard state.selected
+      success := fun _ => some (.choose ("callback:" ++ state.selected))
+      failure := fun _ _ => none
+    }
   }] [.text state.selected]
 
 private def bindingInput :=
@@ -151,10 +155,24 @@ private def bindingChecks : IO Unit := do
   let description := Runtime.description (bindingSettings 2)
   let initial ← IO.ofExcept (description.init ())
   assertEqual "initial view generation" initial.model.bindingGeneration 1
+  ensure (!(description.update initial.model (.binding initial.model.bindingGeneration bindingInput)).isOk)
+    "A component accepted input before activation"
+  let initial ← IO.ofExcept (description.update initial.model (.activate #[]))
   let first ← IO.ofExcept (description.update initial.model
     (.binding initial.model.bindingGeneration bindingInput))
   assertEqual "first displayed handler keeps its value" first.model.component.state.actions ["Alice"]
   assertEqual "first binding changes the current handler" first.model.component.state.selected "Bob"
+  let query ← IO.ofExcept (LeanWasm.Json.Parser.parse ("{\"kind\":\"immediate\",\"generation\":\"" ++
+    toString initial.model.bindingGeneration ++ "\",\"binding\":\"root:event:0\",\"event\":{}}"))
+  let selected ← IO.ofExcept (description.query first.model query)
+  assertEqual "synchronous selection uses the displayed state" selected.encode
+    "{\"kind\":\"writeClipboard\",\"value\":\"Alice\"}"
+  let callbackInput := "{\"kind\":\"immediateCallback\",\"binding\":\"root:event:0\",\"payload\":{" ++
+    "\"event\":{},\"outcome\":{\"ok\":true,\"value\":\"\"}}}"
+  let callback ← IO.ofExcept (description.update first.model
+    (.binding initial.model.bindingGeneration callbackInput))
+  assertEqual "callback completion uses its original captured state"
+    callback.model.component.state.actions ["Alice", "callback:Alice"]
   let second ← IO.ofExcept (description.update first.model
     (.binding initial.model.bindingGeneration bindingInput))
   assertEqual "queued binding uses the handler from its displayed view"
@@ -163,6 +181,8 @@ private def bindingChecks : IO Unit := do
       (.binding initial.model.bindingGeneration bindingInput) with
     | .error error => error.contains "no longer available"
     | .ok _ => false) "An expired binding generation did not fail explicitly"
+  ensure (!(description.query second.model query).isOk)
+    "A synchronous callback accepted an expired binding generation"
   let encoded := "{\"kind\":\"binding\",\"generation\":\"" ++
     toString second.model.bindingGeneration ++ "\",\"value\":" ++ bindingInput ++ "}"
   let decoded ← IO.ofExcept (description.messageCodec.decode encoded)
@@ -177,12 +197,16 @@ private def runtimeChecks : IO Unit := do
   assertEqual "retained subscription binding limit"
     (Runtime.description { settings with maxRetainedBindings := 17 }).maxRetainedBindings 17
   let initial ← IO.ofExcept (description.init ())
+  assertEqual "initial rendering starts no task" initial.effects.size 0
+  assertEqual "initial rendering installs no subscription" initial.model.subscriptions.size 0
+  let initial ← IO.ofExcept (description.update initial.model (.activate #[]))
+  ensure (!(description.update initial.model (.activate #[])).isOk) "A component activated twice"
   assertEqual "activation starts one task" initial.effects.size 1
   assertEqual "activation installs one subscription" initial.model.subscriptions.size 1
   assertEqual "activation tracks cancellation" initial.model.tasks.size 1
   let cancellation ← IO.ofExcept (description.update initial.model (.application .cancel))
   assertEqual "task cancellation reaches component state" cancellation.model.component.state 10
-  assertEqual "task cancellation reaches the host" cancellation.cancelEffects #["work"]
+  assertEqual "task cancellation reaches the host" cancellation.cancelEffects (initial.effects.map (·.key))
   assertEqual "subscription survives unrelated task cancellation"
     cancellation.model.subscriptions.size 1
   let some subscription := (description.subscriptions initial.model)[0]?
@@ -195,9 +219,13 @@ private def runtimeChecks : IO Unit := do
   assertEqual "Unrelated updates keep subscription identity"
     ((description.subscriptions unchanged.model)[0]?.map (·.key)) (some subscription.key)
   let event ← IO.ofExcept (subscription.decode
-    "{\"type\":\"change\",\"target\":{\"value\":\"next\"}}")
+    (.ok {source := "{\"type\":\"change\",\"target\":{\"value\":\"next\"}}"}))
   let changed ← IO.ofExcept (description.update initial.model event)
   assertEqual "subscription result reaches component update" changed.model.component.state 100
+  let failure ← IO.ofExcept (subscription.decode
+    (.error { code := .unavailable, message := "subscription target is missing" }))
+  let failed ← IO.ofExcept (description.update initial.model failure)
+  assertEqual "subscription setup failure reaches component update" failed.model.component.state 1000
   let unwatched ← IO.ofExcept (description.update initial.model (.application .unwatch))
   assertEqual "subscription removal updates the next frame" unwatched.model.subscriptions.size 0
   let some effect := initial.effects[0]?
@@ -211,8 +239,8 @@ private def runtimeChecks : IO Unit := do
     | .ok _ => false) "Immediate message budget was reused across sibling tasks"
   let replaced ← IO.ofExcept (description.update initial.model (.application .replaceEffects))
   assertEqual "same-transition replacement emits one final effect" replaced.effects.size 1
-  assertEqual "same-transition replacement preserves cancellation of earlier host work"
-    replaced.cancelEffects #["replacement"]
+  ensure (replaced.effects.all fun effect => !replaced.cancelEffects.contains effect.key)
+    "The final replacement effect was cancelled"
 
 private def browserChecks : IO Unit := do
   let task ← IO.ofExcept (Browser.interpreter.task .monotonicNanos)
@@ -229,11 +257,11 @@ private def browserChecks : IO Unit := do
     "\"defaultPrevented\":false,\"timeStamp\":12.5,\"key\":\"Enter\"," ++
     "\"ctrlKey\":true,\"target\":{\"value\":\"query\",\"checked\":false}}"
   let snapshot ← IO.ofExcept (Browser.Events.Snapshot.decode source)
-  assertEqual "event decoder retains key" snapshot.key (some "Enter")
-  assertEqual "event decoder retains target value" (snapshot.target.bind (·.value)) (some "query")
+  assertEqual "event decoder retains key" snapshot.key "Enter"
+  assertEqual "event decoder retains target value" snapshot.value "query"
   let source := Browser.Events.window "resize"
   let binding ← IO.ofExcept (Browser.Events.interpreter.subscription source)
-  assertEqual "window subscription uses runtime selector" binding.selector ":window"
+  ensure (binding.source == .dom ":window" "resize" {}) "Window subscription source changed"
   let combined := EffectInterpreter.sum Browser.interpreter Browser.Events.interpreter
   let combinedTask ← IO.ofExcept (combined.task (.inl .monotonicNanos))
   let combinedClock : Except LeanWasm.Browser.HostError UInt64 :=
@@ -241,8 +269,7 @@ private def browserChecks : IO Unit := do
   ensure (match combinedClock with | .ok value => value == (84 : UInt64) | .error _ => false)
     "Composed task interpreter changed its dependent result"
   let combinedSubscription ← IO.ofExcept (combined.subscription (.inr source))
-  assertEqual "composed subscription keeps its target"
-    combinedSubscription.selector ":window"
+  ensure (combinedSubscription.source == .dom ":window" "resize" {}) "Composed subscription source changed"
 
 private def routeChecks : IO Unit := do
   let routes : Application.RoutePolicy := .patterns #[
@@ -273,36 +300,44 @@ private def applicationChecks : IO Unit := do
     component := { component with activate := fun _ _ => ⟨[]⟩ }
     interpreter
     application := {
-      host := "#app", props := fun _ => (), route := fun _ => true
+      host := "#app", props := fun _ => ()
       presentation := fun _ => { title := "Application" }
       restorePreference := fun key _ => match key with
         | "replace" => #[.startFirst, .startSecond]
         | "cancel" => #[.startFirst, .cancelReplacement]
         | _ => #[]
     }
-    routes := .any
   }
   let description := Application.description configured
   let initial ← IO.ofExcept (description.init environment)
+  ensure (!(description.update initial.model (.restore "replace" none)).isOk)
+    "Preferences started work before activation"
+  let initial ← IO.ofExcept (description.update initial.model (.component (.activate #[])))
   let restricted := Application.description { configured with
-    routes := .patterns #[{ segments := #[] }] }
+    application := { configured.application with routes := .patterns #[{ segments := #[] }] } }
   ensure (!(restricted.init { environment with path := "/blocked" }).isOk)
     "Initial route bypassed route policy"
   ensure (!(restricted.update initial.model (.component (.receive { environment with path := "/blocked" }))).isOk)
     "Received route bypassed route policy"
   let replaced ← IO.ofExcept (description.update initial.model (.restore "replace" none))
   assertEqual "application batch keeps the final same-key request" replaced.effects.size 1
+  assertEqual "application message batches retain one frame"
+    replaced.model.bindingGeneration (initial.model.bindingGeneration + 1)
   let cancelled ← IO.ofExcept (description.update initial.model (.restore "cancel" none))
   assertEqual "application batch does not issue work cancelled in that batch" cancelled.effects.size 0
   assertEqual "application batch removes the cancelled continuation" cancelled.model.tasks.size 0
   let runtime ← Application.create configured
   let initialized ← runtime.dispatch (
-    "{\"version\":1,\"kind\":\"initialize\",\"session\":\"batch\"," ++
+    "{\"version\":" ++ toString LeanWasm.Application.protocolVersion ++ ",\"kind\":\"initialize\",\"session\":\"batch\"," ++
     "\"scope\":{\"slot\":1,\"generation\":1},\"payload\":" ++
     "{\"path\":\"/\",\"year\":2026,\"month\":9,\"day\":14}}")
-  ensure (initialized.contains "\"kind\":\"frame\"") "Batch runtime did not initialize"
+  ensure (initialized.contains "\"kind\":\"frame\"") ("Batch runtime did not initialize: " ++ initialized)
+  let activated ← runtime.dispatch (
+    "{\"version\":" ++ toString LeanWasm.Application.protocolVersion ++ ",\"kind\":\"dispatch\",\"session\":\"batch\",\"payload\":" ++
+    "{\"kind\":\"activate\",\"bindings\":[]}}")
+  ensure (activated.contains "\"kind\":\"frame\"") "Batch runtime did not activate"
   let dispatch := fun key => runtime.dispatch (
-    "{\"version\":1,\"kind\":\"dispatch\",\"session\":\"batch\",\"payload\":" ++
+    "{\"version\":" ++ toString LeanWasm.Application.protocolVersion ++ ",\"kind\":\"dispatch\",\"session\":\"batch\",\"payload\":" ++
     "{\"kind\":\"restore\",\"key\":\"" ++ key ++ "\",\"value\":null}}")
   let replaced ← dispatch "replace"
   ensure (replaced.contains "\"requestId\":\"1\"") "Batched replacement did not reach the host"
@@ -317,20 +352,20 @@ private def keyboardChecks : IO Unit := do
     component := bindingComponent
     interpreter
     application := {
-      host := "#app", props := fun _ => (), route := fun _ => true
+      host := "#app", props := fun _ => ()
       presentation := fun _ => { title := "Confirmation" }
       keyboardRules := fun state => #[{
         pattern := { keys := #["Enter"] }
         result := { commands := #[.send (.choose state.state.selected)] }
       }]
     }
-    routes := .any
     maxRetainedViews := 2
   }
   let description := Application.description configured
   let initial ← IO.ofExcept (description.init {
     path := "/", year := 2026, month := 9, day := 14
   })
+  let initial ← IO.ofExcept (description.update initial.model (.component (.activate #[])))
   let switched ← IO.ofExcept (description.update initial.model (.component (.application (.choose "switch"))))
   assertEqual "queued update changes worker selection" switched.model.component.state.selected "Bob"
   let enter : Web.Browser.Application.Keyboard := {
@@ -352,14 +387,39 @@ private def keyboardChecks : IO Unit := do
   ensure (!(description.messageCodec.decode (encoded.replace "\"generation\":\"2\"," "")).isOk)
     "Keyboard input without a displayed generation was accepted"
 
+private def queuedInteractionChecks : IO Unit := do
+  let configured : Application.Settings effects Unit BindingModel BindingMsg Unit := {
+    component := bindingComponent
+    interpreter
+    application := {
+      host := "#app", props := fun _ => ()
+      presentation := fun _ => { title := "Queued interactions" }
+    }
+    maxRetainedViews := 4
+  }
+  let description := Application.description configured
+  let environment : Application.Environment := { path := "/", year := 2026, month := 9, day := 15 }
+  ensure (!(description.init { environment with bootstrap := some "{}" }).isOk)
+    "An application without hydration accepted a server snapshot"
+  let initial ← IO.ofExcept (description.init environment)
+  let active ← IO.ofExcept (description.update initial.model (.component (.activate #[])))
+  let generation := active.model.bindingGeneration
+  let mut state := active.model
+  for index in [1, 2, 3] do
+    let next ← IO.ofExcept (description.update state (.component (.binding generation bindingInput)))
+    state := next.model
+    assertEqual "each queued interaction is delivered" state.component.state.actions.length index
+    assertEqual "one generation per presented frame" state.bindingGeneration (generation + index)
+  assertEqual "queued handlers preserve their displayed value"
+    state.component.state.actions ["Alice", "Alice", "Alice"]
+
 private def configurationChecks : IO Unit := do
   let configured : Application.Settings effects Unit Nat Msg Unit := {
     component, interpreter
     application := {
-      host := "#configuration-root", props := fun _ => (), route := fun _ => true
+      host := "#configuration-root", props := fun _ => ()
       presentation := fun _ => { title := "Configured" }
     }
-    routes := .any
     maxOutputsPerFrame := 1500
     maxRetainedViews := 33
     maxInputChars := 1000
@@ -385,6 +445,13 @@ private def configurationChecks : IO Unit := do
   ensure (!(Application.configuration { configured with maxRetainedViews := 1 }).isOk)
     "Configuration allowed a queue larger than retained views"
 
+private def rawRenderingChecks : IO Unit := do
+  for (mode, name) in [(Html.Raw.ServerMode.reject, "reject"), (.placeholder, "placeholder"), (.render, "render")] do
+    let view : Html Unit := .raw {
+      identity := "article", source := .deliberatelyTrusted "<strong>Article</strong>", server := mode }
+    let encoded ← IO.ofExcept (encodeViewText view)
+    ensure (encoded.contains ("\"server\":\"" ++ name ++ "\"")) "Raw HTML server mode changed in the Wasm view encoder"
+
 def run : IO Unit := do
   runtimeChecks
   bindingChecks
@@ -393,6 +460,8 @@ def run : IO Unit := do
   applicationChecks
   keyboardChecks
   configurationChecks
+  rawRenderingChecks
+  queuedInteractionChecks
 
 end Web.Wasm.RuntimeTest
 

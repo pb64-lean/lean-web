@@ -9,6 +9,15 @@ inductive Execution where
   | worker
   deriving BEq, DecidableEq, Repr
 
+inductive Activation where
+  | eager | visible | idle | manual
+  deriving BEq, Repr
+
+inductive Mount where
+  | document
+  | islands (activation : Activation := .eager)
+  deriving BEq, Repr
+
 structure RuntimeInfo where
   leanVersion : String
   target : String
@@ -22,63 +31,12 @@ structure RuntimeInfo where
 
 structure Environment extends Web.Browser.Application.Environment where
   runtime : Option RuntimeInfo := none
+  bootstrap : Option String := none
+  hostId : String := ""
 
-inductive RouteSegment where
-  | literal (value : String)
-  | parameter
-  deriving BEq, Repr
-
-structure RoutePattern where
-  segments : Array RouteSegment
-  allowRemainder : Bool := false
-  deriving BEq, Repr
-
-inductive RoutePolicy where
-  | any
-  | patterns (values : Array RoutePattern)
-  | schema (value : Web.Route.Schema)
-  deriving BEq, Repr
-
-private def pathSegments (target : String) : Option (Array String) :=
-  let path := (target.splitOn "?").head?.getD ""
-  if !path.startsWith "/" then none
-  else if path == "/" then some #[]
-  else
-    let segments := (String.ofList (path.toList.drop 1)).splitOn "/"
-    match segments.mapM Web.Route.decodeComponent with
-    | .error _ => none
-    | .ok segments =>
-      if segments.any (fun value => value.isEmpty || !Web.Route.validSegment value) then none
-      else some segments.toArray
-
-def RoutePattern.matches (pattern : RoutePattern) (target : String) : Bool :=
-  match pathSegments target with
-  | none => false
-  | some actual =>
-      (pattern.allowRemainder || actual.size == pattern.segments.size) &&
-      pattern.segments.size ≤ actual.size &&
-      (pattern.segments.zip actual |>.all fun (expected, received) => match expected with
-        | .literal value => value == received
-        | .parameter => !received.isEmpty)
-
-def RoutePolicy.accepts (policy : RoutePolicy) (target : String) : Bool :=
-  match policy with
-  | .any => true
-  | .patterns values => values.any (·.matches target)
-  | .schema value => value.accepts target
-
-private def RouteSegment.valid : RouteSegment → Bool
-  | .parameter => true
-  | .literal value =>
-      !value.isEmpty && Web.Route.validSegment value
-
-def RoutePolicy.validate : RoutePolicy → Except String Unit
-  | .any => pure ()
-  | .schema _ => pure ()
-  | .patterns values => do
-      for pattern in values do
-        unless pattern.segments.all RouteSegment.valid do
-          throw "Route pattern literals must be nonempty path segments"
+abbrev RouteSegment := Web.Route.PolicySegment
+abbrev RoutePattern := Web.Route.PolicyPattern
+abbrev RoutePolicy := Web.Route.Policy
 
 inductive ClientCommand where
   | focus (selector : String)
@@ -86,16 +44,18 @@ inductive ClientCommand where
   | store (key value : String)
   deriving BEq, Repr
 
-inductive Message (effects : EffectSig) (Msg : Type) where
-  | component (value : Runtime.Message effects Environment Msg)
+inductive ProgramMessage (effects : EffectSig) (Scope Msg : Type) where
+  | component (value : Runtime.ProgramMessage effects Scope Environment Msg)
   | keyboard (generation : Nat) (value : Web.Browser.Application.Keyboard)
   | restore (key : String) (value : Option String)
 
+abbrev Message (effects : EffectSig) (Msg : Type) := ProgramMessage effects Unit Msg
+
 structure Settings (effects : EffectSig) (Props Model Msg Output : Type) where
+  mount : Mount := .document
   component : Component effects Props Model Msg Output (Html Msg)
   interpreter : EffectInterpreter effects
   application : Web.Browser.Application.Description Props (ComponentState Props Model) Msg Output
-  routes : RoutePolicy := .any
   props : Environment → Props := fun environment => application.props {
     path := environment.path
     year := environment.year
@@ -103,7 +63,13 @@ structure Settings (effects : EffectSig) (Props Model Msg Output : Type) where
     day := environment.day
   }
   resolveProps : Environment → Except String Props := fun environment => .ok (props environment)
+  recover : Props → Model → String → Except String (Step effects Model Msg Output) :=
+    fun _ _ message => .error message
+  initial : Environment → Props → Except String (ComponentState Props Model) := fun environment props =>
+    if environment.bootstrap.isSome then .error "The application does not accept a server snapshot"
+    else .ok (component.initialState props)
   maxPendingEffects : Nat := 1024
+  maxResourceScopes : Nat := 4096
   maxSubscriptions : Nat := 4096
   maxRetainedBindings : Nat := 16384
   maxOutputsPerFrame : Nat := 1024
@@ -117,40 +83,56 @@ def Settings.withRouter (settings : Settings effects Props Model Msg Output)
     (router : Web.Route.Router Route) (props : Environment → Route → Props) :
     Settings effects Props Model Msg Output := {
   settings with
-  routes := .schema router.schema
-  application := { settings.application with route := router.schema.accepts }
+  application := { settings.application with routes := .schema router.schema }
   resolveProps := fun environment => do
     let some route ← (router.parse environment.path).mapError reprStr
       | throw s!"Unsupported application route {environment.path}"
     return props environment route
 }
 
+structure ProgramSettings (effects : EffectSig)
+    (Scope State Props Snapshot Msg RuntimeMsg Output : Type) where
+  mount : Mount := .document
+  runtime : Runtime.ProgramSettings effects Scope Environment State Snapshot RuntimeMsg Output
+  application : Web.Browser.Application.Description Props Snapshot Msg Output
+  snapshot : State → Except String Snapshot
+  message : Snapshot → Msg → RuntimeMsg
+  maxApplicationMessages : Nat := 1024
+
+def ProgramSettings.toProgram
+    (settings : ProgramSettings effects Scope State Props Snapshot Msg RuntimeMsg Output) := settings
+
 /-- Browser limits derived at build time from the application settings. -/
-def configuration (settings : Settings effects Props Model Msg Output) : Except String String := do
-  if settings.maxRetainedViews < 2 then
+def programConfiguration (settings : ProgramSettings effects Scope State Props Snapshot Msg RuntimeMsg Output) : Except String String := do
+  if settings.runtime.maxRetainedViews < 2 then
     throw "Browser applications require at least two retained views"
-  if settings.maxInputChars == 0 || settings.maxFrameChars == 0 then
+  if settings.runtime.maxInputChars == 0 || settings.runtime.maxFrameChars == 0 then
     throw "Browser application input and frame limits must be positive"
-  let inputBytes := 4 * settings.maxInputChars
-  let outputBytes := 4 * settings.maxFrameChars
+  let activation := match settings.mount with
+    | .document => "null"
+    | .islands activation => LeanWasm.Wire.jsonString <| match activation with
+      | .eager => "eager" | .visible => "visible" | .idle => "idle" | .manual => "manual"
+  let inputBytes := 4 * settings.runtime.maxInputChars
+  let outputBytes := 4 * settings.runtime.maxFrameChars
   if inputBytes > 4294967295 || outputBytes > 4294967295 then
     throw "Browser application byte limits must fit wasm32"
-  let queued := settings.maxRetainedViews - 1
+  let queued := settings.runtime.maxRetainedViews - 1
   -- Lean counts Unicode scalars, JavaScript counts UTF-16 units, and workers encode JSON in UTF-8.
   let values : List (String × Nat) := [
     ("maxInputBytes", inputBytes),
     ("maxOutputBytes", outputBytes),
-    ("maxMessageBytes", 8 * max settings.maxInputChars settings.maxFrameChars + 65536),
-    ("maxJsonChars", 2 * settings.maxFrameChars),
-    ("maxSubscriptions", max 1 settings.maxSubscriptions),
-    ("maxEffects", max 1 settings.maxPendingEffects),
-    ("maxOutputs", max 1 settings.maxOutputsPerFrame),
+    ("maxMessageBytes", 8 * max settings.runtime.maxInputChars settings.runtime.maxFrameChars + 65536),
+    ("maxJsonChars", 2 * settings.runtime.maxFrameChars),
+    ("maxSubscriptions", max 1 settings.runtime.maxSubscriptions),
+    ("maxEffects", max 1 settings.runtime.maxPendingEffects),
+    ("maxResourceScopes", max 1 settings.runtime.maxResourceScopes),
+    ("maxOutputs", max 1 settings.runtime.maxOutputsPerFrame),
     ("maxQueuedCommands", queued),
-    ("maxWaitingCompletions", max 1 (settings.maxPendingEffects + queued))
+    ("maxWaitingCompletions", max 1 (settings.runtime.maxPendingEffects + queued))
   ]
   if values.any (fun (_, value) => value > 9007199254740991) then
     throw "Browser application limits must be safe JavaScript integers"
-  return "{\"host\":" ++ LeanWasm.Wire.jsonString settings.application.host ++ "," ++
+  return "{\"islands\":" ++ activation ++ ",\"host\":" ++ LeanWasm.Wire.jsonString settings.application.host ++ "," ++
     String.intercalate "," (values.map fun (name, value) =>
       LeanWasm.Wire.jsonString name ++ ":" ++ toString value) ++ "}"
 
@@ -222,24 +204,35 @@ private def runtimeInfo (value : LeanWasm.Json.Value) : Except String RuntimeInf
     execution
   }
 
-private def environmentCodec : LeanWasm.Application.Codec Environment where
+def environmentCodec : LeanWasm.Application.Codec Environment where
   encode value :=
     "{\"path\":" ++ LeanWasm.Wire.jsonString value.path ++
       ",\"year\":" ++ toString value.year ++
       ",\"month\":" ++ toString value.month ++
       ",\"day\":" ++ toString value.day ++
-      ",\"runtime\":" ++ (value.runtime.map runtimeInfoText).getD "null" ++ "}"
+      ",\"runtime\":" ++ (value.runtime.map runtimeInfoText).getD "null" ++
+      ",\"bootstrap\":" ++ (value.bootstrap.map LeanWasm.Wire.jsonString).getD "null" ++
+      ",\"hostId\":" ++ LeanWasm.Wire.jsonString value.hostId ++ "}"
   decode source := do
     let fields ← object (← LeanWasm.Json.Parser.parse source) "The browser environment"
     let runtime ← match fields.find? (fun field => field.1 == "runtime") with
       | none | some (_, .null) => pure none
       | some (_, value) => some <$> runtimeInfo value
+    let bootstrap ← if fields.any (fun field => field.1 == "bootstrap") then
+      match ← field fields "The browser environment" "bootstrap" with
+      | .null => pure none
+      | .string value => pure (some value)
+      | _ => throw "The browser bootstrap must be text or null"
+    else pure none
     return {
       path := ← stringField fields "The browser environment" "path"
       year := ← naturalField fields "The browser environment" "year"
       month := ← naturalField fields "The browser environment" "month"
       day := ← naturalField fields "The browser environment" "day"
       runtime
+      bootstrap
+      hostId := match fields.find? (fun field => field.1 == "hostId") with
+        | some (_, .string value) => value | _ => ""
     }
 
 private def keyboardRule (value : Web.Browser.Application.KeyboardRule Msg) : String :=
@@ -304,8 +297,8 @@ private def keyboard (value : LeanWasm.Json.Value) : Except String Web.Browser.A
     ← booleanField fields "A keyboard message" "composing",
     ← booleanField fields "A keyboard message" "repeated"⟩
 
-private def messageCodec (base : LeanWasm.Application.Codec
-    (Runtime.Message effects Environment Msg)) : LeanWasm.Application.Codec (Message effects Msg) where
+private def messageTextCodec (base : LeanWasm.Application.Codec
+    (Runtime.ProgramMessage effects Scope Environment Msg)) : LeanWasm.Application.Codec (ProgramMessage effects Scope Msg) where
   encode
     | .component value => base.encode value
     | .keyboard _ _ | .restore _ _ => "null"
@@ -325,6 +318,20 @@ private def messageCodec (base : LeanWasm.Application.Codec
         | _ => throw "A preference restore value must be text or null"
     | _ => return .component (← base.decode source)
 
+private def messageCodec (base : LeanWasm.Application.Codec
+    (Runtime.ProgramMessage effects Scope Environment Msg)) : LeanWasm.Application.Codec (ProgramMessage effects Scope Msg) :=
+  let text := messageTextCodec base
+  { text with
+    encodeBinary := fun message => match message with
+      | .component value => base.encodeBinary value
+      | other => text.encodeBinary other
+    decodeBinary := fun source attachments => do
+      let fields ← object (← LeanWasm.Json.Parser.parse source) "A browser application message"
+      match fields.find? (fun field => field.1 == "kind") with
+      | some (_, .string "keyboard") | some (_, .string "restore") => text.decodeBinary source attachments
+      | _ => return .component (← base.decodeBinary source attachments)
+  }
+
 private def clientCommandCodec : LeanWasm.Application.Codec ClientCommand where
   encode
     | .focus selector =>
@@ -343,58 +350,67 @@ private def clientCommand : Web.Browser.Application.Command Msg → Option Clien
   | .store key value => some (.store key value)
 
 private def mapEffect (value : LeanWasm.Application.Effect
-    (Runtime.Message effects Environment Msg)) : LeanWasm.Application.Effect (Message effects Msg) := {
+    (Runtime.ProgramMessage effects Scope Environment Msg)) : LeanWasm.Application.Effect (ProgramMessage effects Scope Msg) := {
   key := value.key
+  resourceScope := value.resourceScope
   call := value.call
   resume := fun completion => return .component (← value.resume completion)
 }
 
 private def mapSubscription (value : LeanWasm.Application.Subscription
-    (Runtime.Message effects Environment Msg)) : LeanWasm.Application.Subscription (Message effects Msg) := {
+    (Runtime.ProgramMessage effects Scope Environment Msg)) : LeanWasm.Application.Subscription (ProgramMessage effects Scope Msg) := {
   key := value.key
-  selector := value.selector
-  eventType := value.eventType
-  options := value.options
+  resourceScope := value.resourceScope
+  source := value.source
   decode := fun source => return .component (← value.decode source)
 }
 
-private abbrev RuntimeState effects Props Model Msg :=
-  Runtime.State effects Environment Props Model Msg
+private abbrev RuntimeState effects Scope State Snapshot Msg :=
+  Runtime.ProgramState effects Scope State Snapshot Msg
 
-private structure Pending (effects : EffectSig) (Props Model Msg Output : Type) where
-  state : RuntimeState effects Props Model Msg
-  effects : Array (LeanWasm.Application.Effect (Message effects Msg)) := #[]
+private structure Pending (effects : EffectSig) (Scope State Snapshot Msg : Type) where
+  state : RuntimeState effects Scope State Snapshot Msg
+  effects : Array (LeanWasm.Application.Effect (ProgramMessage effects Scope Msg)) := #[]
   cancellations : Array String := #[]
   commands : List (Web.Browser.Application.Command Msg) := []
   client : Array ClientCommand := #[]
 
+private def mapCommand (f : α → β) :
+    Web.Browser.Application.Command α → Web.Browser.Application.Command β
+  | .send value => .send (f value)
+  | .focus value => .focus value
+  | .navigate value => .navigate value
+  | .store key value => .store key value
+
 private def addTransition
-    (application : Web.Browser.Application.Description Props (ComponentState Props Model) Msg Output)
-    (pending : Pending effects Props Model Msg Output)
-    (transition : LeanWasm.Application.Transition (RuntimeState effects Props Model Msg)
-      (Runtime.Message effects Environment Msg) Output) : Pending effects Props Model Msg Output :=
-  let combined : LeanWasm.Application.Transition (RuntimeState effects Props Model Msg)
-      (Message effects Msg) Unit :=
+    (settings : ProgramSettings effects Scope State Props Snapshot Msg RuntimeMsg Output)
+    (pending : Pending effects Scope State Snapshot RuntimeMsg)
+    (transition : LeanWasm.Application.Transition (RuntimeState effects Scope State Snapshot RuntimeMsg)
+      (Runtime.ProgramMessage effects Scope Environment RuntimeMsg) Output) : Except String
+      (Pending effects Scope State Snapshot RuntimeMsg) := do
+  let combined : LeanWasm.Application.Transition (RuntimeState effects Scope State Snapshot RuntimeMsg)
+      (ProgramMessage effects Scope RuntimeMsg) Unit :=
     LeanWasm.Application.Transition.append
       { model := pending.state, effects := pending.effects, cancelEffects := pending.cancellations }
       { model := transition.model, effects := transition.effects.map mapEffect,
         cancelEffects := transition.cancelEffects }
-  {
+  let snapshot ← settings.snapshot transition.model.value
+  return {
     state := combined.model
     effects := combined.effects
     cancellations := combined.cancelEffects
-    commands := pending.commands ++ transition.outputs.toList.flatMap
-      (application.output transition.model.component · |>.toList)
+    commands := pending.commands ++ transition.outputs.toList.flatMap fun output =>
+      (settings.application.output snapshot output).toList.map (mapCommand (settings.message snapshot))
     client := pending.client
   }
 
 private partial def finish
-    (base : LeanWasm.Application.Description (RuntimeState effects Props Model Msg) Environment
-      (Runtime.Message effects Environment Msg) String Output)
-    (application : Web.Browser.Application.Description Props (ComponentState Props Model) Msg Output)
-    (fuel : Nat) (pending : Pending effects Props Model Msg Output) : Except String
-      (LeanWasm.Application.Transition (RuntimeState effects Props Model Msg)
-        (Message effects Msg) ClientCommand) := do
+    (base : LeanWasm.Application.Description (RuntimeState effects Scope State Snapshot RuntimeMsg) Environment
+      (Runtime.ProgramMessage effects Scope Environment RuntimeMsg) String Output)
+    (settings : ProgramSettings effects Scope State Props Snapshot Msg RuntimeMsg Output)
+    (fuel : Nat) (pending : Pending effects Scope State Snapshot RuntimeMsg) : Except String
+      (LeanWasm.Application.Transition (RuntimeState effects Scope State Snapshot RuntimeMsg)
+        (ProgramMessage effects Scope RuntimeMsg) ClientCommand) := do
   match pending.commands with
   | [] => return {
       model := pending.state
@@ -407,22 +423,22 @@ private partial def finish
       | .send message =>
           if fuel == 0 then throw "Browser application message limit exceeded"
           let next ← base.update pending.state (.application message)
-          finish base application (fuel - 1)
-            (addTransition application { pending with commands := rest } next)
+          finish base settings (fuel - 1)
+            (← addTransition settings { pending with commands := rest } next)
       | command =>
           let some value := clientCommand command | throw "Unknown browser client command"
-          finish base application fuel { pending with commands := rest, client := pending.client.push value }
+          finish base settings fuel { pending with commands := rest, client := pending.client.push value }
 
 private def promote
-    (base : LeanWasm.Application.Description (RuntimeState effects Props Model Msg) Environment
-      (Runtime.Message effects Environment Msg) String Output)
-    (settings : Settings effects Props Model Msg Output)
-    (transition : LeanWasm.Application.Transition (RuntimeState effects Props Model Msg)
-      (Runtime.Message effects Environment Msg) Output) : Except String
-      (LeanWasm.Application.Transition (RuntimeState effects Props Model Msg)
-        (Message effects Msg) ClientCommand) :=
-  finish base settings.application settings.maxApplicationMessages
-    (addTransition settings.application { state := transition.model } transition)
+    (base : LeanWasm.Application.Description (RuntimeState effects Scope State Snapshot RuntimeMsg) Environment
+      (Runtime.ProgramMessage effects Scope Environment RuntimeMsg) String Output)
+    (settings : ProgramSettings effects Scope State Props Snapshot Msg RuntimeMsg Output)
+    (transition : LeanWasm.Application.Transition (RuntimeState effects Scope State Snapshot RuntimeMsg)
+      (Runtime.ProgramMessage effects Scope Environment RuntimeMsg) Output) : Except String
+      (LeanWasm.Application.Transition (RuntimeState effects Scope State Snapshot RuntimeMsg)
+        (ProgramMessage effects Scope RuntimeMsg) ClientCommand) := do
+  finish base settings settings.maxApplicationMessages
+    (← addTransition settings { state := transition.model } transition)
 
 private def dialog (value : Web.Browser.Application.Dialog) : String :=
   "{\"key\":" ++ LeanWasm.Wire.jsonString value.key ++
@@ -431,12 +447,12 @@ private def dialog (value : Web.Browser.Application.Dialog) : String :=
     ",\"fallbackFocus\":" ++ LeanWasm.Wire.jsonString value.fallbackFocus ++ "}"
 
 private def encodeView
-    (application : Web.Browser.Application.Description Props (ComponentState Props Model) Msg Output)
-    (routes : RoutePolicy) (maxRetainedViews : Nat) (html : String)
-    (state : RuntimeState effects Props Model Msg) : String :=
-  let presentation := application.presentation state.component
+    (application : Web.Browser.Application.Description Props Snapshot Msg Output)
+    (routes : RoutePolicy) (maxRetainedViews generation : Nat) (html : String)
+    (snapshot : Snapshot) : String :=
+  let presentation := application.presentation snapshot
   "{\"html\":" ++ html ++
-    ",\"bindingGeneration\":" ++ LeanWasm.Wire.jsonString (toString state.bindingGeneration) ++
+    ",\"bindingGeneration\":" ++ LeanWasm.Wire.jsonString (toString generation) ++
     ",\"maxRetainedViews\":" ++ LeanWasm.Wire.jsonString (toString maxRetainedViews) ++
     ",\"host\":" ++ LeanWasm.Wire.jsonString application.host ++
     ",\"title\":" ++ LeanWasm.Wire.jsonString presentation.title ++
@@ -444,35 +460,20 @@ private def encodeView
     ",\"routeFocus\":" ++ LeanWasm.Wire.jsonString application.routeFocus ++
     ",\"routes\":" ++ routePolicy routes ++
     ",\"keyboardRules\":[" ++ String.intercalate ","
-      ((application.keyboardRules state.component).toList.map keyboardRule) ++ "]" ++
+      ((application.keyboardRules snapshot).toList.map keyboardRule) ++ "]" ++
     ",\"preferenceKeys\":[" ++ String.intercalate ","
       (application.preferenceKeys.toList.map LeanWasm.Wire.jsonString) ++ "]" ++
     ",\"modalBackground\":" ++ LeanWasm.Wire.jsonString application.modalBackground ++
     ",\"modalBodyClass\":" ++ LeanWasm.Wire.jsonString application.modalBodyClass ++ "}"
 
-def description (settings : Settings effects Props Model Msg Output) :
-    LeanWasm.Application.Description (RuntimeState effects Props Model Msg) Environment
-      (Message effects Msg) String ClientCommand :=
-  let runtimeSettings : Runtime.Settings effects Environment Props Model Msg Output := {
-    component := settings.component
-    interpreter := settings.interpreter
-    input := settings.props
-    resolveInput := settings.resolveProps
-    initCodec := environmentCodec
-    outputCodec := { encode := fun _ => "null", decode := fun _ => throw "unavailable" }
-    maxPendingEffects := settings.maxPendingEffects
-    maxSubscriptions := settings.maxSubscriptions
-    maxRetainedBindings := settings.maxRetainedBindings
-    maxOutputsPerFrame := settings.maxOutputsPerFrame
-    maxImmediateMessages := settings.maxImmediateMessages
-    maxRetainedViews := settings.maxRetainedViews
-    maxInputChars := settings.maxInputChars
-    maxFrameChars := settings.maxFrameChars
-  }
-  let base := Runtime.transitionDescription runtimeSettings
+def programDescription
+    (settings : ProgramSettings effects Scope State Props Snapshot Msg RuntimeMsg Output) :
+    LeanWasm.Application.Description (RuntimeState effects Scope State Snapshot RuntimeMsg) Environment
+      (ProgramMessage effects Scope RuntimeMsg) String ClientCommand :=
+  let base := Runtime.programTransitionDescription settings.runtime
   let acceptRoute := fun (input : Environment) => do
-    settings.routes.validate
-    unless settings.routes.accepts input.path && settings.application.route input.path do
+    settings.application.routes.validate
+    unless settings.application.routes.accepts input.path do
       throw s!"Unsupported application route {input.path}"
   {
     initCodec := environmentCodec
@@ -482,39 +483,81 @@ def description (settings : Settings effects Props Model Msg Output) :
     init := fun input => do
       acceptRoute input
       let transition ← base.init input >>= promote base settings
-      Runtime.retainPresentedView runtimeSettings transition
+      Runtime.retainProgramView settings.runtime transition
     update := fun state message => match message with
       | .component message => do
           if let .receive input := message then acceptRoute input
           let transition ← base.update state message >>= promote base settings
-          Runtime.retainPresentedView runtimeSettings transition
-      | .restore key value =>
+          Runtime.retainProgramView settings.runtime transition
+      | .restore key value => do
+          unless state.active do throw "The program has not been activated"
+          let snapshot ← settings.snapshot state.value
           let commands := (settings.application.restorePreference key value).toList.map
-            Web.Browser.Application.Command.send
-          finish base settings.application settings.maxApplicationMessages { state, commands } >>=
-            Runtime.retainPresentedView runtimeSettings
+            (Web.Browser.Application.Command.send ∘ settings.message snapshot)
+          finish base settings settings.maxApplicationMessages { state, commands } >>=
+            Runtime.retainProgramView settings.runtime
       | .keyboard generation input => do
-          let presented ← Runtime.presentedView state generation
-          let result := Web.Browser.Application.onKeyboard settings.application presented.component input
-          finish base settings.application settings.maxApplicationMessages
-            { state, commands := result.commands.toList } >>=
-              Runtime.retainPresentedView runtimeSettings
+          unless state.active do throw "The program has not been activated"
+          let presented ← state.presented generation
+          let result := Web.Browser.Application.onKeyboard settings.application presented.snapshot input
+          let commands := result.commands.toList.map (mapCommand (settings.message presented.snapshot))
+          finish base settings settings.maxApplicationMessages { state, commands } >>=
+            Runtime.retainProgramView settings.runtime
     view := fun state => do
-      settings.routes.validate
-      return encodeView settings.application settings.routes settings.maxRetainedViews
-        (← base.view state) state
+      settings.application.routes.validate
+      return encodeView settings.application settings.application.routes settings.runtime.maxRetainedViews
+        state.presentation.bindingGeneration (← base.view state) (← settings.snapshot state.value)
+    query := base.query
+    resourceScopes := base.resourceScopes
+    maxResourceScopes := settings.runtime.maxResourceScopes
     subscriptions := fun state => (base.subscriptions state).map mapSubscription
+    maxPendingEffects := settings.runtime.maxPendingEffects
+    maxSubscriptions := settings.runtime.maxSubscriptions
+    maxRetainedBindings := settings.runtime.maxRetainedBindings
+    maxOutputsPerFrame := settings.runtime.maxOutputsPerFrame
+    maxInputChars := settings.runtime.maxInputChars
+    maxFrameChars := settings.runtime.maxFrameChars
+  }
+
+def programCreate
+    (settings : ProgramSettings effects Scope State Props Snapshot Msg RuntimeMsg Output) :=
+  LeanWasm.Application.Runtime.create (programDescription settings)
+
+def Settings.toProgram (settings : Settings effects Props Model Msg Output) :
+    ProgramSettings effects Unit (ComponentState Props Model) Props
+      (ComponentState Props Model) Msg Msg Output where
+  mount := settings.mount
+  runtime := Runtime.programSettings {
+    component := settings.component
+    interpreter := settings.interpreter
+    input := settings.props
+    resolveInput := settings.resolveProps
+    recover := settings.recover
+    initial := settings.initial
+    initCodec := environmentCodec
+    outputCodec := { encode := fun _ => "null", decode := fun _ => throw "unavailable" }
     maxPendingEffects := settings.maxPendingEffects
+    maxResourceScopes := settings.maxResourceScopes
     maxSubscriptions := settings.maxSubscriptions
     maxRetainedBindings := settings.maxRetainedBindings
     maxOutputsPerFrame := settings.maxOutputsPerFrame
+    maxImmediateMessages := settings.maxImmediateMessages
+    maxRetainedViews := settings.maxRetainedViews
     maxInputChars := settings.maxInputChars
     maxFrameChars := settings.maxFrameChars
   }
+  application := settings.application
+  snapshot := .ok
+  message := fun _ => id
+  maxApplicationMessages := settings.maxApplicationMessages
 
-def create (settings : Settings effects Props Model Msg Output) : IO
-    (LeanWasm.Application.Runtime (RuntimeState effects Props Model Msg) Environment
-      (Message effects Msg) String ClientCommand) :=
-  LeanWasm.Application.Runtime.create (description settings)
+def configuration (settings : Settings effects Props Model Msg Output) :=
+  programConfiguration settings.toProgram
+
+def description (settings : Settings effects Props Model Msg Output) :=
+  programDescription settings.toProgram
+
+def create (settings : Settings effects Props Model Msg Output) :=
+  programCreate settings.toProgram
 
 end Web.Wasm.Application

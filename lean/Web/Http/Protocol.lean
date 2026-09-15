@@ -47,6 +47,7 @@ def decodeFailure (responseByteLimit : Nat) (text : String) : Except String Remo
     unless limit == responseByteLimit do throw "HTTP response limit mismatch"
     return .responseLimit limit
   | .array [.string "policy", .string message] => return .policy message
+  | .array [.string "limit", .string message] => return .limit message
   | _ => throw "Invalid HTTP failure payload"
 
 end Web.Http.Protocol

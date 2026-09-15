@@ -1,0 +1,98 @@
+load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
+load("@rules_lean//lean:defs.bzl", "lean_library", "lean_test")
+load("//bazel/lean_web:defs.bzl", "browser_test", "lean_document", "wasm_application")
+
+lean_library(
+    name = "Program",
+    srcs = ["Program.lean"],
+    strip_module_prefix = "integration",
+    visibility = ["//:__pkg__"],
+    deps = ["//lean/Web/Forms:Controls", "//lean/Web/Syntax", "//lean/Web/Wasm"],
+)
+
+lean_test(
+    name = "program_test",
+    visibility = ["//:__pkg__"],
+    srcs = ["ProgramTest.lean"],
+    strip_module_prefix = "integration",
+    deps = [":Program"],
+)
+
+lean_library(
+    name = "Page",
+    srcs = ["Page.lean"],
+    strip_module_prefix = "integration",
+    visibility = ["//:__pkg__"],
+    deps = [":Program", "//lean/Web/Render"],
+)
+
+lean_document(
+    name = "page",
+    declaration = "Web.WasmTreeFixture.page",
+    imports = ["WasmTreeFixture.Page"],
+    deps = [":Page"],
+)
+
+ts_project(
+    name = "host",
+    testonly = True,
+    srcs = ["host.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+)
+
+wasm_application(
+    name = "dist",
+    testonly = True,
+    bundle_id = "lean-web.wasm-tree-fixture",
+    capabilities = ["timer"],
+    declaration = "Web.WasmTreeFixture.settings",
+    deps = [":Program"],
+    imports = ["WasmTreeFixture.Program"],
+    host_modules = {":host": "host.mjs"},
+    template = ":page",
+)
+
+wasm_application(
+    name = "dist_main",
+    testonly = True,
+    bundle_id = "lean-web.wasm-tree-main-fixture",
+    capabilities = ["timer"],
+    declaration = "Web.WasmTreeFixture.settings",
+    deps = [":Program"],
+    execution = "main",
+    imports = ["WasmTreeFixture.Program"],
+    host_modules = {":host": "host.mjs"},
+    template = ":page",
+)
+
+ts_project(
+    name = "browser_test_ts",
+    testonly = True,
+    srcs = ["browser.test.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        "//:node_modules/@types/node",
+        "//:node_modules/playwright-core",
+        "//runtime/Test:browser",
+        "//runtime/Test:preview",
+    ],
+)
+
+browser_test(
+    name = "browser_test",
+    size = "large",
+    src = "browser.test.mjs",
+    data = [
+        ":browser_test_ts",
+        ":dist",
+        ":dist_main",
+        "//runtime/Test:browser",
+        "//runtime/Test:preview",
+    ],
+)

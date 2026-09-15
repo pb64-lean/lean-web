@@ -102,6 +102,9 @@ def FixedButton.stylesheet (b : FixedButton Msg) : Css.Stylesheet := [
     borderRadius (px 0), outlineStyle .none, overflow .hidden,
     insetRight (pixels b.right), insetTop (pixels b.top),
     Css.width (pixels b.width), Css.height (pixels b.height), backgroundColor b.background.css],
+  rule (.compound [b.className.selector, .pseudo "focus-visible"]) [
+    outline (stroke (px 2) .solid black), outlineOffset (px 2),
+    boxShadow #[shadow (px 0) (px 0) (px 0) (px 2) white]],
   rule (.child b.className.selector (.type "span")) [
     extension "all" (.ident "initial"), display .block, position .absolute,
     pointerEvents .none, insetLeft (pixels b.icon.left), insetTop (pixels b.icon.top),
@@ -199,6 +202,8 @@ abbrev BrowserModel (Msg : Type) :=
 def ModelsFixedButtons (browser : BrowserModel Msg) (v : Viewport) : Prop :=
   ∀ (button : FixedButton Msg), button.Valid → ∀ below actual,
     browser v button.stylesheet button.toView.interpret below actual →
-    actual = render v (button.display v) below
+    ∀ p, (button.box v).Contains p →
+      actual.pixel p = (render v (button.display v) below).pixel p ∧
+      actual.target p = (render v (button.display v) below).target p
 
 end Web.IR.Visual

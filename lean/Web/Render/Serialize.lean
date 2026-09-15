@@ -1,3 +1,4 @@
+import Html.Map
 import Render.Types
 
 namespace Web.Render
@@ -124,7 +125,7 @@ private def serializeAttribute (context : Context) (name : Html.ElementName) (at
 
 def staticAttributes (name : Html.ElementName) (attributes : List Html.Attribute)
     (context : Context := {}) : Except Diagnostic String := do
-  if !(Html.contentIssues name attributes []).isEmpty then throw (issue context "invalid-html")
+  if !(Html.contentIssues name attributes [] (runtimeUrls := false)).isEmpty then throw (issue context "invalid-html")
   let names := attributes.map fun attr => match attr with
     | .text field _ | .boolean field _ => field.localName
   if (Html.firstDuplicate names).isSome then throw (issue context "duplicate-attr")
@@ -187,6 +188,31 @@ private def selectedChildren (fuel : Nat) (selected : List String) (view : Html 
     | .located source child => .located source (selectedChildren fuel selected child)
     | _ => view
 
+private def hasSelectedOption (fuel : Nat) (view : Html Msg) : Bool :=
+  match fuel with
+  | 0 => false
+  | fuel + 1 => match view with
+    | .element name attributes _ _ children =>
+        if htmlSpace name && name.localName == "option" then
+          (attributeValue attributes "selected").isSome
+        else children.any (hasSelectedOption fuel)
+    | .fragment children => children.any (hasSelectedOption fuel)
+    | .conditional _ condition left right => hasSelectedOption fuel (if condition then left else right)
+    | .keyed _ children => children.any fun (_, child) => hasSelectedOption fuel child
+    | .component _ child | .located _ child => hasSelectedOption fuel child
+    | _ => false
+
+private def selectedOptions (fuel : Nat) (attributes : List Html.Attribute)
+    (selected : List String) (children : List (Html Msg)) : List (Html Msg) :=
+  let children := children.map (selectedChildren fuel selected)
+  if (attributeValue attributes "multiple").isSome || children.any (hasSelectedOption fuel) then children
+  else .element ⟨.html, "option"⟩ [
+    .text ⟨none, "data-web-empty-selection"⟩ (some ""),
+    .text ⟨none, "value"⟩ (some ""),
+    .boolean ⟨none, "selected"⟩ true,
+    .boolean ⟨none, "disabled"⟩ true,
+    .boolean ⟨none, "hidden"⟩ true] [] [] [] :: children
+
 private def properties (fuel : Nat) (context : Context) (name : Html.ElementName) (attributes : List Html.Attribute)
     (values : List Html.Property) (children : List (Html Msg)) : Except Diagnostic (List Html.Attribute × List (Html Msg)) := do
   let mut result := attributes
@@ -223,22 +249,41 @@ private def properties (fuel : Nat) (context : Context) (name : Html.ElementName
     if live && field == "value" && name.localName == "textarea" then
       children := [.text (value.getD "")]
     else if live && field == "value" && name.localName == "select" then
-      children := children.map (selectedChildren fuel [value.getD ""])
+      children := selectedOptions fuel result [value.getD ""] children
     else result := setAttribute result field value
   return (result, children)
 
-private def render (fuel : Nat) (context : Context) (view : Html Msg) (static : Bool) : Except Diagnostic String := do
+structure Markup where
+  private chunks : List String
+
+private def Markup.text (value : String) : Markup := ⟨[value]⟩
+private def Markup.concat (parts : List Markup) : Markup :=
+  ⟨parts.flatMap Markup.chunks⟩
+private def Markup.startsWithLF (value : Markup) : Bool :=
+  ((value.chunks.find? (!·.isEmpty)).getD "").startsWith "\n"
+
+def Markup.byteSize (value : Markup) : Nat :=
+  value.chunks.foldl (fun total part => total + part.utf8ByteSize) 0
+
+def Markup.toString (value : Markup) : String := String.join value.chunks
+
+def Markup.writeTo [Monad m] (value : Markup) (emit : String → m Unit) : m Unit :=
+  value.chunks.forM emit
+
+private def render (resolveRaw : Html.Raw.Boundary → Except String (Html Empty))
+    (fuel : Nat) (context : Context) (view : Html Msg) (static : Bool) : Except Diagnostic Markup := do
   let fuel + 1 := fuel | throw (issue context "depth-limit")
-  let wrap (kind : String) (values : List String) (content : String) :=
-    if static then content else comment (marker kind values) ++ content ++ comment ("/web:" ++ kind)
+  let wrap (kind : String) (values : List String) (content : Markup) :=
+    if static then content else Markup.concat [Markup.text (comment (marker kind values)),
+      content, Markup.text (comment ("/web:" ++ kind))]
   match view with
   | .text value =>
       if !noNull value then throw (issue context "null-character")
       if htmlSpace context.parent && ["table", "tbody", "thead", "tfoot", "tr", "colgroup"].contains context.parent.localName && !whitespace value then
         throw (issue context "table-text")
-      return (if static then "" else comment "web:text") ++ escapeText value
+      return Markup.text ((if static then "" else comment "web:text") ++ escapeText value)
   | .element name attributes values events children =>
-      if !(Html.contentIssues name attributes values).isEmpty || events.any (fun event => !event.policy.valid) then
+      if !(Html.contentIssues name attributes values (runtimeUrls := false)).isEmpty || events.any (fun event => !event.policy.valid) then
         throw (issue context "invalid-html")
       if !static && htmlSpace name && ["template", "noscript"].contains name.localName then
         throw (issue context "static-only-element")
@@ -250,55 +295,81 @@ private def render (fuel : Nat) (context : Context) (view : Html Msg) (static : 
       let opening := "<" ++ name.localName ++ String.join serialized ++ ">"
       if htmlSpace name && voidElements.contains name.localName then
         if !children.isEmpty then throw (issue context "void-children")
-        return opening
+        return Markup.text opening
       let content ← if htmlSpace name && textElements.contains name.localName then do
           let some value := literalText children | throw (issue context "text-element-children")
           if !noNull value then throw (issue context "null-character")
           if ["style", "iframe"].contains name.localName then
             if value.toLower.contains ("</" ++ name.localName) || value.toList.contains '\r' then throw (issue context "raw-text-end")
-            pure value
-          else pure ((if name.localName == "textarea" && value.startsWith "\n" then "\n" else "") ++ escapeText value)
+            pure (Markup.text value)
+          else pure (Markup.text ((if name.localName == "textarea" && value.startsWith "\n" then "\n" else "") ++ escapeText value))
         else do
           let childContext := { context with parent := name, ancestors := name.localName :: context.ancestors }
-          let parts ← children.mapIdxM fun index child => render fuel { childContext with path := context.path ++ [toString index] } child static
-          pure (String.join parts)
-      let initialLF := if static && htmlSpace name && name.localName == "pre" && content.startsWith "\n"
+          let parts ← children.mapIdxM fun index child => render resolveRaw fuel { childContext with path := context.path ++ [toString index] } child static
+          pure (Markup.concat parts)
+      let initialLF := if static && htmlSpace name && name.localName == "pre" && content.startsWithLF
         then "\n" else ""
-      return opening ++ initialLF ++ content ++ "</" ++ name.localName ++ ">"
+      return Markup.concat [Markup.text (opening ++ initialLF), content, Markup.text ("</" ++ name.localName ++ ">")]
   | .fragment children =>
-      let parts ← children.mapIdxM fun index child => render fuel { context with path := context.path ++ [toString index] } child static
-      return wrap "fragment" [] (String.join parts)
+      let parts ← children.mapIdxM fun index child => render resolveRaw fuel { context with path := context.path ++ [toString index] } child static
+      return wrap "fragment" [] (Markup.concat parts)
   | .conditional identity condition left right =>
-      let content ← render fuel { context with path := context.path ++ [identity] } (if condition then left else right) static
+      let content ← render resolveRaw fuel { context with path := context.path ++ [identity] } (if condition then left else right) static
       return wrap "conditional" [identity, if condition then "true" else "false"] content
   | .keyed identity children =>
       if (Html.firstDuplicate (children.map Prod.fst)).isSome then throw (issue context "duplicate-key")
       let parts ← children.mapM fun (key, child) => do
-        let content ← render fuel { context with path := context.path ++ [identity, key] } child static
+        let content ← render resolveRaw fuel { context with path := context.path ++ [identity, key] } child static
         return wrap "key" [key] content
-      return wrap "keyed" [identity] (String.join parts)
+      return wrap "keyed" [identity] (Markup.concat parts)
   | .component boundary content =>
-      let content ← render fuel { context with path := context.path ++ [boundary.slot, boundary.key] } content static
+      let content ← render resolveRaw fuel { context with path := context.path ++ [boundary.slot, boundary.key] } content static
       return wrap "component" [boundary.slot, boundary.componentType, boundary.key] content
   | .foreign boundary _ =>
-      let content ← render (Msg := Msg) fuel context (.element boundary.host boundary.attributes boundary.properties [] []) static
-      return (if static then "" else comment (marker "foreign" [boundary.identity, boundary.adapter])) ++ content
+      let content ← render (Msg := Msg) resolveRaw fuel context (.element boundary.host boundary.attributes boundary.properties [] []) static
+      return Markup.concat [Markup.text (if static then "" else comment (marker "foreign" [boundary.identity, boundary.adapter])), content]
   | .raw boundary =>
       unless boundary.valid do throw (issue context "raw-html-boundary")
       if boundary.server == .reject then throw (issue context "raw-html-server")
-      let content ← render (Msg := Msg) fuel context (.element boundary.host boundary.attributes [] [] []) static
-      return (if static then "" else comment (marker "raw" [boundary.identity])) ++ content
+      let children ← if boundary.server == .render then do
+        let content ← (resolveRaw boundary).mapError fun _ => issue context "raw-html-server-content"
+        pure [content]
+      else pure []
+      let content ← render resolveRaw fuel context (.element boundary.host boundary.attributes [] [] children) true
+      return Markup.concat [Markup.text (if static then "" else comment (marker "raw" [boundary.identity])), content]
   | .located source content =>
-      let content ← render fuel { context with source := some source } content static
+      let content ← render resolveRaw fuel { context with source := some source } content static
       return wrap "located" [] content
   | .control binding content =>
       let .element name attributes values events children := content | throw (issue context "control-element")
-      if !htmlSpace name || !["input", "textarea", "select"].contains name.localName || binding.identity.isEmpty then
+      if !binding.surface.validHost name || binding.identity.isEmpty then
         throw (issue context "control-element")
+      if binding.surface != .native then
+        unless values.isEmpty && children.isEmpty do throw (issue context "editable-owned-content")
+        let initial : String × List (Html Msg) ← match binding.surface, binding.state.snapshot.draft with
+          | .plainEditable, .text text => pure ("plaintext-only", [.text text])
+          | .richEditable policy, .markup text => do
+              let boundary : Html.Raw.Boundary := {
+                identity := binding.identity
+                host := name
+                source := policy.source text
+                server := .render
+              }
+              let content ← (resolveRaw boundary).mapError fun _ => issue context "raw-html-server-content"
+              pure ("true", [content.map Empty.elim])
+          | _, _ => throw (issue context "control-draft-kind")
+        let (mode, children) := initial
+        if attributes.any (fun attr => match attr with
+            | .text name _ | .boolean name _ => name.localName.toLower == "contenteditable") then
+          throw (issue context "editable-owned-content")
+        let attributes := Html.Attribute.text ⟨none, "contenteditable"⟩ (some mode) :: attributes
+        let rendered ← render resolveRaw fuel context (.element name attributes [] events children) true
+        return Markup.concat [Markup.text (if static then "" else comment (marker "control" [binding.identity])), rendered]
       let values := values.filter fun value => match value with
         | .value _ | .checked _ | .selected _ => false
         | _ => true
       let (values, children) ← match binding.state.snapshot.draft with
+        | .markup _ => throw (issue context "control-draft-kind")
         | .text value => do
             if name.localName == "select" || (attributeValue attributes "type").map String.toLower == some "file" then
               throw (issue context "control-draft-kind")
@@ -309,29 +380,35 @@ private def render (fuel : Nat) (context : Context) (view : Html Msg) (static : 
             pure (.checked value :: values, children)
         | .options selected => do
             if name.localName != "select" then throw (issue context "control-draft-kind")
-            pure (values, children.map (selectedChildren fuel selected))
+            pure (values, selectedOptions fuel attributes selected children)
         | .files files => do
             if name.localName != "input" || (attributeValue attributes "type").map String.toLower != some "file" then
               throw (issue context "control-draft-kind")
             unless files.isEmpty do throw (issue context "file-control-server-selection")
             pure (values, children)
-      let rendered ← render fuel context (.element name attributes values events children) static
-      return (if static then "" else comment (marker "control" [binding.identity])) ++ rendered
+      let rendered ← render resolveRaw fuel context (.element name attributes values events children) static
+      return Markup.concat [Markup.text (if static then "" else comment (marker "control" [binding.identity])), rendered]
   | .form binding content =>
       let .element name _ _ _ _ := content | throw (issue context "form-element")
       if !htmlSpace name || name.localName != "form" then throw (issue context "form-element")
-      let rendered ← render fuel context content static
-      return (if static then "" else comment (marker "form" [binding.identity])) ++ rendered
+      let rendered ← render resolveRaw fuel context content static
+      return Markup.concat [Markup.text (if static then "" else comment (marker "form" [binding.identity])), rendered]
 termination_by fuel
 
-def html (view : Html Msg) (options : Options := {}) (context : Context := {}) : Except Diagnostic String := do
-  let result ← render options.maxDepth { context with ancestors := context.parent.localName :: context.ancestors } view false
-  if result.utf8ByteSize > options.maxBytes then throw ⟨"byte-limit", context.path, context.source⟩
+def htmlChunks (view : Html Msg) (options : Options := {}) (context : Context := {}) : Except Diagnostic Markup := do
+  let result ← render options.rawHtml options.maxDepth { context with ancestors := context.parent.localName :: context.ancestors } view false
+  if result.byteSize > options.maxBytes then throw ⟨"byte-limit", context.path, context.source⟩
   return result
 
-def staticHtml (view : Html Msg) (options : Options := {}) (context : Context := {}) : Except Diagnostic String := do
-  let result ← render options.maxDepth { context with ancestors := context.parent.localName :: context.ancestors } view true
-  if result.utf8ByteSize > options.maxBytes then throw ⟨"byte-limit", context.path, context.source⟩
+def staticHtmlChunks (view : Html Msg) (options : Options := {}) (context : Context := {}) : Except Diagnostic Markup := do
+  let result ← render options.rawHtml options.maxDepth { context with ancestors := context.parent.localName :: context.ancestors } view true
+  if result.byteSize > options.maxBytes then throw ⟨"byte-limit", context.path, context.source⟩
   return result
+
+def html (view : Html Msg) (options : Options := {}) (context : Context := {}) : Except Diagnostic String :=
+  (htmlChunks view options context).map Markup.toString
+
+def staticHtml (view : Html Msg) (options : Options := {}) (context : Context := {}) : Except Diagnostic String :=
+  (staticHtmlChunks view options context).map Markup.toString
 
 end Web.Render

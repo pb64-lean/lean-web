@@ -1,4 +1,5 @@
 import Render.Page
+import Render.Hydration
 import Render.ModelTheorems
 import Forms.Controls
 
@@ -18,6 +19,12 @@ private def rejected (view : Html Unit) (code : String) : IO Unit :=
 private def identity : Identity := ⟨"build-a", 1, 1, 2, "counter", "counter-v1", 3⟩
 
 private def serialization : IO Unit := do
+  let resource := "web-resource:0123456789abcdef0123456789abcdef"
+  rejected (.element ⟨.html, "img"⟩ [.text ⟨none, "src"⟩ (some resource)] [] [] []) "invalid-html"
+  rejected (.element ⟨.html, "a"⟩ [] [.customText "href" resource] [] []) "invalid-html"
+  match staticAttributes ⟨.html, "img"⟩ [.text ⟨none, "src"⟩ (some resource)] with
+  | .error _ => pure ()
+  | .ok _ => throw (IO.userError "Static attributes accepted an unresolved browser resource")
   let value ← success (html (element "p" [.text "<&>\r🦊"]))
   ensure (value == "<p><!--web:text-->&lt;&amp;&gt;&#13;🦊</p>") "Text escaping changed scalar values"
   ensure (escapeAttribute "\"<&\r" == "&quot;&lt;&amp;&#13;") "Attribute escaping is not context-specific"
@@ -78,7 +85,19 @@ private def serialization : IO Unit := do
   let selected ← success (html (select ["second"] false [option "first" false, option "second" false]))
   ensure (selected.contains "<option value=\"second\" selected=\"\">") "Managed selection did not set the option default"
   let cleared ← success (html (select [] false [option "first" true]))
-  ensure (!cleared.contains "selected=") "Empty selection retained the declared selection"
+  ensure (cleared.contains "data-web-empty-selection=\"\"" &&
+    cleared.contains "disabled=\"\" hidden=\"\"" &&
+    cleared.contains "<option value=\"first\">")
+    "Empty single selection must render a blank disabled placeholder, not the first choice"
+  let unmatched ← success (html (select ["missing"] false [option "first" true]))
+  ensure (unmatched == cleared) "An unmatched single selection must remain blank"
+  let emptyMultiple ← success (html (select [] true [option "first" true]))
+  ensure (!emptyMultiple.contains "data-web-empty-selection" && !emptyMultiple.contains "selected=")
+    "A multiple select must not acquire a placeholder option"
+  let inactiveChoice ← success (html (select ["second"] false [
+    .conditional "options" false (option "second" true) (option "first" true)]))
+  ensure (inactiveChoice.contains "data-web-empty-selection")
+    "An inactive conditional option must not prevent an empty selection"
   let _ ← success (html (.element ⟨.html, "input"⟩ [.text ⟨none, "checked"⟩ (some "checked")] [.checked true] [] [] : Html Unit))
   ensure (!(html (element "div" []) {} { parent := ⟨.html, "p"⟩ }).isOk) "Insertion context must include its parent"
   rejected (element "template" [element "p" [.text "fallback"]]) "static-only-element"
@@ -159,7 +178,7 @@ private def nativeDefaults : IO Unit := do
   ensure ((← success (staticHtml checkbox)).contains "checked=\"\"") "Default checked state was lost"
 
 private def envelopes : IO Unit := do
-  let envelope : Envelope String Nat := ⟨identity, .restore "</script>🦊" 42, [["component", "counter"]]⟩
+  let envelope : Envelope String Nat := ⟨identity, .restore "</script>🦊" 42, [["component", "counter"]], none⟩
   let .ok text := envelope.encode Codec.string Codec.natString | throw (IO.userError "Envelope encoding failed")
   ensure (!text.contains "</script>" && text.contains "\\u003C/script>") "Envelope serialization is not script-safe"
   let .ok decoded := Envelope.decode identity Codec.string Codec.natString text | throw (IO.userError "Envelope decoding failed")
@@ -294,9 +313,19 @@ private def documents : IO Unit := do
   let templateOutput ← success hydratedTemplate.renderTemplate
   ensure (templateOutput.contains Document.stylesSlot && templateOutput.contains Document.entrySlot &&
     templateOutput.contains "data-web-root=\"counter\"") "Hydrated root was not accepted in a template"
-  match { hydratedTemplate with body := .mount { id := "other" } :: hydratedTemplate.body }.renderTemplate with
-  | .error error => ensure (error.code == "document-mount-slot") "Multiple application roots used the wrong diagnostic"
-  | .ok _ => throw (IO.userError "Multiple application roots were accepted")
+  let islands ← success { hydratedTemplate with body := .mount { id := "other" } :: hydratedTemplate.body }.renderTemplate
+  ensure (islands.contains "id=\"other\"" && islands.contains "data-web-root=\"counter\"")
+    "Independent application roots were omitted"
+  let decorated ← success { hydrated with body := [.hydrated identity (element "p" [.text "Restored"])
+    (.object []) [.text ⟨none, "class"⟩ (some "island"), .text ⟨none, "data-web-activation"⟩ (some "visible")]] }.render
+  ensure (decorated.contains "class=\"island\" data-web-activation=\"visible\"") "Hydrated root attributes were lost"
+  match { hydrated with body := [.hydrated identity (element "p" []) (.object [])
+    [.text ⟨none, "data-web-root"⟩ (some "wrong")]] }.render with
+  | .error error => ensure (error.code == "document-hydration-attributes") "Hydration identity override returned wrong error"
+  | .ok _ => throw (IO.userError "Hydration identity was overwritten")
+  match { hydratedTemplate with body := .mount {id := identity.root} :: hydratedTemplate.body }.renderTemplate with
+  | .error error => ensure (error.code == "document-root-id") "Duplicate root returned wrong error"
+  | .ok _ => throw (IO.userError "Duplicate root was accepted")
   match (Document.application "App" "app").render with
   | .error error => ensure (error.code == "document-unresolved-slot") "Unresolved slots returned the wrong diagnostic"
   | .ok _ => throw (IO.userError "A template was rendered as a complete document")
@@ -322,6 +351,35 @@ private def documents : IO Unit := do
   | .error error => ensure (error.code == "document-script") "Empty nonce used the wrong diagnostic"
   | .ok _ => throw (IO.userError "An empty script nonce was accepted")
 
+private def streamingDocuments : IO Unit := do
+  let shell := Document.BodyItem.html (staticElement "header" [.text "Shell"])
+  let loaded := Document.BodyItem.html (staticElement "main" [.text "Loaded 🦊"])
+  let page : Document.Stream (StateM (Array String × Bool)) := {
+    title := "Stream"
+    body := [pure (.ok shell), do
+      let (chunks, _) ← get
+      set (chunks, chunks.any (·.contains "Shell"))
+      return .ok loaded] }
+  let emit := fun part => modify fun state : Array String × Bool => (state.1.push part, state.2)
+  let (result, (chunks, started)) := (page.writeTo emit).run (#[], false)
+  ensure (result.isOk && started) "Deferred data loaded before the shell was written"
+  let document : Document := { title := "Stream", body := [shell, loaded] }
+  let expected ← success document.render
+  ensure (String.join chunks.toList == expected) "Streaming changed buffered document output"
+  let limit := expected.utf8ByteSize - 1
+  let (limited, (parts, _)) := (page.writeTo emit { maxBytes := limit }).run (#[], false)
+  ensure (!limited.isOk && (String.join parts.toList).utf8ByteSize ≤ limit)
+    "Streaming did not enforce a cumulative UTF-8 byte limit"
+  let invalid : Document.Stream (StateM (Array String × Bool)) := { page with title := "" }
+  let (invalidResult, (parts, started)) := (invalid.writeTo emit).run (#[], false)
+  ensure (!invalidResult.isOk && parts.isEmpty && !started)
+    "Invalid document head emitted output or started deferred work"
+  let failed : Document.Stream (StateM (Array String × Bool)) := {
+    page with body := [pure (.ok shell), pure (.error ⟨"data-unavailable", [], none⟩)] }
+  let (failure, (parts, _)) := (failed.writeTo emit).run (#[], false)
+  ensure (!failure.isOk && (String.join parts.toList).contains "Shell" &&
+    !(String.join parts.toList).contains "</body>") "Late rendering failure produced a complete document"
+
 def main : IO Unit := do
   serialization
   managedControls
@@ -329,3 +387,4 @@ def main : IO Unit := do
   envelopes
   startupModes
   documents
+  streamingDocuments

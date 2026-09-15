@@ -4,10 +4,11 @@ package(default_visibility = ["//visibility:public"])
 
 lean_library(
     name = "Native",
-    srcs = ["Scope.lean", "Selector.lean", "Transport.lean", "Body.lean", "Handler.lean", "Server.lean", "Endpoint.lean", "Static.lean", "Site.lean"],
+    srcs = ["Scope.lean", "Selector.lean", "Transport.lean", "Body.lean", "Handler.lean", "Server.lean", "Endpoint.lean", "Static.lean", "Site.lean", "Render.lean"],
     strip_module_prefix = "lean/Web",
     deps = [
         "//lean/Web/Server",
+        "//lean/Web/Render",
         "@http_lean//:primitives",
         "@http_lean//:response",
         "@lean_process//lean/ProcessGuard:runtime",

@@ -144,6 +144,28 @@ test("floating integer conversions saturate and avoid binary32 double rounding",
   assert.notEqual(rt.lean_uint64_to_float32(value), Math.fround(Number(value)));
 });
 
+test("binary exponent scaling handles overflow, subnormal rounding and arbitrary Lean integers", () => {
+  assert.equal(rt.lean_float_scaleb(0.5, 1024n), 2 ** 1023);
+  assert.equal(rt.lean_float_scaleb(Number.MIN_VALUE, 1074n), 1);
+  assert.equal(rt.lean_float_scaleb(Number.MAX_VALUE, 1n), Infinity);
+  assert.equal(rt.lean_float_scaleb(2 ** -1022, -52n), Number.MIN_VALUE);
+  assert.equal(rt.lean_float_to_bits(rt.lean_float_scaleb(rt.lean_float_of_bits(3n), -1n)), 2n);
+  assert.equal(rt.lean_float_to_bits(rt.lean_float_scaleb(rt.lean_float_of_bits(5n), -1n)), 2n);
+  assert.equal(rt.lean_float_to_bits(rt.lean_float_scaleb(rt.lean_float_of_bits(0x1fffffffffffffn), -1n)), 0x10000000000000n);
+  assert.equal(rt.lean_float_scaleb(1, 1n << 100n), Infinity);
+  assert.ok(Object.is(rt.lean_float_scaleb(-1, -(1n << 100n)), -0));
+  assert.ok(Object.is(rt.lean_float_scaleb(-0, 1n << 100n), -0));
+  assert.equal(rt.lean_float_scaleb(Infinity, -(1n << 100n)), Infinity);
+  assert.ok(Number.isNaN(rt.lean_float_scaleb(NaN, 2000n)));
+  assert.equal(rt.lean_float32_scaleb(0.5, 128n), 2 ** 127);
+  assert.equal(rt.lean_float32_scaleb(rt.lean_float32_of_bits(1), 149n), 1);
+  assert.equal(rt.lean_float32_scaleb(rt.lean_float32_of_bits(0x7f7fffff), 1n), Infinity);
+  assert.equal(rt.lean_float32_to_bits(rt.lean_float32_scaleb(rt.lean_float32_of_bits(3), -1n)), 2);
+  assert.equal(rt.lean_float32_to_bits(rt.lean_float32_scaleb(rt.lean_float32_of_bits(5), -1n)), 2);
+  assert.equal(rt.lean_float32_to_bits(rt.lean_float32_scaleb(rt.lean_float32_of_bits(0xffffff), -1n)), 0x800000);
+  assert.equal(rt.lean_float32_to_bits(rt.lean_float32_scaleb(-1, -100000000000000000000n)), 0x80000000);
+});
+
 test("floating formatting and round match pinned native behavior", () => {
   assert.equal(rt.lean_float_to_string(0.0078125), "0.007812");
   assert.equal(rt.lean_float_to_string(-0), "-0.000000");

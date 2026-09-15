@@ -1,0 +1,1 @@
+exports_files(["lexbor.BUILD.bazel"], visibility = ["//:__pkg__"])

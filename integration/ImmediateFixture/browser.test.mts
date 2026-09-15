@@ -52,6 +52,7 @@ for (const engine of ["chromium", "firefox", "webkit"] as const) {
       await page.locator("#first-expired").click();
       // Polling through automation can refresh activation; allow the native duration to elapse without it.
       await page.waitForTimeout(7000);
+      await page.locator("#first-log").filter({ hasText: /expired:[01]$/ }).waitFor();
       assert.match((await page.locator("#first-log").textContent())!, /expired:0$/, "Delayed completion does not retain transient activation");
       await page.locator("#first-passive").click();
       assert.equal(new URL(page.url()).hash, "#passive", "A passive binding leaves the native default available");

@@ -135,12 +135,14 @@ export async function runHttpTests() {
     let readerCancels = 0;
     let releases = 0;
     let reads = 0;
+    let readerStarted!: () => void;
+    const reading = new Promise<void>(resolve => { readerStarted = resolve; });
     let finishRead!: (result: ReadableStreamReadResult<Uint8Array>) => void;
-    const reader = { read() { reads++; return new Promise(resolve => { finishRead = resolve; }); },
+    const reader = { read() { reads++; readerStarted(); return new Promise(resolve => { finishRead = resolve; }); },
       cancel() { readerCancels++; }, releaseLock() { releases++; } };
-    const stubborn = createHttpInterpreter(api, options({ fetch: async () => ({ status: 200, headers: new Headers(), body: { getReader: () => reader } }) }));
+    const stubborn = createHttpInterpreter(api, options({ fetch: async () => ({ status: 200, type: "basic", headers: new Headers(), body: { getReader: () => reader } }) }));
     const handle = stubborn.run(operation(), { clock });
-    await flush();
+    await reading;
     equal(reads, 1, "reader acquired before cancellation");
     if (reason === "timeout") clock.advance(100); else handle.cancel();
     equal(failure(await handle.promise).kind, reason, "noncooperative stream cancellation outcome");
@@ -167,6 +169,7 @@ export async function runHttpTests() {
   equal(retries, 2, "retry count");
   assert(configurations.every(value => value.headers.get("Idempotency-Key") === "order-42"), "same key across attempts");
   assert(configurations.every(value => value.redirect === "error" && value.credentials === "omit" && value.cache === "no-store"), "fetch policy explicit");
+  assert(configurations.every(value => value.referrerPolicy === "strict-origin-when-cross-origin"), "fetch preserves same-origin request origin");
   let statusCalls = 0;
   const statuses = createHttpInterpreter(api, options({ fetch: async () => { statusCalls++; return new Response("failure", { status: 503 }); } }));
   equal(success(await statuses.run(operation({ retry: "keyed", attempts: 3n, keys: ["order-42"] })).promise).status, 503n, "non-success preserved");
@@ -214,9 +217,9 @@ export async function runHttpTests() {
   return cases;
 }
 
-const clientOperation = (changes: object = {}) => ({ format: 2, method: "GET", target: "/resource", headers: [], body: "",
+const clientOperation = (changes: object = {}) => ({ format: 3, method: "GET", target: "/resource", headers: [], body: "",
   permissions: [], timeout: "100", cancellation: "abort", retry: "never", attempts: "1", responseLimit: "1024",
-  targetLimit: "8192", requestLimit: "1024", headerLimit: "1024", ...changes });
+  targetLimit: "8192", requestLimit: "1024", headerLimit: "1024", credentials: "omit", redirect: "error", originPolicy: ["any"], ...changes });
 const clientCall = async (provider: ReturnType<typeof createHttpClientProvider>, changes: object = {}, context: EffectContext = {}) => {
   const result = (await provider.run(JSON.stringify(clientOperation(changes)), context).promise)!;
   return { ok: result.ok, value: (JSON.parse(result.ok ? result.value : result.error) as unknown[]) };
@@ -250,7 +253,7 @@ export async function runHttpClientTests() {
   } }));
   const result = await clientCall(binary, { headers: [["Accept", "application/octet-stream"], ["X-Version", "2"]] });
   assert(result.ok, "binary GET succeeds");
-  equal(JSON.stringify(result.value), '["response","201",[["content-type","application/octet-stream"],["etag","\\\"v2\\\""],["x-revision","2"]],"00ff80"]',
+  equal(JSON.stringify(result.value), '["response","201",[["content-type","application/octet-stream"],["etag","\\\"v2\\\""],["x-revision","2"]],"00ff80","","","default"]',
     "HTTP response retains status, exposed headers and bytes");
   equal(requests[0].body, undefined, "GET omits the request body");
   equal(requests[0].headers.get("Accept"), "application/octet-stream", "caller Accept retained");
@@ -273,6 +276,15 @@ export async function runHttpClientTests() {
   assert(headResult.ok, "HEAD length describes the selected representation without counting as received bytes");
   equal(headMethod, "HEAD", "Fetch standard methods are normalized");
   equal(headResult.value[3], "", "HEAD response body is empty");
+  let extensionMethod;
+  const extension = createHttpClientProvider({}, options({ fetch: async (_url, init) => {
+    extensionMethod = init.method;
+    equal(init.referrerPolicy, "strict-origin-when-cross-origin", "same-origin methods retain their Origin header");
+    equal(init.mode, "same-origin", "same-origin HTTP policy retained");
+    return new Response(null);
+  } }));
+  assert((await clientCall(extension, { method: "MiXeD", originPolicy: ["same-origin"] })).ok, "HTTP extension method succeeds");
+  equal(extensionMethod, "MiXeD", "extension method case is preserved");
   cases.push("general HTTP methods preserve caller headers and binary request and response bodies");
 
   const before = calls;

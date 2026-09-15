@@ -1,4 +1,5 @@
-import type { ControlBinding, ControlSnapshot, DraftBinding, EventBinding, EventPolicy, FormBinding, ForeignAdapter, ForeignContext, Scalar, SelectionSnapshot, Template, ViewPath, ViewSource } from "./dom-types.mjs";
+import type { ControlDefaults } from "./control-state.mjs";
+import type { ControlBinding, ControlSnapshot, DraftBinding, EventBinding, EventPolicy, FormBinding, ForeignHandler, ForeignAdapter, ForeignContext, Scalar, SelectionSnapshot, Template, ViewPath, ViewSource } from "./dom-types.mjs";
 import type { Owner } from "./effects.mjs";
 import type { rawSource } from "./raw-html.mjs";
 
@@ -29,13 +30,13 @@ export interface ViewData {
   adapter: string;
   implementation: ForeignAdapter;
   props: unknown;
-  handler?: (value: unknown) => unknown;
+  handler?: ForeignHandler;
   raw: ReturnType<typeof rawSource>;
-  server: "reject" | "placeholder";
+  server: "reject" | "placeholder" | "render";
   template?: Template;
 }
 export type RenderNode = Element & Pick<HTMLInputElement,
-  "value" | "checked" | "type" | "name" | "form" | "selectionStart" | "selectionEnd" | "selectionDirection" |
+  "value" | "checked" | "type" | "files" | "name" | "form" | "selectionStart" | "selectionEnd" | "selectionDirection" |
   "setSelectionRange" | "focus" | "blur" | "formAction" | "formMethod" | "formEnctype" | "formTarget" | "formNoValidate">
   & Pick<HTMLSelectElement, "options" | "selectedOptions">
   & Pick<HTMLFormElement, "action" | "method" | "enctype" | "target" | "noValidate">
@@ -85,6 +86,7 @@ export interface Entry {
   controlMounted?: boolean;
   pendingOrder?: string[] | null;
   rawPending?: boolean;
+  rawAdoptionPending?: boolean;
   rawMounted?: boolean;
   rawText?: string;
   hydrationPending?: "mount" | "hydrate" | null;
@@ -92,9 +94,12 @@ export interface Entry {
   api: ForeignContext;
   foreignView?: ViewData;
   foreignVersion?: number;
+  foreignFailed?: boolean;
   parent?: Node;
   emptyBefore?: Node | null;
   hydrationSnapshot?: ControlSnapshot;
+  controlDefaults?: ControlDefaults;
+  resetEmptySelection?: boolean;
 }
 export interface SparsePatch {
   kind: string;

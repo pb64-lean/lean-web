@@ -33,7 +33,13 @@ private def schemePrefix : List Char → List Char → Option String
       schemePrefix rest (character :: reversed)
     else none
 
-def allowsUrlScheme (value : String) : Bool :=
+def isResourceUrl (value : String) : Bool :=
+  let token := value.drop "web-resource:".length |>.toString
+  value.startsWith "web-resource:" && token.length == 32 &&
+    token.toList.all (fun character => character.isDigit ||
+      ('a' ≤ character && character ≤ 'f'))
+
+def allowsUrlScheme (value : String) (runtimeUrls : Bool := true) : Bool :=
   let characters := value.toList.filter fun character =>
     character != '\t' && character != '\n' && character != '\r'
   let scheme := match characters.dropWhile (fun character => character.toNat ≤ 32) with
@@ -41,7 +47,8 @@ def allowsUrlScheme (value : String) : Bool :=
     | [] => none
   match scheme with
   | none => true
-  | some scheme => ["http", "https", "mailto", "tel"].contains scheme.toLower
+  | some scheme => ["http", "https", "mailto", "tel"].contains scheme.toLower ||
+      (runtimeUrls && isResourceUrl value)
 
 private def isSpace (character : Char) : Bool :=
   character == ' ' || character == '\t' || character == '\n' || character == '\r' ||
@@ -82,7 +89,7 @@ private def srcsetTokens : List Char → SrcsetState → List Char → List Stri
   | character :: rest, .parentheses, _, urls =>
       srcsetTokens rest (if character == ')' then .descriptors else .parentheses) [] urls
 
-private def fieldIssues (name : String) (value : Option String) : List ContentIssue :=
+private def fieldIssues (name : String) (value : Option String) (runtimeUrls : Bool) : List ContentIssue :=
   if isActiveField name then [.activeField name]
   else match value with
     | none => []
@@ -94,27 +101,27 @@ private def fieldIssues (name : String) (value : Option String) : List ContentIs
           srcsetTokens value.toList .separators [] []
         else if isUrlField name then [value]
         else []
-      if values.all allowsUrlScheme then [] else [.unsupportedUrl name]
+      if values.all (fun value => allowsUrlScheme value runtimeUrls) then [] else [.unsupportedUrl name]
 
 private def attributeName : Attribute → AttributeName
   | .text name _ | .boolean name _ => name
 
-private def customPropertyIssues (name : String) (value : Option String) : List ContentIssue :=
+private def customPropertyIssues (name : String) (value : Option String) (runtimeUrls : Bool) : List ContentIssue :=
   if ["innerHTML", "outerHTML", "textContent", "innerText", "outerText", "children", "childNodes"].contains name then
     [.ownedField name]
   else if (isUrlField name || ["ping", "archive", "srcset", "imagesrcset"].contains (localFieldName name)) &&
       value.isNone then [.unsupportedUrl name]
-  else fieldIssues name value
+  else fieldIssues name value runtimeUrls
 
 def contentIssues (name : ElementName) (attributes : List Attribute)
-    (properties : List Property) : List ContentIssue :=
+    (properties : List Property) (runtimeUrls : Bool := true) : List ContentIssue :=
   let tag := localFieldName name.localName
   let active := if tag == "script" then [.activeElement name.localName] else []
   let fields := attributes.flatMap fun attr =>
-    fieldIssues (attributeName attr).localName attr.serializedValue
+    fieldIssues (attributeName attr).localName attr.serializedValue runtimeUrls
   let propertyErrors := properties.flatMap fun property => match property with
-    | .customText name value => customPropertyIssues name (some value)
-    | .customBoolean name _ | .customInteger name _ => customPropertyIssues name none
+    | .customText name value => customPropertyIssues name (some value) runtimeUrls
+    | .customBoolean name _ | .customInteger name _ => customPropertyIssues name none runtimeUrls
     | _ => []
   let refreshIssues := if tag == "meta" && (attributes.any (fun attr =>
       localFieldName (attributeName attr).localName == "http-equiv" &&

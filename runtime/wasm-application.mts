@@ -1,9 +1,21 @@
+import type { EventFileHandle } from "./event-snapshot.mjs";
 import { createRenderer } from "./dom.mjs";
 import { createRouter } from "./router.mjs";
+import type { WasmNavigation } from "./wasm-route.mjs";
+export { startWasmIslands } from "./wasm-islands.mjs";
+export { createWasmResources } from "./wasm-resources.mjs";
+export { createWasmNavigation } from "./wasm-route.mjs";
+import { createDialogManager, type DialogDescription } from "./dialogs.mjs";
 import { decodeRouteSchema, matchesRouteSchema } from "./route-schema.mjs";
 import type { RouteSchema } from "./route-schema.mjs";
-import { decodeWasmView } from "./wasm-view.mjs";
+import { createWasmViewDecoder } from "./wasm-view.mjs";
+import { WasmViewStore } from "./wasm-view-update.mjs";
+import { diffWasmView } from "./wasm-view-patch.mjs";
 import type { RendererOptions } from "./dom-types.mjs";
+import { adoptionMessages } from "./hydration-adoption.mjs";
+import { HydrationError } from "./hydration-dom.mjs";
+import { prepareWasmHydration, type WasmHydration } from "./wasm-hydration.mjs";
+export { prepareWasmHydration } from "./wasm-hydration.mjs";
 
 interface ApplicationFrame<View = unknown, Output = unknown> {
   readonly revision: string;
@@ -21,13 +33,17 @@ interface ApplicationClientOptions<View, Output> {
   readonly maxJsonChars?: number;
   readonly maxSubscriptions?: number;
   readonly maxEffects?: number;
+  readonly maxResourceScopes?: number;
   readonly maxOutputs?: number;
 }
 
 interface ApplicationClient<View, Output> {
+  readonly canQuerySync?: boolean;
+  querySync?(payload: unknown): unknown;
   initialize(payload: unknown): Promise<ApplicationFrame<View, Output>>;
   dispatch(payload: unknown): Promise<ApplicationFrame<View, Output>>;
   dispose(reason?: unknown): Promise<void>;
+  retainFile?(file: File, resourceScope?: string | null): EventFileHandle;
 }
 
 export interface WasmApplicationBootstrap<View = unknown, Output = unknown> {
@@ -45,13 +61,6 @@ export interface WasmApplicationRuntimeInfo {
   readonly moduleCount: number;
   readonly revision: string;
   readonly execution: "main" | "worker";
-}
-
-interface DialogDescription {
-  readonly key: string;
-  readonly selector: string;
-  readonly initialFocus: string;
-  readonly fallbackFocus: string;
 }
 
 export interface WasmApplicationView {
@@ -97,22 +106,24 @@ export type WasmClientCommand =
   {readonly kind: "navigate"; readonly path: string} |
   {readonly kind: "store"; readonly key: string; readonly value: string};
 
-interface DialogState extends DialogDescription {
-  readonly node: HTMLElement;
-  readonly returnFocus: HTMLElement | null;
-}
+
 
 export interface WasmBrowserApplicationOptions {
-  readonly host?: string;
+  readonly host?: string | Element;
+  readonly documentOwner?: boolean;
+  readonly signal?: AbortSignal;
   readonly window?: Window & Pick<typeof globalThis, "Date" | "URL">;
   readonly maxQueuedCommands?: number;
   readonly maxWaitingCompletions?: number;
   readonly maxJsonChars?: number;
   readonly maxSubscriptions?: number;
   readonly maxEffects?: number;
+  readonly maxResourceScopes?: number;
   readonly maxOutputs?: number;
   readonly onError?: (error: unknown) => void;
-  readonly renderer?: Pick<RendererOptions, "foreignAdapters" | "rawHtml" | "immediateRegistry" | "movement" | "composition">;
+  readonly hydration?: WasmHydration;
+  readonly navigation?: WasmNavigation;
+  readonly renderer?: Pick<RendererOptions, "foreignAdapters" | "rawHtml" | "immediateRegistry" | "movement" | "composition" | "retainFile" | "resolveResourceUrl">;
 }
 
 export type WasmRendererOptions = NonNullable<WasmBrowserApplicationOptions["renderer"]>;
@@ -135,7 +146,7 @@ export function combineWasmRendererOptions(modules: readonly (WasmRendererOption
     rawHtml: { sanitizers: mergeRegistries(modules.map(module => module?.rawHtml?.sanitizers)) },
   };
   for (const module of modules) {
-    for (const key of ["movement", "composition"] as const) {
+    for (const key of ["movement", "composition", "resolveResourceUrl"] as const) {
       if (module?.[key] === undefined) continue;
       if (result[key] !== undefined && result[key] !== module[key]) throw new TypeError(`conflicting renderer option ${key}`);
       Object.assign(result, { [key]: module[key] });
@@ -327,115 +338,134 @@ export function decodeWasmRuntimeInfo(input: WasmApplicationRuntimeInfo | undefi
   return Object.freeze({ ...input });
 }
 
-const focusable = (node: Element): HTMLElement[] => [...node.querySelectorAll<HTMLElement>(
-  'button:not(:disabled),a[href],input:not(:disabled),textarea:not(:disabled),select:not(:disabled),[tabindex="0"]',
-)].filter(item => !item.closest("[inert]") && item.getClientRects().length > 0);
-
 export async function startWasmBrowserApplication(
   bootstrap: WasmApplicationBootstrap<WasmApplicationView, WasmClientCommand>,
   options: WasmBrowserApplicationOptions = {},
 ) {
   const window = options.window ?? globalThis.window;
   const document = window.document;
-  const hostSelector = options.host ?? "#app";
-  const host = document.querySelector(hostSelector);
+  const hostSelector = typeof options.host === "string" ? options.host : "#app";
+  const host = typeof options.host === "object" ? options.host : document.querySelector(hostSelector);
+  const documentOwner = options.documentOwner ?? true;
+  if (options.signal?.aborted) throw options.signal.reason;
   if (host === null) throw new Error(`The Wasm application host ${hostSelector} is missing`);
+  const hydration = options.hydration ?? prepareWasmHydration(host, undefined, undefined, options.renderer);
+  if (hydration && hydration.host !== host) throw new HydrationError("root");
+  let disposed = false;
+  const shutdownCancellation = (error: unknown): boolean => {
+    if (!(error instanceof Error) || !("code" in error)) return false;
+    return (error.name === "ApplicationQueueError" && error.code === "disposed") ||
+      (error.name === "WorkerProtocolError" && (error.code === "closed" || error.code === "shutdown-timeout"));
+  };
   const report = (error: unknown) => {
+    if (disposed && shutdownCancellation(error)) return;
     try {
       if (options.onError) options.onError(error);
       else console.error(error);
     } catch {}
   };
-  const renderer = createRenderer(host, { ...options.renderer, onError: report });
-  const inert = new Map<HTMLElement, boolean>();
-  let dialogs: DialogState[] = [];
+  const rendererOptions: RendererOptions = { ...options.renderer, onError: report,
+    onBoundaryError(error, owner) {
+      const message = { kind: "hostError", owner: owner ? {
+        session: String(owner.session), generation: String(owner.generation), path: owner.path ?? [],
+      } : null, message: error instanceof Error ? error.message : String(error) };
+      if (awaitingActivation) initialHostErrors.push(message);
+      else void client.dispatch(message).catch(report);
+    },
+    retainFile: options.renderer?.retainFile ?? ((file, owner) => {
+      if (!client.retainFile) throw new Error("The application client cannot retain files");
+      return client.retainFile(file, owner
+        ? `component:${owner.session}:${owner.generation}` : "component:root");
+    }),
+  };
+  const renderer = hydration?.renderer ?? createRenderer(host, rendererOptions);
+  const dialogs = createDialogManager(host);
   let currentView: WasmApplicationView | undefined;
-  let bodyClass = "";
-  let originalBodyClass = false;
   let version = 0;
-  let disposed = false;
+  let awaitingActivation = true;
+  let hydrated = false;
+  let initialBindingError: Error | undefined;
+  const initialBindings: { generation: string; value: unknown }[] = [];
+  const initialHostErrors: { kind: string; owner: unknown; message: string }[] = [];
   let router: ReturnType<typeof createRouter<string>> | undefined;
   let stopRouter: (() => void) | undefined;
-  let pendingRoute: bigint | undefined;
   const waitingOutputs: WasmClientCommand[] = [];
   const runtime = decodeWasmRuntimeInfo(bootstrap.runtimeInfo);
-  const query = (selector: string) => selector ? document.querySelector<HTMLElement>(selector) : null;
+  const query = (selector: string) => selector ? (documentOwner ? document : host).querySelector<HTMLElement>(selector) : null;
   const afterCommit = (callback: () => void) => {
     const expected = version;
     window.queueMicrotask(() => { if (!disposed && expected === version) callback(); });
   };
-  const setInert = (node: HTMLElement, value: boolean) => {
-    if (!inert.has(node)) inert.set(node, node.inert);
-    node.inert = value;
-  };
-  const clearInert = () => {
-    for (const [node, value] of inert) node.inert = value;
-    inert.clear();
-  };
-  const environment = (path = window.location.pathname + window.location.search) => {
+  const environment = (path = window.location.pathname + window.location.search, initial = false) => {
     const now = new window.Date();
-    return { path, year: now.getFullYear(), month: now.getMonth() + 1, day: now.getDate(), runtime };
+    return { path, year: now.getFullYear(), month: now.getMonth() + 1, day: now.getDate(), runtime,
+      hostId: host.id, bootstrap: initial ? hydration?.source ?? null : null };
   };
   let client: ApplicationClient<WasmApplicationView, WasmClientCommand>;
+  let bindingGeneration = "0";
+  const sendAt = (generation: string, payload: string) => {
+    const queuedLimit = options.maxQueuedCommands ?? 1024;
+    const binding = {generation, value: JSON.parse(payload) as unknown};
+    if (awaitingActivation) {
+      if (initialBindings.length >= queuedLimit) {
+        initialBindingError = new RangeError("Initial application bindings exceed the queue limit");
+        throw initialBindingError;
+      }
+      initialBindings.push(binding);
+      return;
+    }
+    return client.dispatch({kind: "binding", ...binding});
+  };
+  const captureSender = () => {
+    const generation = bindingGeneration;
+    return (payload: string) => sendAt(generation, payload);
+  };
+  const views = new WasmViewStore(createWasmViewDecoder(payload => sendAt(bindingGeneration, payload), {
+    onError: report, captureSender,
+    ...(runtime?.execution === "main" ? {selectImmediate(binding: string, event: unknown) {
+      if (!client.canQuerySync || !client.querySync) throw new Error("Synchronous Lean queries are unavailable");
+      return client.querySync({kind: "immediate", generation: bindingGeneration, binding, event});
+    }} : {}),
+  }));
   const present = (value: WasmApplicationView) => {
-    if (value.host !== hostSelector) throw new Error(`Lean selected host ${value.host}, but the browser entry uses ${hostSelector}`);
+    if (typeof options.host !== "object" && value.host !== hostSelector) throw new Error(`Lean selected host ${value.host}, but the browser entry uses ${hostSelector}`);
+    if (typeof options.host === "object" && !host.matches(value.host)) throw new Error(`The application host does not match ${value.host}`);
     const queuedLimit = options.maxQueuedCommands ?? 1024;
     if (queuedLimit + 1 > value.maxRetainedViews) {
       throw new RangeError(`The Wasm application retains ${value.maxRetainedViews} binding views, but its browser queue requires ${queuedLimit + 1}`);
     }
-    const send = (payload: string) => client.dispatch({
-      kind: "binding",
-      generation: value.bindingGeneration,
-      value: JSON.parse(payload),
-    });
-    renderer.commit(renderer.prepare(decodeWasmView(value.html, send, { onError: report })));
+    const prepared = views.prepare(value.html, value.bindingGeneration);
+    const view = prepared.view;
+    const previousGeneration = bindingGeneration;
+    bindingGeneration = value.bindingGeneration;
+    try {
+      if (hydration?.connect && !hydrated) {
+        hydration.connect(prepared.source, captureSender(), rendererOptions, view);
+        if (initialBindingError) throw initialBindingError;
+        hydrated = true;
+      } else if (hydration && !hydrated) {
+        const token = renderer.preflightHydration(view, { tracker: hydration.tracker, drafts: "adopt" });
+        if (JSON.stringify(token.paths) !== JSON.stringify(hydration.paths)) throw new HydrationError("paths");
+        adoptionMessages(token);
+        if (initialBindingError) throw initialBindingError;
+        renderer.commitHydration(renderer.prepareHydration(token, view));
+        hydrated = true;
+        hydration.dispose();
+      } else if (prepared.previous === undefined) renderer.commit(renderer.prepare(view));
+      else renderer.commit(renderer.prepare({kind: "patch", patch: diffWasmView(prepared.previous, view)}));
+      prepared.commit();
+    } catch (error) { bindingGeneration = previousGeneration; throw error; }
     version++;
-    document.title = value.title;
-    if (currentView === undefined) {
-      bodyClass = value.modalBodyClass;
-      originalBodyClass = bodyClass !== "" && document.body.classList.contains(bodyClass);
-    } else if (bodyClass !== value.modalBodyClass || currentView.modalBackground !== value.modalBackground) {
-      throw new Error("Wasm application modal settings changed after initialization");
-    }
-    const keys = value.dialogs.map(dialog => dialog.key);
-    if (new Set(keys).size !== keys.length) throw new Error("Dialog keys must be unique");
-    let common = 0;
-    while (common < dialogs.length && common < keys.length && dialogs[common].key === keys[common]) common++;
-    const removed = dialogs.slice(common);
-    const active = document.activeElement as HTMLElement | null;
-    const next = value.dialogs.map((dialog, index) => {
-      const node = query(dialog.selector);
-      if (node === null || !host.contains(node)) throw new Error("A declared dialog is missing from its application host");
-      return { ...dialog, node, returnFocus: index < common ? dialogs[index].returnFocus : active };
-    });
-    const added = next.length > common;
-    dialogs = next;
-    clearInert();
-    const top = dialogs.at(-1);
-    if (bodyClass) document.body.classList.toggle(bodyClass, top !== undefined);
-    if (value.modalBackground && top) {
-      for (const node of document.querySelectorAll<HTMLElement>(value.modalBackground)) setInert(node, true);
-    }
-    for (const dialog of dialogs) setInert(dialog.node, dialog !== top);
-    if (added) afterCommit(() => {
-      (top!.initialFocus ? top!.node.querySelector<HTMLElement>(top!.initialFocus) : focusable(top!.node)[0])?.focus();
-    });
-    else if (removed.length > 0) afterCommit(() => {
-      const saved = removed[0].returnFocus;
-      if (saved?.isConnected && (!top || top.node.contains(saved))) saved.focus();
-      else (top ? focusable(top.node)[0] : query(removed[0].fallbackFocus))?.focus();
-    });
+    if (documentOwner) document.title = value.title;
     currentView = value;
-    if (pendingRoute !== undefined) {
-      router?.commit(pendingRoute);
-      pendingRoute = undefined;
-    }
+    dialogs.update(value.dialogs, documentOwner ? value.modalBackground : "", documentOwner ? value.modalBodyClass : "");
   };
   const execute = (input: WasmClientCommand) => {
     const command = decodeWasmClientCommand(input);
     switch (command.kind) {
       case "focus": afterCommit(() => query(command.selector)?.focus()); break;
       case "navigate": {
+        if (!documentOwner) { report(new Error("Island navigation requires a document-owned router")); break; }
         if (router === undefined) waitingOutputs.push(command);
         else {
           const result = router.navigate(command.path);
@@ -456,24 +486,14 @@ export async function startWasmBrowserApplication(
     maxJsonChars: options.maxJsonChars,
     maxSubscriptions: options.maxSubscriptions,
     maxEffects: options.maxEffects,
+    maxResourceScopes: options.maxResourceScopes,
     maxOutputs: options.maxOutputs,
-    onFrame: frame => present(decodeWasmApplicationView(frame.view)),
-    onOutput: output => execute(output),
+    onFrame: frame => { if (!disposed) present(decodeWasmApplicationView(frame.view)); },
+    onOutput: output => { if (!disposed) execute(output); },
     onError: report,
   });
   const keydown = (event: KeyboardEvent) => {
     if (disposed) return;
-    const top = dialogs.at(-1);
-    if (top && event.key === "Tab" && !event.isComposing) {
-      const targets = focusable(top.node);
-      const first = targets[0], last = targets.at(-1);
-      if (targets.length === 0) event.preventDefault();
-      else if (event.shiftKey && (document.activeElement === first || !top.node.contains(document.activeElement))) {
-        event.preventDefault(); last!.focus();
-      } else if (!event.shiftKey && (document.activeElement === last || !top.node.contains(document.activeElement))) {
-        event.preventDefault(); first.focus();
-      }
-    }
     const keyboard = {
       key: event.key, control: event.ctrlKey, metaKey: event.metaKey, alt: event.altKey,
       shift: event.shiftKey, editing: Boolean((event.target as Element | null)?.closest?.("input,textarea,select") ||
@@ -498,36 +518,53 @@ export async function startWasmBrowserApplication(
     }).catch(report);
   };
   const releaseBrowser = () => {
-    document.removeEventListener("keydown", keydown, true);
+    hydration?.dispose();
+    (documentOwner ? document : host).removeEventListener("keydown", keydown as EventListener, true);
+    options.signal?.removeEventListener("abort", aborted);
     window.removeEventListener("pagehide", pagehide);
     stopRouter?.();
+    options.navigation?.disconnect();
     router?.dispose();
-    clearInert();
-    if (bodyClass) document.body.classList.toggle(bodyClass, originalBodyClass);
+    dialogs.dispose();
     renderer.dispose();
   };
-  const dispose = async (reason?: unknown) => {
-    if (disposed) return;
+  let closing: Promise<void> | undefined;
+  const dispose = (reason?: unknown): Promise<void> => {
+    if (closing) return closing;
     disposed = true;
-    releaseBrowser();
-    const graceful = client.dispose(reason);
-    if (bootstrap.runtimeInfo?.execution === "worker") {
-      const results = await Promise.allSettled([
-        graceful,
-        Promise.resolve().then(() => bootstrap.close()),
-      ]);
-      if (results[1].status === "rejected") throw results[1].reason;
-      if (results[0].status === "rejected") throw results[0].reason;
-      return;
-    }
-    try { await graceful; }
-    finally { await bootstrap.close(); }
+    closing = Promise.resolve().then(async () => {
+      releaseBrowser();
+      const graceful = client.dispose(reason);
+      if (bootstrap.runtimeInfo?.execution === "worker") {
+        const results = await Promise.allSettled([
+          graceful,
+          Promise.resolve().then(() => bootstrap.close()),
+        ]);
+        if (results[1].status === "rejected") throw results[1].reason;
+        if (results[0].status === "rejected" && !shutdownCancellation(results[0].reason)) throw results[0].reason;
+        return;
+      }
+      try { await graceful; }
+      finally { await bootstrap.close(); }
+    });
+    return closing;
   };
+  const aborted = () => { void dispose(options.signal?.reason).catch(report); };
   const pagehide = (event: PageTransitionEvent) => { if (!event.persisted) void dispose().catch(report); };
   try {
-    await client.initialize(environment());
+    options.signal?.throwIfAborted();
+    options.signal?.addEventListener("abort", aborted, {once: true});
+    await client.initialize(environment(undefined, true));
+    options.signal?.throwIfAborted();
+    if (initialBindingError) throw initialBindingError;
+    while (initialHostErrors.length) {
+      const errors = initialHostErrors.splice(0);
+      for (const error of errors) await client.dispatch(error);
+    }
+    if (documentOwner) {
     router = createRouter(window, {
       host,
+      deferHistory: true,
       parse: path => isWasmRouteAccepted(currentView!.routes, path)
         ? { ok: true, value: path }
         : { ok: false, error: new Error(`Unsupported application route ${path}`) },
@@ -537,18 +574,32 @@ export async function startWasmBrowserApplication(
     let initialRoute = true;
     stopRouter = router.subscribe(location => {
       if (initialRoute) { initialRoute = false; return; }
-      pendingRoute = location.sequence;
-      void client.dispatch({ kind: "receive", value: environment(location.target) }).catch(report);
+      if (!location.result.ok) {
+        router?.reject(location.sequence);
+        report(location.result.error);
+        return;
+      }
+      void client.dispatch({ kind: "receive", value: environment(location.target) }).then(() => {
+        if (!disposed && !options.navigation?.explicitCommit) router?.commit(location.sequence);
+      }).catch(error => {
+        if (!disposed) router?.reject(location.sequence);
+        report(error);
+      });
     });
+    options.navigation?.connect(router);
+    }
+    awaitingActivation = false;
+    await client.dispatch({ kind: "activate", bindings: initialBindings.splice(0) });
     for (const command of waitingOutputs.splice(0)) execute(command);
     for (const key of currentView?.preferenceKeys ?? []) {
       let value: string | null = null;
       try { value = window.localStorage.getItem(key); } catch {}
       await client.dispatch({ kind: "restore", key, value });
     }
-    document.addEventListener("keydown", keydown, true);
+    if (options.signal?.aborted) throw options.signal.reason;
+    (documentOwner ? document : host).addEventListener("keydown", keydown as EventListener, true);
     window.addEventListener("pagehide", pagehide);
-    return Object.freeze({ client, dispose, get view() { return currentView; } });
+    return Object.freeze({ client, dispose, get status() { return disposed ? "disposed" : "running"; }, get view() { return currentView; } });
   } catch (error) {
     try { await dispose(error); }
     catch (cleanupError) { report(cleanupError); }

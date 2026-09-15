@@ -298,7 +298,7 @@ private def editorView (model : Model) (editor : Editor) : Html Msg :=
         .element ⟨.html, "h2"⟩ [attr "id" "editor-heading"] [] [] [.text (if editor.isNew then "A new task, a fresh start." else "The details matter.")],
         txt "p" "" (if editor.isNew then "Give your next idea a little direction." else "Make room for the next step forward.")],
         iconButton "Close task editor" "close" .cancelEditor model.busy],
-      Forms.form ⟨"task-editor", .intercept, fun input => match input with | .submit _ => some .save | _ => none⟩
+      Forms.form ⟨"task-editor", .intercept, (fun input => match input with | .submit _ => some .save | _ => none), false⟩
         [cls "drawer-form"] [
         node "div" "drawer-fields" [
           if editor.error.isEmpty then .fragment [] else

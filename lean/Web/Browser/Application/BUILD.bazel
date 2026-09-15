@@ -6,6 +6,7 @@ lean_library(
     name = "Application",
     srcs = ["Model.lean"],
     strip_module_prefix = "lean/Web",
+    deps = ["//lean/Web/Route"],
 )
 
 lean_library(

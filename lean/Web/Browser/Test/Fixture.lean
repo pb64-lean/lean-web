@@ -1,4 +1,5 @@
 import Browser.Browser
+import Codec.Model
 
 namespace Web.Browser.TestFixture
 
@@ -21,7 +22,7 @@ def task : Task effects String :=
       | .error error => "error:" ++ error
 
 def plan : Plan effects String := ⟨[
-  .start ⟨"load"⟩ ⟨task, some "cancelled"⟩,
+  .start ⟨"load"⟩ { task, cancelled := some "cancelled" },
   .setSubscription ⟨"watch"⟩ ⟨11, fun value => "change:" ++ toString value, id⟩]⟩
 
 def program : Program effects Nat Nat Nat (Html Nat) where
@@ -40,10 +41,10 @@ def controlFixture : Html String :=
         toString (snapshotChecked observation.snapshot) ++ ":" ++
         String.intercalate "," (snapshotOptions observation.snapshot).toList ++ ":" ++
         snapshotCapability observation.snapshot ++ ":" ++ toString (snapshotCanSelect observation.snapshot))
-    | .replace _ => none⟩ (.element ⟨.html, "input"⟩ [] [] [] [])
+    | .replace _ => none, .native⟩ (.element ⟨.html, "input"⟩ [] [] [] [])
 
 def formFixture : Html String :=
-  .form ⟨"form", .intercept, fun input =>
+  .form ⟨"form", .intercept, (fun input =>
     let controls := match input with
       | .reset controls | .hydrateAdopt controls => controls
       | .submit submission => submission.controls
@@ -53,7 +54,7 @@ def formFixture : Html String :=
         | some submitter => ":" ++ submitter.name ++ ":" ++ submitter.value ++ ":" ++ submitter.action
         | none => ":none"
       | .reset _ => ":reset"
-      | .hydrateAdopt _ => ":hydrate")⟩ (.element ⟨.html, "form"⟩ [] [] [] [])
+      | .hydrateAdopt _ => ":hydrate")), false⟩ (.element ⟨.html, "form"⟩ [] [] [] [])
 
 def branches : Html String := .fragment [
   .conditional "choice" true (.text "selected") (.text "inactive"),
@@ -61,7 +62,9 @@ def branches : Html String := .fragment [
   .component ⟨"body", "Editor", "one"⟩ (.text "component"),
   .foreign ⟨"chart", "plot", ⟨.svg, "svg"⟩,
     [.text ⟨some "http://www.w3.org/1999/xlink", "xlink:href"⟩ (some "#data")],
-    [.customText "label" "series", .customBoolean "visible" true, .customInteger "count" 3]⟩]
+    [.customText "label" "series", .customBoolean "visible" true, .customInteger "count" 3]⟩
+    (.typed (Codec.pair Codec.string (Codec.list Codec.bool)) Codec.string
+      ("series", [true, false]) (fun value => some ("selected:" ++ value)))]
 
 def events : Html String := .element ⟨.html, "div"⟩ [] [] [
   { eventType := .click
@@ -75,7 +78,9 @@ def events : Html String := .element ⟨.html, "div"⟩ [] [] [
   { eventType := .compositionEnd
     handle := fun input => some (input.data ++ ":" ++ input.value) },
   { eventType := .custom "refresh"
-    handle := fun input => some (toString input.cancelable ++ ":" ++ toString input.bubbles) }] []
+    reads := [.target "name" "id"]
+    handle := fun input => some (toString input.cancelable ++ ":" ++ toString input.bubbles ++
+      match input.property? "name" with | some (.string name) => ":" ++ name | _ => "") }] []
 
 def error : Runtime.TreeError :=
   .duplicateChild ⟨19, 12345678901234567890, [⟨"items", "Input", "a\"b"⟩]⟩ "slot" "x"

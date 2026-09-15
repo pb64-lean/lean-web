@@ -1,6 +1,7 @@
 import type { EffectApi } from "./capability.mjs";
+import { eventReads } from "./event-snapshot.mjs";
 import type { Owner, Outcome } from "./effects.mjs";
-import type { Attribute, Composition, ControlCapabilities, ControlObservation, ControlSnapshot, ElementView, EventSnapshot, FormInput, HostView, Scalar, SelectionSnapshot } from "./dom-types.mjs";
+import type { ControlSurface, Attribute, Composition, ControlCapabilities, ControlObservation, ControlSnapshot, ElementView, EventSnapshot, FormInput, HostView, Scalar, SelectionSnapshot } from "./dom-types.mjs";
 import type { ImmediateOperation } from "./immediate.mjs";
 import type { RawSource } from "./raw-html.mjs";
 import type { Callable, Directive, TaskAdapter } from "./scheduler.mjs";
@@ -8,6 +9,9 @@ import type { Callable, Directive, TaskAdapter } from "./scheduler.mjs";
 export interface BridgeApi extends EffectApi {
   browserViewFormat(...args: unknown[]): bigint;
   eventInputEmpty(...args: unknown[]): unknown;
+  eventInputDecode(...args: unknown[]): unknown;
+  eventInputError(...args: unknown[]): string[];
+  eventInputResult(...args: unknown[]): unknown;
   eventInputFacts(...args: unknown[]): unknown;
   eventInputModifiers(...args: unknown[]): unknown;
   eventInputButton(...args: unknown[]): unknown;
@@ -27,23 +31,15 @@ export interface BridgeApi extends EffectApi {
   propertyText(...args: unknown[]): string;
   propertyBoolean(...args: unknown[]): unknown;
   propertyInteger(...args: unknown[]): bigint;
-  formsSnapshot(...args: unknown[]): unknown;
+  formsSnapshotDecode(value: unknown): unknown;
+  formsSnapshotError(value: unknown): string[];
+  formsSnapshotResult(value: unknown): unknown[];
+  formsSnapshotValue(value: unknown): unknown;
   formsObservation(...args: unknown[]): unknown;
   formsControlObservation(...args: unknown[]): unknown;
   formsFormInput(...args: unknown[]): unknown;
   formsSubmitter(...args: unknown[]): unknown;
   editingSnapshot(...args: unknown[]): unknown;
-  snapshotKind(...args: unknown[]): ControlSnapshot["kind"];
-  snapshotText(...args: unknown[]): string;
-  snapshotChecked(...args: unknown[]): unknown;
-  snapshotOptions(...args: unknown[]): string[];
-  snapshotComposition(...args: unknown[]): Composition;
-  snapshotCapability(...args: unknown[]): ControlCapabilities["draft"];
-  snapshotCanSelect(...args: unknown[]): unknown;
-  snapshotHasSelection(...args: unknown[]): unknown;
-  snapshotSelectionStart(...args: unknown[]): bigint;
-  snapshotSelectionStop(...args: unknown[]): bigint;
-  snapshotSelectionDirection(...args: unknown[]): SelectionSnapshot["direction"];
   htmlKind(...args: unknown[]): string;
   htmlChildren(...args: unknown[]): unknown[];
   htmlText(...args: unknown[]): string;
@@ -51,17 +47,14 @@ export interface BridgeApi extends EffectApi {
   htmlNamespace(...args: unknown[]): string;
   htmlEvents(...args: unknown[]): unknown[];
   eventName(...args: unknown[]): string;
+  eventReadsValue?(...args: unknown[]): unknown;
   eventPhase(...args: unknown[]): string;
   eventPassive(...args: unknown[]): unknown;
   eventPreventDefault(...args: unknown[]): unknown;
   eventPropagation(...args: unknown[]): "normal" | "stop" | "stopImmediate";
   eventMessages(...args: unknown[]): unknown[];
   eventImmediate(...args: unknown[]): unknown[];
-  immediateKind(...args: unknown[]): ImmediateOperation["kind"];
-  immediateTarget(...args: unknown[]): "current" | "id";
-  immediateValue(...args: unknown[]): string;
-  immediateName(...args: unknown[]): string;
-  immediatePreventScroll(...args: unknown[]): unknown;
+  immediateOperationValue(...args: unknown[]): unknown;
   immediateSuccess(...args: unknown[]): unknown[];
   immediateFailure(...args: unknown[]): unknown[];
   htmlCondition(...args: unknown[]): unknown;
@@ -71,6 +64,22 @@ export interface BridgeApi extends EffectApi {
   htmlComponentType(...args: unknown[]): string;
   htmlComponentKey(...args: unknown[]): string;
   htmlAdapter(...args: unknown[]): string;
+  foreignProps(...args: unknown[]): unknown;
+  foreignHasHandler(...args: unknown[]): unknown;
+  foreignResult(...args: unknown[]): unknown;
+  foreignResultError(...args: unknown[]): string[];
+  foreignResultMessages(...args: unknown[]): unknown[];
+  valueKind(...args: unknown[]): string;
+  valueText(...args: unknown[]): string;
+  valueBoolean(...args: unknown[]): unknown;
+  valueItems(...args: unknown[]): unknown[];
+  valueKeys(...args: unknown[]): string[];
+  valueNull(...args: unknown[]): unknown;
+  valueBool(...args: unknown[]): unknown;
+  valueNumber(...args: unknown[]): unknown;
+  valueString(...args: unknown[]): unknown;
+  valueArray(...args: unknown[]): unknown;
+  valueObject(...args: unknown[]): unknown;
   rawServerMode(...args: unknown[]): "reject" | "placeholder";
   rawSourceKind(...args: unknown[]): RawSource["mode"];
   rawText(...args: unknown[]): string;
@@ -80,8 +89,10 @@ export interface BridgeApi extends EffectApi {
   editingRevision(...args: unknown[]): bigint;
   editingExternalRevision(...args: unknown[]): bigint;
   controlCompositionPolicy(...args: unknown[]): "replace" | "defer";
+  controlSurface(...args: unknown[]): unknown;
   controlReconciliation(...args: unknown[]): "user" | "external";
   controlMessages(...args: unknown[]): unknown[];
+  formDescendants(...args: unknown[]): unknown;
   formMode(...args: unknown[]): "native" | "intercept";
   formMessages(...args: unknown[]): unknown[];
   htmlSource(...args: unknown[]): unknown[];
@@ -142,21 +153,10 @@ export function createBridge(api: BridgeApi, routing: BridgeRouting = {}) {
     throw new LeanRuntimeError("initialization", `Browser view format mismatch: expected ${VIEW_FORMAT}, received ${String(format)}`);
   }
   function eventInput(snapshot: BrowserEventInput) {
-    const facts = snapshot.facts ?? snapshot;
-    const modifiers = snapshot.modifiers ?? snapshot;
-    let input = api.eventInputEmpty();
-    input = api.eventInputFacts(input, bit(facts.trusted ?? facts.isTrusted), bit(facts.cancelable), bit(facts.bubbles));
-    input = api.eventInputModifiers(input, bit(modifiers.altKey), bit(modifiers.controlKey ?? modifiers.ctrlKey), bit(modifiers.metaKey), bit(modifiers.shiftKey));
-    input = api.eventInputButton(input, integer(snapshot.button ?? 0));
-    input = api.eventInputKeyboard(input, stringFromJs(snapshot.key ?? ""), stringFromJs(snapshot.code ?? ""),
-      bit(snapshot.repeating ?? snapshot.repeat), bit(snapshot.composing ?? snapshot.isComposing));
-    input = api.eventInputValue(input, stringFromJs(snapshot.value ?? ""));
-    input = api.eventInputText(input, stringFromJs(snapshot.inputType ?? ""), stringFromJs(snapshot.data ?? ""),
-      bit(snapshot.data !== null && snapshot.data !== undefined), bit(snapshot.composing ?? snapshot.isComposing));
-    const selection = snapshot.selection;
-    input = api.eventInputSelection(input, integer(selection?.start ?? 0), integer(selection?.stop ?? 0),
-      selection?.direction ?? "none", bit(selection !== null && selection !== undefined));
-    return api.eventInputComposition(input, stringFromJs(snapshot.data ?? ""), stringFromJs(snapshot.value ?? ""));
+    const result = api.eventInputDecode(toValue(snapshot));
+    const errors = api.eventInputError(result);
+    if (errors.length) throw new TypeError(`Invalid browser event: ${errors[0]}`);
+    return api.eventInputResult(result);
   }
 
   function attributes(view: unknown): Attribute[] {
@@ -165,6 +165,41 @@ export function createBridge(api: BridgeApi, routing: BridgeRouting = {}) {
       namespace: api.attributeNamespace(attribute) || undefined,
       value: api.attributePresent(attribute) ? api.attributeValue(attribute) : null,
     }));
+  }
+
+  function toValue(value: unknown, depth = 0): unknown {
+    if (depth > 64) throw new TypeError("A browser value exceeds its nesting limit");
+    if (value === null) return api.valueNull();
+    if (typeof value === "boolean") return api.valueBool(bit(value));
+    if (typeof value === "string") return api.valueString(stringFromJs(value));
+    if (typeof value === "number" && Number.isFinite(value)) return api.valueNumber(String(value));
+    if (Array.isArray(value)) return api.valueArray(value.map(item => toValue(item, depth + 1)));
+    if (typeof value === "object" && value !== null &&
+        (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null)) {
+      const entries = Object.entries(value);
+      return api.valueObject(entries.map(([key]) => stringFromJs(key)), entries.map(([, item]) => toValue(item, depth + 1)));
+    }
+    throw new TypeError("A browser value must contain JSON values");
+  }
+
+  function fromValue(value: unknown, depth = 0): unknown {
+    if (depth > 64) throw new TypeError("A browser value exceeds its nesting limit");
+    switch (api.valueKind(value)) {
+      case "null": return null;
+      case "boolean": return Boolean(api.valueBoolean(value));
+      case "string": return api.valueText(value);
+      case "number": {
+        const number = Number(api.valueText(value));
+        if (!Number.isFinite(number)) throw new TypeError("A browser number must be finite");
+        return number;
+      }
+      case "array": return api.valueItems(value).map(item => fromValue(item, depth + 1));
+      case "object": {
+        const keys = api.valueKeys(value);
+        return Object.fromEntries(api.valueItems(value).map((item, index) => [keys[index], fromValue(item, depth + 1)]));
+      }
+      default: throw new TypeError("Unknown browser value kind");
+    }
   }
 
   function properties(view: unknown): { [name: string]: Scalar } {
@@ -179,11 +214,10 @@ export function createBridge(api: BridgeApi, routing: BridgeRouting = {}) {
   }
 
   function formsSnapshot(snapshot: ControlSnapshot) {
-    const selection = snapshot.selection;
-    return api.formsSnapshot(snapshot.kind, stringFromJs(snapshot.value ?? ""), bit(snapshot.checked),
-      (snapshot.selectedValues ?? []).map(stringFromJs), bit(selection !== null && selection !== undefined),
-      integer(selection?.start ?? 0), integer(selection?.stop ?? 0), selection?.direction ?? "none", snapshot.composition ?? "inactive",
-      snapshot.capabilities?.draft ?? "text", bit(snapshot.capabilities?.selection === "utf16"));
+    const result = api.formsSnapshotDecode(toValue(snapshot));
+    const error = api.formsSnapshotError(result)[0];
+    if (error !== undefined) throw new TypeError(error);
+    return api.formsSnapshotResult(result)[0];
   }
 
   function formsObservation(value: ControlObservation) {
@@ -192,7 +226,7 @@ export function createBridge(api: BridgeApi, routing: BridgeRouting = {}) {
   }
 
   function formInput(value: FormInput) {
-    const controls = value.controls.map(control => api.formsControlObservation(control.identity, formsObservation(control.observation)));
+    const controls = value.controls.map(control => api.formsControlObservation(control.identity, formsObservation(control.observation), control.owner === undefined ? [] : [control.owner]));
     const submitter = value.submitter;
     return api.formsFormInput(value.kind, controls, submitter ? [api.formsSubmitter(submitter.identity,
       stringFromJs(submitter.name), stringFromJs(submitter.value), stringFromJs(submitter.action), submitter.method,
@@ -200,12 +234,7 @@ export function createBridge(api: BridgeApi, routing: BridgeRouting = {}) {
   }
 
   function editingSnapshot(state: unknown): ControlSnapshot {
-    const snapshot = api.editingSnapshot(state);
-    return { kind: api.snapshotKind(snapshot), value: api.snapshotText(snapshot), checked: Boolean(api.snapshotChecked(snapshot)),
-      selectedValues: api.snapshotOptions(snapshot), composition: api.snapshotComposition(snapshot),
-      capabilities: { draft: api.snapshotCapability(snapshot), selection: api.snapshotCanSelect(snapshot) ? "utf16" : "none" },
-      selection: api.snapshotHasSelection(snapshot) ? { start: browserInteger(api.snapshotSelectionStart(snapshot)),
-        stop: browserInteger(api.snapshotSelectionStop(snapshot)), direction: api.snapshotSelectionDirection(snapshot) } : null };
+    return fromValue(api.formsSnapshotValue(api.editingSnapshot(state))) as ControlSnapshot;
   }
 
   function html(view: unknown, target?: Owner): HostView {
@@ -219,6 +248,7 @@ export function createBridge(api: BridgeApi, routing: BridgeRouting = {}) {
         attributes: attributes(view), properties: properties(view), children: children(),
         events: api.htmlEvents(view).map(binding => ({
           type: api.eventName(binding), capture: api.eventPhase(binding) === "capture",
+          reads: eventReads(api.eventReadsValue ? fromValue(api.eventReadsValue(binding)) : []),
           passive: Boolean(api.eventPassive(binding)), preventDefault: Boolean(api.eventPreventDefault(binding)),
           propagation: api.eventPropagation(binding), owner: target,
           handler(snapshot) {
@@ -229,9 +259,7 @@ export function createBridge(api: BridgeApi, routing: BridgeRouting = {}) {
             const request = api.eventImmediate(binding, eventInput(snapshot))[0];
             if (request === undefined) return null;
             return {
-              operation: { kind: api.immediateKind(request), target: api.immediateTarget(request),
-                value: api.immediateValue(request), name: api.immediateName(request),
-                preventScroll: Boolean(api.immediatePreventScroll(request)) },
+              operation: fromValue(api.immediateOperationValue(request)) as ImmediateOperation,
               outcome(result) {
                 const messages = result.ok ? api.immediateSuccess(request, stringFromJs(result.value))
                   : api.immediateFailure(request, result.error.kind, stringFromJs(result.error.message));
@@ -258,20 +286,27 @@ export function createBridge(api: BridgeApi, routing: BridgeRouting = {}) {
           key: api.htmlComponentKey(view), view: html(api.htmlChildren(view)[0], childOwner) };
       }
       case "foreign": return { kind, owner: target, identity: api.htmlIdentity(view), adapter: api.htmlAdapter(view),
-        tag: api.htmlTag(view), namespace: api.htmlNamespace(view), attributes: attributes(view), properties: properties(view) };
+        tag: api.htmlTag(view), namespace: api.htmlNamespace(view), attributes: attributes(view), properties: properties(view),
+        props: fromValue(api.foreignProps(view)),
+        ...(api.foreignHasHandler(view) ? { handler(value: unknown) {
+          const result = api.foreignResult(view, toValue(value));
+          const errors = api.foreignResultError(result);
+          if (errors.length) throw new TypeError(`Foreign adapter ${api.htmlAdapter(view)} returned an invalid value: ${errors[0]}`);
+          return api.foreignResultMessages(result)[0] ?? null;
+        } } : {}) };
       case "raw": return { kind, owner: target, identity: api.htmlIdentity(view), tag: api.htmlTag(view),
         namespace: api.htmlNamespace(view), attributes: attributes(view), server: api.rawServerMode(view),
         raw: { mode: api.rawSourceKind(view), value: api.rawText(view), sanitizer: api.rawSanitizer(view) } };
       case "control": {
         const child = children()[0] as ElementView;
         const state = api.controlState(view);
-        return { ...child, control: { identity: api.htmlIdentity(view), snapshot: editingSnapshot(state),
+        return { ...child, control: { identity: api.htmlIdentity(view), surface: fromValue(api.controlSurface(view)) as ControlSurface, snapshot: editingSnapshot(state),
           serial: api.editingSerial(state), revision: api.editingRevision(state),
           externalRevision: api.editingExternalRevision(state),
           composition: api.controlCompositionPolicy(view), reconciliation: api.controlReconciliation(view),
           handler(observation) { return api.controlMessages(view, formsObservation(observation))[0] ?? null; } } };
       }
-      case "form": return { ...(children()[0] as ElementView), form: { identity: api.htmlIdentity(view), mode: api.formMode(view),
+      case "form": return { ...(children()[0] as ElementView), form: { identity: api.htmlIdentity(view), mode: api.formMode(view), descendants: Boolean(api.formDescendants(view)),
         handler(input) { return api.formMessages(view, formInput(input))[0] ?? null; } } };
       case "located": {
         const source = api.htmlSource(view)[0];

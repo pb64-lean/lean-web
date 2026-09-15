@@ -37,7 +37,7 @@ def handler (storage : Storage) (site : Site) : Handler := fun scope _ request =
   if request.target.segments != ["api", "workspace"] then
     if ["api", "manifests", "maps", "server"].contains (request.target.segments.headD "") then
       return .ok (failure 404 "Not found")
-    return .ok (.full ((site.respond request).getD { status := 404 }))
+    return .ok ((← site.respond request).getD (.full { status := 404 }))
   try
     if request.method == "GET" || request.method == "HEAD" then
       return .ok (json 200 (← storage.snapshot))

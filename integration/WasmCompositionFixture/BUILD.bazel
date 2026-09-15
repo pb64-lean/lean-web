@@ -1,0 +1,94 @@
+load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
+load("@rules_lean//lean:defs.bzl", "lean_library", "lean_test")
+load("//bazel/lean_web:defs.bzl", "browser_test", "lean_document", "wasm_application")
+
+lean_library(
+    name = "Editor",
+    srcs = ["Editor.lean"],
+    strip_module_prefix = "integration",
+    visibility = ["//:__pkg__"],
+    deps = ["//lean/Web/Forms:Controls", "//lean/Web/Syntax", "//lean/Web/Wasm"],
+)
+
+lean_library(
+    name = "Program",
+    srcs = ["Program.lean"],
+    strip_module_prefix = "integration",
+    visibility = ["//:__pkg__"],
+    deps = [":Editor", "//lean/Web/Wasm"],
+)
+
+lean_test(
+    name = "program_test",
+    visibility = ["//:__pkg__"],
+    srcs = ["ProgramTest.lean"],
+    strip_module_prefix = "integration",
+    deps = [":Program"],
+)
+
+lean_library(
+    name = "Page",
+    srcs = ["Page.lean"],
+    strip_module_prefix = "integration",
+    visibility = ["//:__pkg__"],
+    deps = [":Program", "//lean/Web/Render"],
+)
+
+lean_document(
+    name = "page",
+    declaration = "Web.WasmCompositionFixture.page",
+    imports = ["WasmCompositionFixture.Page"],
+    deps = [":Page"],
+)
+
+wasm_application(
+    name = "dist",
+    testonly = True,
+    bundle_id = "lean-web.wasm-composition-fixture",
+    capabilities = ["timer"],
+    declaration = "Web.WasmCompositionFixture.settings",
+    deps = [":Program"],
+    imports = ["WasmCompositionFixture.Program"],
+    template = ":page",
+)
+
+wasm_application(
+    name = "dist_main",
+    testonly = True,
+    bundle_id = "lean-web.wasm-composition-main-fixture",
+    capabilities = ["timer"],
+    declaration = "Web.WasmCompositionFixture.settings",
+    deps = [":Program"],
+    execution = "main",
+    imports = ["WasmCompositionFixture.Program"],
+    template = ":page",
+)
+
+ts_project(
+    name = "browser_test_ts",
+    testonly = True,
+    srcs = ["browser.test.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        "//:node_modules/@types/node",
+        "//:node_modules/playwright-core",
+        "//runtime/Test:browser",
+        "//runtime/Test:preview",
+    ],
+)
+
+browser_test(
+    name = "browser_test",
+    size = "large",
+    src = "browser.test.mjs",
+    data = [
+        ":browser_test_ts",
+        ":dist",
+        ":dist_main",
+        "//runtime/Test:browser",
+        "//runtime/Test:preview",
+    ],
+)

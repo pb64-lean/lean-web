@@ -1,3 +1,6 @@
+import Codec.Model
+import Html.Pattern
+
 namespace Web.Html.Immediate
 
 inductive BrowserError where
@@ -25,12 +28,33 @@ structure Capability (Args Value Error : Type) where
   decodeValue : String → Except String Value
   decodeError : String → Except String Error
 
+inductive TransferTarget where
+  | drag
+  | clipboard
+  deriving DecidableEq, Repr
+
+inductive DropEffect where
+  | none | copy | link | move
+  deriving DecidableEq, Repr
+
+inductive DragEffect where
+  | none | copy | copyLink | copyMove | link | linkMove | move | all | uninitialized
+  deriving DecidableEq, Repr
+
 inductive Operation where
   | focus (target : FocusTarget) (preventScroll : Bool)
   | openWindow (url : String)
   | writeClipboard (text : String)
   | extension (name args : String)
-  deriving DecidableEq, Repr
+  | preventDefault
+  | stopPropagation (immediate : Bool := false)
+  | setTransferData (target : TransferTarget) (format value : String)
+  | clearTransferData (target : TransferTarget) (format : Option String := none)
+  | setDropEffect (effect : DropEffect)
+  | setDragEffect (effect : DragEffect)
+  | pointerCapture (capture : Bool := true)
+  | sequence (operations : List Operation)
+  deriving BEq, Repr
 
 structure Action (Value Error : Type) where
   operation : Operation
@@ -124,18 +148,35 @@ inductive FieldTest where
   | differs (field : EventField) (value : String)
   | present (field : EventField)
   | absent (field : EventField)
-  deriving DecidableEq, Repr
+  | matching (field : EventField) (pattern : Pattern)
+  | notMatching (field : EventField) (pattern : Pattern)
+  | any (tests : List FieldTest)
+  | not (test : FieldTest)
+  deriving BEq, Repr
 
 structure Predicate where
   all : List FieldTest := []
-  deriving DecidableEq, Repr
+  deriving BEq, Repr
+
+def FieldTest.matches (lookup : EventField → Option String) : FieldTest → Bool
+  | .equals field value => lookup field == some value
+  | .differs field value => lookup field != some value
+  | .present field => (lookup field).isSome
+  | .absent field => (lookup field).isNone
+  | .matching field pattern => (lookup field).any pattern.matches
+  | .notMatching field pattern => (lookup field).any (fun value => !pattern.matches value)
+  | .any tests => tests.attach.any (fun test => test.val.matches lookup)
+  | .not test => !test.matches lookup
+termination_by test => sizeOf test
+decreasing_by
+  all_goals first
+    | decreasing_tactic
+    | simp_wf
+      have smaller := List.sizeOf_lt_of_mem test.property
+      omega
 
 def Predicate.matches (predicate : Predicate) (lookup : EventField → Option String) : Bool :=
-  predicate.all.all fun test => match test with
-    | .equals field value => lookup field == some value
-    | .differs field value => lookup field != some value
-    | .present field => (lookup field).isSome
-    | .absent field => (lookup field).isNone
+  predicate.all.all (FieldTest.matches lookup)
 
 def Predicate.trusted : Predicate := ⟨[.equals .trusted "true"]⟩
 
@@ -150,7 +191,15 @@ inductive OperationTemplate where
   | openWindow (url : Text)
   | writeClipboard (text : Text)
   | extension (name : String) (arguments : Text)
-  deriving DecidableEq, Repr
+  | preventDefault
+  | stopPropagation (immediate : Bool := false)
+  | setTransferData (target : TransferTarget) (format value : Text)
+  | clearTransferData (target : TransferTarget) (format : Option Text := none)
+  | setDropEffect (effect : DropEffect)
+  | setDragEffect (effect : DragEffect)
+  | pointerCapture (capture : Bool := true)
+  | sequence (operations : List OperationTemplate)
+  deriving BEq, Repr
 
 def OperationTemplate.evaluate (template : OperationTemplate)
     (lookup : EventField → Option String) : Operation :=
@@ -160,6 +209,15 @@ def OperationTemplate.evaluate (template : OperationTemplate)
   | .openWindow url => .openWindow (url.evaluate lookup)
   | .writeClipboard text => .writeClipboard (text.evaluate lookup)
   | .extension name arguments => .extension name (arguments.evaluate lookup)
+  | .preventDefault => .preventDefault
+  | .stopPropagation immediate => .stopPropagation immediate
+  | .setTransferData target format value => .setTransferData target (format.evaluate lookup) (value.evaluate lookup)
+  | .clearTransferData target format => .clearTransferData target (format.map (·.evaluate lookup))
+  | .setDropEffect effect => .setDropEffect effect
+  | .setDragEffect effect => .setDragEffect effect
+  | .pointerCapture capture => .pointerCapture capture
+  | .sequence operations => .sequence (operations.map (·.evaluate lookup))
+termination_by sizeOf template
 
 structure ActionTemplate (Value Error : Type) where
   operation : OperationTemplate
@@ -180,6 +238,24 @@ def ActionTemplate.openWindow (url : Text) : ActionTemplate Unit Empty :=
 
 def ActionTemplate.writeClipboard (text : Text) : ActionTemplate Unit Empty :=
   unitTemplate (.writeClipboard text)
+
+def ActionTemplate.preventDefault : ActionTemplate Unit Empty := unitTemplate .preventDefault
+
+def ActionTemplate.stopPropagation (immediate := false) : ActionTemplate Unit Empty :=
+  unitTemplate (.stopPropagation immediate)
+
+def ActionTemplate.setTransferData (target : TransferTarget) (format value : Text) : ActionTemplate Unit Empty :=
+  unitTemplate (.setTransferData target format value)
+
+def ActionTemplate.clearTransferData (target : TransferTarget) (format : Option Text := none) : ActionTemplate Unit Empty :=
+  unitTemplate (.clearTransferData target format)
+
+def ActionTemplate.setDropEffect (effect : DropEffect) : ActionTemplate Unit Empty := unitTemplate (.setDropEffect effect)
+def ActionTemplate.setDragEffect (effect : DragEffect) : ActionTemplate Unit Empty := unitTemplate (.setDragEffect effect)
+def ActionTemplate.pointerCapture (capture := true) : ActionTemplate Unit Empty := unitTemplate (.pointerCapture capture)
+
+def ActionTemplate.sequence (actions : List (ActionTemplate Unit Empty)) : ActionTemplate Unit Empty :=
+  unitTemplate (.sequence (actions.map (·.operation)))
 
 def ActionTemplate.extension (name : String) (arguments : Text)
     (decodeValue : String → Except String Value) (decodeError : String → Except String Error) :
@@ -241,5 +317,33 @@ def Selector.map (f : α → β) : Selector Payload α → Selector Payload β
   | .none => .none
   | .callback select => .callback fun payload => (select payload).map (Request.map f)
   | .rules values => .rules (values.map (Rule.map f))
+
+def TransferTarget.name : TransferTarget → String
+  | .drag => "drag" | .clipboard => "clipboard"
+
+def DropEffect.name : DropEffect → String
+  | .none => "none" | .copy => "copy" | .link => "link" | .move => "move"
+
+def DragEffect.name : DragEffect → String
+  | .none => "none" | .copy => "copy" | .copyLink => "copyLink" | .copyMove => "copyMove"
+  | .link => "link" | .linkMove => "linkMove" | .move => "move" | .all => "all" | .uninitialized => "uninitialized"
+
+def Operation.toValue : Operation → Web.Codec.Value
+  | .focus target preventScroll => .object [
+      ("kind", .string "focus"), ("target", .string (match target with | .current => "current" | .id _ => "id")),
+      ("value", .string (match target with | .current => "" | .id value => value)), ("preventScroll", .bool preventScroll)]
+  | .openWindow value => .object [("kind", .string "openWindow"), ("value", .string value)]
+  | .writeClipboard value => .object [("kind", .string "writeClipboard"), ("value", .string value)]
+  | .extension name value => .object [("kind", .string "extension"), ("name", .string name), ("value", .string value)]
+  | .preventDefault => .object [("kind", .string "preventDefault")]
+  | .stopPropagation immediate => .object [("kind", .string "stopPropagation"), ("immediate", .bool immediate)]
+  | .setTransferData target format value => .object [("kind", .string "setTransferData"),
+      ("target", .string target.name), ("format", .string format), ("value", .string value)]
+  | .clearTransferData target format => .object [("kind", .string "clearTransferData"),
+      ("target", .string target.name), ("format", format.map Web.Codec.Value.string |>.getD .null)]
+  | .setDropEffect effect => .object [("kind", .string "setDropEffect"), ("value", .string effect.name)]
+  | .setDragEffect effect => .object [("kind", .string "setDragEffect"), ("value", .string effect.name)]
+  | .pointerCapture capture => .object [("kind", .string "pointerCapture"), ("capture", .bool capture)]
+  | .sequence operations => .object [("kind", .string "sequence"), ("operations", .array (operations.map Operation.toValue))]
 
 end Web.Html.Immediate

@@ -29,6 +29,27 @@ private def eventSnapshots : IO Unit := do
     (eventInputKeyboard eventInputEmpty "Process" "KeyA" false true) false false true false
   ensure (eventMessages keyboard keyboardInput == #["Process"])
     "keyboard snapshot omitted modifiers or composition state"
+  let change : Html.EventBinding (Bool × Bool) := {
+    eventType := .change
+    handle := fun data => some (data.checked, data.selected) }
+  let selected ← IO.ofExcept <| EventInput.decode <| .object [
+    ("checked", .bool true), ("selected", .bool true)]
+  ensure (eventMessages change selected == #[(true, true)])
+    "change events lost checked or selected state"
+  ensure (eventMessages change {} == #[(false, false)])
+    "absent checked and selected state must default to false"
+  let custom : Html.EventBinding (Option Codec.Value × Option Codec.Value) := {
+    eventType := .custom "scroll"
+    reads := [.target "top" "scrollTop", ⟨"nested", ["detail", "item"]⟩]
+    handle := fun data => some (data.property? "top", data.property? "nested") }
+  let customInput ← IO.ofExcept <| EventInput.decode <| .object [
+    ("type", .string "scroll"), ("properties", .object [
+      ("top", .number "75"), ("nested", .object [("name", .string "item")])])]
+  ensure (eventMessages custom customInput == #[(some (.number "75"), some (.object [("name", .string "item")]))])
+    "Custom event properties were not preserved through decoding"
+  ensure ((custom.map id).reads == custom.reads) "Mapped event bindings lost requested properties"
+  ensure (!(EventInput.decode (.object [("properties", .array [])])).isOk)
+    "An event properties object must not accept an array"
 
 private def viewBoundaries : IO Unit := do
   let source : Html.SourceLocation := ⟨"Fixture.lean", 12, 5⟩
@@ -69,7 +90,7 @@ private def taskContinuations : IO Unit := do
   ensure (taskValues (requestError (effects := effects) request "denied") == #["denied"])
     "failed outcome did not resume the typed continuation"
   let plan : Plan effects String := ⟨[
-    .start ⟨"request"⟩ ⟨task, some "cancelled"⟩,
+    .start ⟨"request"⟩ { task, cancelled := some "cancelled" },
     .cancel ⟨"request"⟩]⟩
   ensure (planErrors plan == #["request"])
     "duplicate task identities must remain visible before host execution"

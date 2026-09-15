@@ -29,3 +29,18 @@ lean_library(
     strip_module_prefix = "lean/Web",
     deps = [":Forms", "//lean/Web/Html"],
 )
+
+lean_library(
+    name = "Codec",
+    srcs = ["Codec.lean"],
+    strip_module_prefix = "lean/Web",
+    deps = [":Types", "//lean/Web/Codec"],
+)
+
+lean_test(
+    name = "editable_test",
+    size = "small",
+    srcs = ["EditableTest.lean"],
+    strip_module_prefix = "lean/Web",
+    deps = [":Codec", ":Controls", "//lean/Web/Render/Native"],
+)

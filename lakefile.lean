@@ -8,9 +8,11 @@ package «lean-web» where
 
 require «http-lean» from git "https://github.com/pb64-lean/http-lean.git" @
   "ef0930c6450e831770edae79796fcba2fd427822"
-require «lean-process» from git "https://github.com/pb64-lean/lean-process.git" @
-  "58552baaf63760c521214291584be2b218b3b439"
+require «http2-lean» from git "https://github.com/pb64-lean/http2-lean.git" @
+  "4dfaa5686ccdc3e90251d7146496a9708d2752d1"
+require «lean-process» from "../lean-process"
 require «lean-wasm» from "../lean-wasm"
+require «ws-lean» from "../ws-lean"
 
 @[default_target]
 lean_lib Web where
@@ -22,9 +24,11 @@ lean_lib Web where
     .one `Browser.Application.Model,
     .one `Browser.Application.Exports,
     .one `Browser.Event,
+    .one `Browser.EventCodec,
     .one `Browser.Exports,
     .one `Browser.Forms,
     .one `Browser.Html,
+    .one `Browser.Value,
     .one `Browser.IR,
     .one `Browser.IRExports,
     .one `Browser.Program,
@@ -51,11 +55,13 @@ lean_lib Web where
     .one `Core.Transition,
     .one `Core.TransitionTheorems,
     .one `Forms.Types,
+    .one `Forms.Codec,
     .one `Forms.Model,
     .one `Forms.ModelTheorems,
     .one `Forms.Controls,
     .one `Html.Forms,
     .one `Html.Immediate,
+    .one `Html.Pattern,
     .one `Html.ImmediateTheorems,
     .one `Html.Raw,
     .one `Html.RawTheorems,
@@ -89,8 +95,10 @@ lean_lib Web where
     .one `Route.Encoding,
     .one `Route.Exports,
     .one `Route.Provider,
+    .one `Route.Protocol,
     .one `Route.Model,
     .one `Route.Schema,
+    .one `Route.Policy,
     .one `Route.Navigation,
     .one `Route.Theorems,
     .one `Http.Types,
@@ -112,16 +120,26 @@ lean_lib Web where
     .one `Render.ModelTheorems,
     .one `Render.Paths,
     .one `Render.Page,
+    .one `Render.Hydration,
     .one `Render.Browser,
     .one `Render.Exports,
     .one `Wasm.View,
+    .one `Wasm.ViewUpdate,
     .one `Wasm.Input,
     .one `Wasm.Effect,
     .one `Wasm.Component,
+    .one `Wasm.Runtime,
+    .one `Wasm.Tree,
+    .one `Wasm.TreeApplication,
+    .one `Wasm.TreeHydration,
+    .one `Wasm.Hydration,
     .one `Wasm.Application,
     .one `Wasm.Browser,
+    .one `Wasm.Dom,
     .one `Wasm.BrowserEvents,
     .one `Wasm.Http,
+    .one `Wasm.Route,
+    .one `Wasm.Resources,
     .one `Server.Types,
     .one `Server.Model,
     .one `Server.ModelTheorems,
@@ -140,6 +158,7 @@ lean_lib Web where
     .one `Server.Native.Body,
     .one `Server.Native.Handler,
     .one `Server.Native.Server,
+    .one `Server.Native.Render,
     .one `Server.Native.Endpoint,
     .one `Server.Native.Static,
     .one `Server.Native.Site,
@@ -154,6 +173,7 @@ lean_lib Web where
     .one `Runtime.QueueTheorems,
     .one `Runtime.Runtime,
     .one `Runtime.Tree,
+    .one `Runtime.TreeComposition,
     .one `Runtime.TreePrepare,
     .one `Runtime.TreeTheorems,
     .one `Runtime.TreeTypes,
@@ -161,6 +181,7 @@ lean_lib Web where
     .one `Syntax.Css,
     .one `Syntax.Html,
     .one `Syntax.Component,
+    .one `Syntax.Tree,
     .one `Syntax.Syntax,
     .one `Compiler.Capability,
     .one `Compiler.CapabilityTypes,
@@ -247,6 +268,18 @@ lean_exe wasm_http_test where
   srcDir := "lean/Web"
   root := `Wasm.HttpTest
 
+lean_exe wasm_dom_test where
+  srcDir := "lean/Web"
+  root := `Wasm.DomTest
+
+lean_exe forms_editable_test where
+  srcDir := "lean/Web"
+  root := `Forms.EditableTest
+
+lean_exe wasm_resources_test where
+  srcDir := "lean/Web"
+  root := `Wasm.ResourcesTest
+
 lean_exe wasm_runtime_test where
   srcDir := "lean/Web"
   root := `Wasm.RuntimeTest
@@ -291,6 +324,18 @@ lean_exe syntax_test where
   srcDir := "lean/Web"
   root := `Syntax.SyntaxTest
 
+lean_exe syntax_tree_test where
+  srcDir := "lean/Web"
+  root := `Syntax.TreeTest
+
+lean_exe wasm_tree_test where
+  srcDir := "integration"
+  root := `WasmTreeFixture.ProgramTest
+
+lean_exe wasm_composition_test where
+  srcDir := "integration"
+  root := `WasmCompositionFixture.ProgramTest
+
 lean_lib BrowserTestFixture where
   srcDir := "lean/Web"
   roots := #[`Browser.Test.Fixture, `Browser.Test.Provider]
@@ -308,14 +353,36 @@ lean_lib IntegrationFixture where
     `VisualFixture.Program, `SourceMapFixture.Program, `ImmediateFixture.Program, `RemoteFixture.Program, `OptimizedFixture.Program,
     `DevFixture.Program, `DevFixture.Provider, `DevFixture.State, `DevFixture.StateProvider, `SystemInputFixture.Program, `BenchmarkFixture.Program, `HydrationFixture.Program, `HydrationFixture.Provider, `RenderFixture.Program, `RenderFixture.Provider,
     `NativeServerFixture.Program, `FullStackFixture.Program, `RawHtmlFixture.Program,
-    `WasmEffectsFixture.Main, `WasmEffectsFixture.Page, `WasmImmediateFixture.Main, `WasmImmediateFixture.Page, `WorkerFixture.Program]
+    `WasmComputationFixture.Work, `WasmComputationFixture.Main,
+    `WasmEditableFixture.Main, `WasmEditableFixture.Page,
+    `WasmResourcesFixture.Main, `WasmResourcesFixture.Page,
+    `WasmFilesFixture.Main, `WasmFilesFixture.Page,
+    `WasmEffectsFixture.Main, `WasmEffectsFixture.Page, `WasmImmediateFixture.Main, `WasmImmediateFixture.Page,
+    `WasmCallbackFixture.Main, `WasmCallbackFixture.Page,
+    `WasmEventReadsFixture.Main, `WasmEventReadsFixture.Page,
+    `WasmIslandsFixture.Main, `WasmIslandsFixture.Page,
+    `WasmRouteFixture.Main, `WasmRouteFixture.Page,
+    `WasmHydrationFixture.Model, `WasmHydrationFixture.Main, `WasmHydrationFixture.Page,
+    `WasmCompositionFixture.Editor, `WasmCompositionFixture.Program, `WasmCompositionFixture.Page,
+    `WasmHttpFixture.Main, `WasmHttpFixture.Page, `WasmTreeFixture.Program, `WasmTreeFixture.Page, `WorkerFixture.Program]
   globs := #[.one `HttpClientFixture.Program, .one `CssFixture.Program, .one `CssFixture.Styles, .one `CssFixture.Names, .one `CapabilityFixture.Program, .one `CompilerFixture.Program, .one `BrowserFixture.Program, .one `BrowserFixture.Provider, .one `TreeBrowserFixture.Program, .one `TreeBrowserFixture.Provider,
     .one `PolicyFixture.Program, .one `PolicyFixture.Provider, .one `StringFixture.Program, .one `ServerModelFixture.NetCases, .one `CodecFixture.Program,
     .one `RouteFixture.Program, .one `SyntaxFixture.Program, .one `SourceMapFixture.Program,
     .one `VisualFixture.Program, .one `ImmediateFixture.Program, .one `RemoteFixture.Program, .one `OptimizedFixture.Program,
     .one `DevFixture.Program, .one `DevFixture.Provider, .one `DevFixture.State, .one `DevFixture.StateProvider, .one `SystemInputFixture.Program, .one `BenchmarkFixture.Program, .one `HydrationFixture.Program, .one `HydrationFixture.Provider, .one `RenderFixture.Program, .one `RenderFixture.Provider,
     .one `NativeServerFixture.Program, .one `FullStackFixture.Program, .one `RawHtmlFixture.Program,
-    .one `WasmEffectsFixture.Main, .one `WasmEffectsFixture.Page, .one `WasmImmediateFixture.Main, .one `WasmImmediateFixture.Page, .one `WorkerFixture.Program]
+    .one `WasmComputationFixture.Work, .one `WasmComputationFixture.Main,
+    .one `WasmEditableFixture.Main, .one `WasmEditableFixture.Page,
+    .one `WasmResourcesFixture.Main, .one `WasmResourcesFixture.Page,
+    .one `WasmFilesFixture.Main, .one `WasmFilesFixture.Page,
+    .one `WasmEffectsFixture.Main, .one `WasmEffectsFixture.Page, .one `WasmImmediateFixture.Main, .one `WasmImmediateFixture.Page,
+    .one `WasmCallbackFixture.Main, .one `WasmCallbackFixture.Page,
+    .one `WasmEventReadsFixture.Main, .one `WasmEventReadsFixture.Page,
+    .one `WasmIslandsFixture.Main, .one `WasmIslandsFixture.Page,
+    .one `WasmRouteFixture.Main, .one `WasmRouteFixture.Page,
+    .one `WasmHydrationFixture.Model, .one `WasmHydrationFixture.Main, .one `WasmHydrationFixture.Page,
+    .one `WasmCompositionFixture.Editor, .one `WasmCompositionFixture.Program, .one `WasmCompositionFixture.Page,
+    .one `WasmHttpFixture.Main, .one `WasmHttpFixture.Page, .one `WasmTreeFixture.Program, .one `WasmTreeFixture.Page, .one `WorkerFixture.Program]
 
 lean_exe capability_fixture_native where
   srcDir := "integration"
@@ -463,3 +530,11 @@ lean_lib WorkspaceServerTestSupport where
 lean_exe workspace_server_test where
   srcDir := "examples"
   root := `Workspace.Server.Test.Main
+
+lean_exe render_stream_fixture where
+  srcDir := "integration"
+  root := `RenderFixture.StreamServer
+
+lean_exe wasm_view_update_test where
+  srcDir := "lean/Web"
+  root := `Wasm.ViewUpdateTest

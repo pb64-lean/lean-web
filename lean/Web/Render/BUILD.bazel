@@ -4,7 +4,7 @@ package(default_visibility = ["//visibility:public"])
 
 lean_library(
     name = "Render",
-    srcs = ["Types.lean", "Serialize.lean", "Envelope.lean", "Model.lean", "ModelTheorems.lean", "Paths.lean", "Page.lean"],
+    srcs = ["Types.lean", "Serialize.lean", "Envelope.lean", "Model.lean", "ModelTheorems.lean", "Paths.lean", "Page.lean", "Hydration.lean"],
     strip_module_prefix = "lean/Web",
     deps = ["//lean/Web/Html", "//lean/Web/Core", "//lean/Web/Codec"],
 )

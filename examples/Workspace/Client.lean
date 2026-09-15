@@ -16,7 +16,8 @@ def saveRequest (body : String) : HttpLean.Request := {
   headers := #[("Content-Type", "application/json; charset=utf-8")]
   body := body.toUTF8 }
 
-def responseWorkspace (response : HttpLean.Response) : Except String Workspace := do
+def responseWorkspace (response : Http.Response) : Except String Workspace := do
+  if response.responseType.filtered then throw "The workspace response is inaccessible."
   unless Remote.isJson ((response.headers.get? "content-type").getD "") do throw "The workspace server returned an unexpected response."
   let some text := String.fromUTF8? response.body | throw "The workspace response must be UTF-8."
   if Remote.isSuccess response.status then decodeWorkspace text else
@@ -29,7 +30,7 @@ def responseWorkspace (response : HttpLean.Response) : Except String Workspace :
 
 def transportMessage : Remote.TransportFailure → String
   | .timeout => "The request timed out. Refresh and try again."
-  | .responseLimit _ => "The workspace response exceeds its size limit."
+  | .responseLimit _ | .limit _ => "The workspace response exceeds its size limit."
   | .policy _ => "The workspace request could not be sent."
   | .cancelled => "The workspace request was cancelled."
   | .network _ => "Unable to reach the workspace. Check your connection and try again."

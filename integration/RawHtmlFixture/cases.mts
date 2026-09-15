@@ -108,6 +108,36 @@ export async function runCases({ policy, rawHtml }: {policy?: Pick<TrustedTypePo
     try { renderer.commitHydration(prepared); } catch (error) { failed = (error as Error).name === "HydrationError"; }
     check(failed && host.lastChild === original && original.textContent === "external change", "Hydration changed a stale placeholder");
   });
+  await run("rendered content preserves opaque drafts and verifies structure", (host, renderer) => {
+    const view = raw('<i data-test="">raw</i><!-- omitted by the server --><input value="initial">', { server: "render" });
+    const node = document.createElement("div");
+    const label = document.createElement("i"); label.dataset.test = ""; label.textContent = "raw";
+    const input = document.createElement("input"); input.setAttribute("value", "initial"); input.value = "edited";
+    node.append(label, input);
+    host.append(document.createComment(hydrationMarker("raw", ["raw"])), node);
+    const token = renderer.preflightHydration(view);
+    renderer.commitHydration(renderer.prepareHydration(token, view));
+    check(host.firstChild === node && node.firstChild === label && input.value === "edited", "Raw hydration replaced matching server descendants");
+    renderer.commit(renderer.prepare(view));
+    check(node.firstChild === label && input.value === "edited", "The first raw update erased an opaque draft");
+  });
+  await run("rendered mismatch fails without modifying the page", (host, renderer) => {
+    const node = document.createElement("div"); node.append(document.createTextNode("wrong content"));
+    host.append(document.createComment(hydrationMarker("raw", ["raw"])), node);
+    rejects(() => renderer.preflightHydration(raw(undefined, { server: "render" })), "raw-html-content");
+    check(host.lastChild === node && node.textContent === "wrong content", "Mismatch mutated server content");
+  });
+  await run("rendered subtree mutation invalidates preparation", (host, renderer) => {
+    const node = document.createElement("div");
+    const label = document.createElement("i"); label.dataset.test = ""; label.textContent = "raw"; node.append(label);
+    host.append(document.createComment(hydrationMarker("raw", ["raw"])), node);
+    const view = raw(undefined, { server: "render" });
+    const token = renderer.preflightHydration(view);
+    const prepared = renderer.prepareHydration(token, view);
+    label.firstChild!.textContent = "changed during preparation";
+    rejects(() => renderer.commitHydration(prepared), "changed-during-preparation");
+    check(node.firstChild === label && label.textContent === "changed during preparation", "Failed preparation mutated raw descendants");
+  });
   if (window.trustedTypes) {
     let sinkRejected = false, nameRejected = false;
     try { document.createElement("div").innerHTML = '<i data-test="">untyped</i>'; }
@@ -115,8 +145,14 @@ export async function runCases({ policy, rawHtml }: {policy?: Pick<TrustedTypePo
     try { window.trustedTypes!.createPolicy("unlisted-fixture", { createHTML: value => value }); }
     catch (error) { nameRejected = error instanceof TypeError; }
     check(sinkRejected && nameRejected, "Trusted Types CSP was not enforced");
-    await run("application policy is required", (_host, renderer) => {
+    await run("application policy can be required", (_host, renderer) => {
       rejects(() => renderer.prepare(raw()), "raw-html-policy");
+    }, {requireTrustedTypes: true});
+    await run("CSP rejects untyped raw sinks", (_host, renderer) => {
+      const prepared = renderer.prepare(raw());
+      let rejected = false;
+      try { renderer.commit(prepared); } catch (error) { rejected = error instanceof TypeError; }
+      check(rejected, "An untyped raw sink bypassed Trusted Types CSP");
     }, {});
     for (const [name, result] of [["forgery", () => Object.create(window.TrustedHTML.prototype)],
       ["string", () => '<i data-test="">fake</i>'], ["promise", () => Promise.resolve("markup")],

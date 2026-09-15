@@ -61,9 +61,10 @@ export function prepareRawHtml(source: ReturnType<typeof rawSource>, options: Ra
     }
   }
   const factory = realm?.trustedTypes;
-  if (factory) {
-    const policy = options.trustedTypesPolicy;
-    if (typeof policy?.createHTML !== "function") throw new RawHtmlError("raw-html-policy", "Raw HTML requires an application Trusted Types policy");
+  const policy = options.trustedTypesPolicy;
+  if (policy !== undefined) {
+    if (!factory) throw new RawHtmlError("raw-html-trusted-types", "Native Trusted Types support is required for an application policy");
+    if (typeof policy.createHTML !== "function") throw new RawHtmlError("raw-html-policy", "The application Trusted Types policy must create HTML");
     try { value = policy.createHTML(value as string); }
     catch (cause) { throw new RawHtmlError("raw-html-policy-rejected", "The Trusted Types policy rejected raw HTML", cause); }
     if (!factory.isHTML(value)) {
@@ -71,7 +72,25 @@ export function prepareRawHtml(source: ReturnType<typeof rawSource>, options: Ra
       throw new RawHtmlError("raw-html-policy-result", "The application policy must produce genuine TrustedHTML synchronously");
     }
   } else if (options.requireTrustedTypes) {
-    throw new RawHtmlError("raw-html-trusted-types", "Native Trusted Types support is required");
+    if (!factory) throw new RawHtmlError("raw-html-trusted-types", "Native Trusted Types support is required");
+    throw new RawHtmlError("raw-html-policy", "An application Trusted Types policy is required");
   }
   return Object.freeze({ value, text: String(value) });
+}
+
+export function rawHtmlMatches(node: Element, value: ReturnType<typeof prepareRawHtml>): boolean {
+  const expected = node.cloneNode(false) as Element;
+  expected.innerHTML = value.value as string;
+  const withoutComments = (root: Node) => {
+    for (const child of [...root.childNodes]) {
+      if (child.nodeType === 8) child.remove();
+      else withoutComments(child);
+    }
+    if (root.nodeType === 1 && (root as Element).namespaceURI === "http://www.w3.org/1999/xhtml" &&
+        (root as Element).localName === "template") withoutComments((root as HTMLTemplateElement).content);
+  };
+  withoutComments(expected);
+  const actual = node.cloneNode(true);
+  withoutComments(actual);
+  return actual.isEqualNode(expected);
 }

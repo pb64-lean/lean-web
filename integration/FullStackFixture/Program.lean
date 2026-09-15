@@ -113,7 +113,7 @@ def renderBody (count : Nat) : Except String String := do
   let state := component.initialState count
   let view := component.view state.props state.state
   let root ← (Render.root identity view).mapError (fun error => error.code)
-  let envelope : Render.Envelope Nat Nat := ⟨identity, .initialize count, Render.paths view⟩
+  let envelope : Render.Envelope Nat Nat := ⟨identity, .initialize count, Render.paths view, none⟩
   let data ← (Render.inlineEnvelope Codec.natString Codec.natString envelope).mapError (fun _ => "invalid-envelope")
   return root ++ data
 

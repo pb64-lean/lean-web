@@ -17,6 +17,8 @@ export interface HttpReader {
   releaseLock(): void;
 }
 export interface HttpResponse {
+  url?: string;
+  statusText?: string;
   status: number;
   type: string;
   headers: Headers;
@@ -24,13 +26,15 @@ export interface HttpResponse {
 }
 export interface HttpOptions {
   baseURL: string | URL;
-  allowedOrigins: string[];
+  allowedOrigins: string[] | "any";
   credentials: RequestCredentials;
   allowedHeaders?: string[];
   fetch?: (url: string, options: RequestInit) => Promise<HttpResponse>;
   headers?: HeaderPair[] | ((detail: HttpRequestDetail) => HeaderPair[] | PromiseLike<HeaderPair[]>);
   authentication?: (detail: HttpRequestDetail) => HeaderPair[] | PromiseLike<HeaderPair[]>;
 }
+export type HttpOriginPolicy = readonly ["same-origin"] | readonly ["any"] | readonly ["allowed", readonly string[]];
+
 export interface HttpApi<Operation = unknown, Value = unknown, Failure = unknown> {
   remoteMethod(operation: Operation): string;
   remoteTarget(operation: Operation): string;
@@ -40,6 +44,9 @@ export interface HttpApi<Operation = unknown, Value = unknown, Failure = unknown
   remoteRequestLimit?(operation: Operation): bigint;
   remoteHeaderLimit?(operation: Operation): bigint;
   remoteHeaders?(operation: Operation): HeaderPair[];
+  remoteCredentials?(operation: Operation): RequestCredentials;
+  remoteRedirect?(operation: Operation): RequestRedirect;
+  remoteOriginPolicy?(operation: Operation): HttpOriginPolicy;
   remoteResponseLimit(operation: Operation): bigint;
   remoteTimeout(operation: Operation): bigint;
   remoteAttempts(operation: Operation): bigint;
@@ -47,7 +54,7 @@ export interface HttpApi<Operation = unknown, Value = unknown, Failure = unknown
   remoteKey(operation: Operation): string[];
   remoteCancellation(operation: Operation): string;
   remoteAuthentication(operation: Operation): string[];
-  remoteResponseMake(status: bigint, headers: string | HeaderPair[], body: Uint8Array): Value;
+  remoteResponseMake(status: bigint, headers: string | HeaderPair[], body: Uint8Array, metadata?: { url: string; statusText: string; responseType: string }): Value;
   remoteCancelled(): Failure;
   remoteTimeoutFailure(): Failure;
   remoteNetwork(message: string): Failure;
@@ -104,9 +111,9 @@ function createInterpreter<Operation, Value, Failure>(api: HttpApi<Operation, Va
   if (!["http:", "https:"].includes(base.protocol) || base.username || base.password || base.search || base.hash || base.pathname !== "/") {
     throw new HttpPolicyError("The HTTP base must be an HTTP origin without credentials, query, or fragment");
   }
-  if (!Array.isArray(options.allowedOrigins) || !options.allowedOrigins.includes(base.origin) ||
+  if (options.allowedOrigins !== "any" && (!Array.isArray(options.allowedOrigins) || !options.allowedOrigins.includes(base.origin) ||
       options.allowedOrigins.some(origin => new URL(origin).origin !== origin ||
-        !["http:", "https:"].includes(new URL(origin).protocol))) throw new HttpPolicyError("Explicit allowed origins are required");
+        !["http:", "https:"].includes(new URL(origin).protocol)))) throw new HttpPolicyError("Explicit allowed origins are required");
   if (!["omit", "same-origin", "include"].includes(options.credentials)) throw new HttpPolicyError("Explicit credential mode is required");
   const allowedHeaders = new Set((options.allowedHeaders ?? []).map(name => name.toLowerCase()));
   const fetch = options.fetch ?? globalThis.fetch;
@@ -159,10 +166,23 @@ function createInterpreter<Operation, Value, Failure>(api: HttpApi<Operation, Va
               new TextEncoder().encode(target).length > targetLimit) throw new HttpPolicyError("Invalid HTTP request target");
           let url;
           try { url = new URL(target, base); } catch { throw new HttpPolicyError("Invalid HTTP request target"); }
-          if (!options.allowedOrigins.includes(url.origin) || (!general && url.origin !== base.origin) ||
+          if ((options.allowedOrigins !== "any" && !options.allowedOrigins.includes(url.origin)) || (!general && url.origin !== base.origin) ||
               (general && !relative && new TextEncoder().encode(url.href).length > targetLimit) ||
               (relative && (general ? url.href !== base.origin + target : url.pathname + url.search !== target)) ||
               url.username || url.password) throw new HttpPolicyError("Request target is not permitted");
+          const originPolicy = general ? api.remoteOriginPolicy?.(operation) : undefined;
+          if (originPolicy?.[0] === "same-origin" && url.origin !== base.origin ||
+              originPolicy?.[0] === "allowed" && !originPolicy[1].includes(url.origin)) throw new HttpPolicyError("Request target is outside its origin policy");
+          const credentials = general ? api.remoteCredentials?.(operation) ?? options.credentials : options.credentials;
+          const credentialRank = { omit: 0, "same-origin": 1, include: 2 };
+          if (!(credentials in credentialRank) || credentialRank[credentials] > credentialRank[options.credentials]) {
+            throw new HttpPolicyError("Request credentials exceed the host policy");
+          }
+          const redirect = general ? api.remoteRedirect?.(operation) ?? "error" : "error";
+          if (!["follow", "error", "manual"].includes(redirect) ||
+              redirect === "follow" && (originPolicy?.[0] !== "any" || options.allowedOrigins !== "any")) {
+            throw new HttpPolicyError("Redirect follow requires unrestricted request and host origins");
+          }
           if (general) {
             if (!token.test(method) || ["CONNECT", "TRACE", "TRACK"].includes(method.toUpperCase())) throw new HttpPolicyError("Unsupported HTTP method");
             if (["DELETE", "GET", "HEAD", "OPTIONS", "POST", "PUT"].includes(method.toUpperCase())) method = method.toUpperCase();
@@ -209,14 +229,16 @@ function createInterpreter<Operation, Value, Failure>(api: HttpApi<Operation, Va
             let response;
             try {
               response = await fetch(url.href, { method, body: requestBody, headers, signal: controller.signal,
-                credentials: options.credentials, mode: "cors", redirect: "error", cache: "no-store", referrerPolicy: "no-referrer" });
+                credentials, mode: originPolicy?.[0] === "same-origin" ? "same-origin" : "cors", redirect, cache: "no-store", referrerPolicy: "strict-origin-when-cross-origin" });
             } catch (error) {
               if (stopReason) return { ok: false, error: stopReason };
               if (attempt < attempts) continue;
               return { ok: false, error: api.remoteNetwork(stringFromJs(String((error as { message?: unknown } | null)?.message ?? error))) };
             }
             if (stopReason) { await response.body?.cancel(); return { ok: false, error: stopReason! }; }
-            if (!Number.isInteger(response.status) || response.status < 200 || response.status > 599 || response.type === "opaque" || response.type === "opaqueredirect") {
+            const filtered = ["error", "opaque", "opaqueredirect"].includes(response.type);
+            if (!Number.isInteger(response.status) || !(general && filtered ? response.status === 0 : response.status >= 200 && response.status <= 599) ||
+                !["basic", "cors", "default", "error", "opaque", "opaqueredirect"].includes(response.type)) {
               await response.body?.cancel();
               throw new HttpPolicyError("The response status is unavailable");
             }
@@ -262,7 +284,8 @@ function createInterpreter<Operation, Value, Failure>(api: HttpApi<Operation, Va
             let offset = 0;
             for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
             return { ok: true, value: api.remoteResponseMake(BigInt(response.status),
-              general ? responseHeaders! : stringFromJs(response.headers.get("content-type") ?? ""), bytes) };
+              general ? responseHeaders! : stringFromJs(response.headers.get("content-type") ?? ""), bytes,
+              { url: response.url ?? "", statusText: response.statusText ?? "", responseType: response.type }) };
           }
         } catch (error) {
           return { ok: false, error: stopReason ?? (error instanceof HttpPolicyError

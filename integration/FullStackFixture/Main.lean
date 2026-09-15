@@ -32,7 +32,7 @@ private def renderDocument (count : Nat) (entry : String) (css : List String) : 
 private def handler (counts : Mutex Counts) (site : Site) (entry : String) (css : List String) : Handler :=
   fun scope authority request => do
     let target := request.target.print
-    if let some response := site.assetResponse request then return .ok (.full response)
+    if let some response ← site.assetResponse request then return .ok response
     if target == "/__fixture/metrics" then return .ok (.full {
       headers := [("content-type", "application/json")], body := (← metrics (← counts.atomically get)).toUTF8 })
     if target == endpoint.path then

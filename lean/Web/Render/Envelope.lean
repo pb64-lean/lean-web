@@ -29,11 +29,12 @@ def Envelope.codec (initial : Codec Initial) (snapshot : Codec Snapshot) : Codec
     let (mode, input, restored) := match value.payload with
       | .initialize input => ("initialize", input, none)
       | .restore input restored => ("restore", input, some restored)
-    .object [("identity", identityCodec.encode value.identity), ("mode", .string mode),
+    .object ([("identity", identityCodec.encode value.identity), ("mode", .string mode),
       ("initial", initial.encode input), ("snapshot", (Codec.option snapshot).encode restored),
-      ("paths", (Codec.list (Codec.list Codec.string)).encode value.paths)]
+      ("paths", (Codec.list (Codec.list Codec.string)).encode value.paths)] ++
+      (value.bindings.toList.map fun bindings => ("bindings", bindings)))
   decode value := do
-    let fields ← Codec.objectFields ["identity", "mode", "initial", "snapshot", "paths"] value
+    let fields ← Codec.objectFields ["identity", "mode", "initial", "snapshot", "paths", "bindings"] value
     let identity ← Codec.requiredField "identity" identityCodec fields
     let mode ← Codec.requiredField "mode" Codec.string fields
     let input ← Codec.requiredField "initial" initial fields
@@ -43,7 +44,7 @@ def Envelope.codec (initial : Codec Initial) (snapshot : Codec Snapshot) : Codec
       | "initialize", none => pure (.initialize input)
       | "restore", some state => pure (.restore input state)
       | _, _ => throw { kind := .invalidValue "Initialization mode and snapshot disagree" }
-    return ⟨identity, payload, paths⟩
+    return ⟨identity, payload, paths, (fields.find? (·.1 == "bindings")).map Prod.snd⟩
 
 def Envelope.encode (initial : Codec Initial) (snapshot : Codec Snapshot)
     (value : Envelope Initial Snapshot) (limits : Codec.Limits := {}) (scriptSafe : Bool := true) :

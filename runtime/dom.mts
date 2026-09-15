@@ -1,6 +1,9 @@
+import {editable, editableMode, editableValue, domSelection, validDomSelection, copyDomSelection, restoreDomSelection} from "./editable.mjs";
+import { eventReads, snapshotBrowserEvent, snapshotFiles, type EventSnapshotOptions } from "./event-snapshot.mjs";
+import { controlAttribute, controlChildren, initialControlDefaults, restoreControl, selectedValues as selectedControlValues, selectValues } from "./control-state.mjs";
 import { initiateImmediate, immediateError } from "./immediate.mjs";
 import { verifyHydration, hydrationPaths, HydrationError } from "./hydration-dom.mjs";
-import { rawHostSupported, rawSource, prepareRawHtml } from "./raw-html.mjs";
+import { rawHostSupported, rawSource, prepareRawHtml, rawHtmlMatches } from "./raw-html.mjs";
 import type { Owner, Outcome } from "./effects.mjs";
 import type { SchedulerContext } from "./scheduler.mjs";
 import type { ControlCapabilities, ControlObservation, ControlSnapshot, Composition, DraftsSnapshot, DraftSnapshot, EarlyFormTracker, EventBinding, EventPolicy, EventSnapshot, FormInput, ForeignAdapters, ForeignContext, HydrationOptions, ImmediateRequest, RendererOptions, Scalar, SelectionSnapshot, ViewPath, ViewSource } from "./dom-types.mjs";
@@ -21,31 +24,50 @@ const textSelectionTypes = new Set(["text", "search", "url", "tel", "password"])
 const urlNames = new Set(["href", "src", "action", "formaction", "poster", "cite", "background", "longdesc", "manifest", "profile", "data", "codebase", "classid"]);
 const urlProtocols = new Set(["http:", "https:", "mailto:", "tel:"]);
 
-function srcsetUrls(value: string) {
-  const urls = [];
-  let state = "separators";
-  let token = "";
-  for (const character of value) {
-    const space = /[\t\n\f\r ]/.test(character);
+export function formOwnerKey(owner: Owner | null | undefined): string | undefined {
+  return owner ? `${owner.session}:${owner.generation}` : undefined;
+}
+
+export function formIncludesOwner(form: Owner | null | undefined, control: Owner | null | undefined,
+  descendants = false): boolean {
+  if (form === control) return true;
+  if (!form || !control || String(form.session) !== String(control.session)) return false;
+  if (String(form.generation) === String(control.generation)) return true;
+  return descendants && form.path !== undefined && control.path !== undefined &&
+    form.path.length < control.path.length && form.path.every((key, index) => {
+      const other = control.path![index];
+      return key.slot === other.slot && key.componentType === other.componentType && key.key === other.key;
+    });
+}
+
+function mapSrcsetUrls(value: string, transform: (url: string) => string): string {
+  let state = "separators", start = 0, copied = 0, result = "";
+  const replace = (end: number) => {
+    const token = value.slice(start, end).replace(/,+$/, "");
+    result += value.slice(copied, start) + transform(token);
+    copied = start + token.length;
+  };
+  for (let index = 0; index < value.length; index++) {
+    const character = value[index], space = /[\t\n\f\r ]/.test(character);
     if (state === "separators") {
-      if (!space && character !== ",") { token = character; state = "url"; }
+      if (!space && character !== ",") { start = index; state = "url"; }
     } else if (state === "url") {
       if (space) {
-        urls.push(token.replace(/,+$/, ""));
-        state = token.endsWith(",") ? "separators" : "descriptors";
-        token = "";
-      } else token += character;
+        replace(index);
+        state = value[index - 1] === "," ? "separators" : "descriptors";
+      }
     } else if (state === "descriptors") {
       if (character === ",") state = "separators";
       else if (character === "(") state = "parentheses";
     } else if (character === ")") state = "descriptors";
   }
-  if (state === "url") urls.push(token.replace(/,+$/, ""));
-  return urls;
+  if (state === "url") replace(value.length);
+  return result + value.slice(copied);
 }
 
 export function controlCapabilities(input: Element | null | undefined): ControlCapabilities {
   const node = input as RenderNode | null | undefined;
+  if (node && editableMode(node)) return freeze({selection: "none", draft: editableMode(node) === "rich" ? "markup" : "text"});
   if (node?.localName === "textarea" && node.namespaceURI === namespaces.html) return freeze({ selection: "utf16", draft: "text" });
   if (node?.localName === "select" && node.namespaceURI === namespaces.html) return freeze({ selection: "none", draft: "options" });
   if (node?.localName !== "input" || node.namespaceURI !== namespaces.html) return freeze({ selection: "none", draft: "none" });
@@ -92,35 +114,32 @@ function selection(input: Element | null | undefined): SelectionSnapshot | null 
   } catch { return null; }
 }
 
-export function snapshotEvent(event: BrowserEvent): EventSnapshot {
+export function snapshotEvent(event: BrowserEvent, options: EventSnapshotOptions = {}): EventSnapshot {
   const node = (event.currentTarget ?? event.target) as RenderNode | null;
-  const facts = freeze({ trusted: event.isTrusted, cancelable: event.cancelable, bubbles: event.bubbles });
-  const modifiers = freeze({ altKey: !!event.altKey, controlKey: !!event.ctrlKey, metaKey: !!event.metaKey, shiftKey: !!event.shiftKey });
-  return freeze({
-    facts, modifiers, type: event.type, value: typeof node?.value === "string" ? node.value : "",
-    checked: !!node?.checked, selected: !!node?.selected, inputType: event.inputType ?? "", data: event.data ?? null,
-    composing: !!event.isComposing, isComposing: !!event.isComposing, selection: selection(node),
-    key: event.key ?? "", code: event.code ?? "", repeating: !!event.repeat, repeat: !!event.repeat,
-    button: event.button ?? 0, clipboardText: event.clipboardData?.getData("text/plain") ?? null,
-    timestamp: event.timeStamp,
-  });
+  const value = snapshotBrowserEvent(event, node, options);
+  return freeze({ ...value, repeating: value.repeat, composing: value.isComposing,
+    selection: selection(node), timestamp: value.timeStamp });
 }
 
-export function snapshotControl(input: Element, composition: Composition = "inactive"): ControlSnapshot {
+export function snapshotControl(input: Element, composition: Composition = "inactive", options: EventSnapshotOptions = {}): ControlSnapshot {
   const node = input as RenderNode;
   const capabilities = controlCapabilities(node);
   return freeze({
-    kind: capabilities.draft === "checked" ? "checked" : capabilities.draft === "options" ? "options" : "text",
-    value: typeof node.value === "string" ? node.value : "", checked: !!node.checked,
-    selectedValues: freeze(node.localName === "select" ? [...node.selectedOptions].map(option => option.value) : []),
+    kind: capabilities.draft === "markup" ? "markup" : capabilities.draft === "checked" ? "checked" : capabilities.draft === "options" ? "options" : capabilities.draft === "files" ? "files" : "text",
+    value: editableMode(node) ? editableValue(node) : typeof node.value === "string" ? node.value : "", checked: !!node.checked,
+    selectedValues: freeze(node.localName === "select" ? selectedControlValues(node as unknown as HTMLSelectElement) : []),
+    files: snapshotFiles(node.files, options),
     selection: selection(node), composition, capabilities,
+    ...(editableMode(node) ? {domSelection: domSelection(node)} : {}),
   });
 }
 
 export function createEarlyFormTracker(root: Document | ShadowRoot | Element): EarlyFormTracker {
   const states = new WeakMap<EventTarget, Composition>();
-  const listeners = ["compositionstart", "compositionend", "input", "blur"].map(type => {
+  const touched = new WeakSet<EventTarget>();
+  const listeners = ["compositionstart", "compositionend", "input", "change", "blur"].map(type => {
     const listener = (event: BrowserEvent) => {
+      if (type !== "blur" && event.target) touched.add(event.target);
       if (type === "compositionstart") states.set(event.target!, "active");
       else if (type !== "input" || !event.isComposing) states.set(event.target!, "inactive");
     };
@@ -134,7 +153,8 @@ export function createEarlyFormTracker(root: Document | ShadowRoot | Element): E
       const focused = (node.getRootNode() as Document | ShadowRoot).activeElement === node;
       return snapshotControl(node, states.get(node) ?? (focused ? "uncertain" : "inactive"));
     },
-    dispose() {
+    touched(node: Element) { return touched.has(node); },
+    dispose(disposal: { preserveDom?: boolean } = {}) {
       if (disposed) return;
       disposed = true;
       for (const [type, listener] of listeners) root.removeEventListener(type, listener, true);
@@ -151,7 +171,7 @@ function applyPolicy(event: Event, policy: EventPolicy = {}) {
   if (policy.propagation === "stopImmediate") event.stopImmediatePropagation();
 }
 
-function normalize(input: unknown, adapters: ForeignAdapters, path: ViewPath = [], source: ViewSource | null = null, visiting = new Set<unknown>(), baseURL = "https://lean-web.invalid/"): ViewData {
+function normalize(input: unknown, adapters: ForeignAdapters, path: ViewPath = [], source: ViewSource | null = null, visiting = new Set<unknown>(), baseURL = "https://lean-web.invalid/", deferResources = false, resolveResourceUrl?: RendererOptions["resolveResourceUrl"]): ViewData {
   const view = input as ViewData;
   const fail: (code: string, message: string) => never = (code, message) => { throw new DomError(code, message, path, source); };
   if (view === null || typeof view !== "object" || !own(view, "kind")) fail("invalid-view", "A view must have its own kind field");
@@ -159,27 +179,34 @@ function normalize(input: unknown, adapters: ForeignAdapters, path: ViewPath = [
   visiting.add(view);
   if (view.source !== undefined) source = freeze({ ...view.source });
   const kind = view.kind;
-  const child = (value: unknown, index: string | number) => normalize(value, adapters, [...path, index], source, visiting, baseURL);
-  const url = (value: string) => {
+  const child = (value: unknown, index: string | number) => normalize(value, adapters, [...path, index], source, visiting, baseURL, deferResources, resolveResourceUrl);
+  const url = (value: string): string => {
+    if (value.startsWith("web-resource:") || value.startsWith("blob:")) {
+      const resolved = resolveResourceUrl?.(value);
+      if (!resolved || !resolved.startsWith("blob:")) fail("unavailable-resource", "The browser resource URL is unavailable in this application");
+      return resolved;
+    }
     let parsed: URL;
     try { parsed = new URL(value, baseURL); }
     catch { fail("invalid-url", "A URL could not be parsed"); }
     if (!urlProtocols.has(parsed.protocol)) fail("unsupported-url-scheme", `URL scheme ${parsed.protocol} requires an explicit supported interface`);
+    return value;
   };
-  const field = (name: string, value: Scalar | null) => {
+  const field = (name: string, value: Scalar | null): Scalar | null => {
     const local = name.toLowerCase().split(":").at(-1)!;
     if (local.startsWith("on") || local === "srcdoc") fail("active-content", `Field ${name} requires an explicit supported interface`);
-    if (value === null) return;
+    if (value === null) return null;
     if (urlNames.has(local)) {
       if (typeof value !== "string") fail("invalid-url", `URL field ${name} must be text`);
-      url(value);
+      return url(value);
     } else if (["ping", "archive"].includes(local)) {
       if (typeof value !== "string") fail("invalid-url", `URL field ${name} must be text`);
-      for (const item of value.split(/[\t\n\f\r ]+/).filter(Boolean)) url(item);
+      return value.replace(/[^\t\n\f\r ]+/g, url);
     } else if (local === "srcset" || local === "imagesrcset") {
       if (typeof value !== "string") fail("invalid-url", `URL field ${name} must be text`);
-      for (const candidate of srcsetUrls(value)) url(candidate);
+      return mapSrcsetUrls(value, url);
     }
+    return value;
   };
   const identity = () => {
     if (typeof view.identity !== "string") fail("invalid-identity", "A boundary identity must be a string");
@@ -209,22 +236,21 @@ function normalize(input: unknown, adapters: ForeignAdapters, path: ViewPath = [
     const attributes = (view.attributes ?? []).map((attribute) => {
       if (!attribute || typeof attribute.name !== "string" || !/^[A-Za-z_][A-Za-z0-9._:-]*$/.test(attribute.name)) fail("invalid-attribute", "An attribute must have a valid name");
       if (attribute.value !== null && typeof attribute.value !== "string") fail("invalid-attribute-value", "An attribute value must be a string or null");
-      field(attribute.name, attribute.value);
+      const value = field(attribute.name, attribute.value) as string | null;
       const space = attribute.namespace ?? null;
       if (space !== null && (typeof space !== "string" || !space)) fail("invalid-attribute-namespace", "An attribute namespace must be a nonempty string or null");
       const local = attribute.name.split(":").at(-1)!;
       const key = JSON.stringify([space, space ? local : namespace === namespaces.html ? attribute.name.toLowerCase() : attribute.name]);
       if (seen.has(key)) fail("duplicate-attribute", `Duplicate attribute ${attribute.name}`);
       seen.add(key);
-      return freeze({ name: attribute.name, value: attribute.value, namespace: space });
+      return freeze({ name: attribute.name, value, namespace: space });
     });
     const properties: { [name: string]: Scalar } = Object.create(null);
     for (const name of Object.keys(view.properties ?? {})) {
       const value = view.properties[name];
       if (!["string", "boolean", "number", "bigint"].includes(typeof value)) fail("invalid-property", `Property ${name} must have a scalar value`);
       if (["innerHTML", "outerHTML", "textContent", "innerText", "outerText", "children", "childNodes"].includes(name)) fail("owned-property", `Property ${name} would replace owned descendants`);
-      field(name, value);
-      properties[name] = value;
+      properties[name] = field(name, value)!;
     }
     const refresh = (value: unknown) => typeof value === "string" && value.trim().toLowerCase() === "refresh";
     if (localTag === "meta" && (Object.entries(properties).some(([name, value]) => name.toLowerCase() === "httpequiv" && refresh(value)) ||
@@ -256,7 +282,8 @@ function normalize(input: unknown, adapters: ForeignAdapters, path: ViewPath = [
         });
         if (typeof policy !== "function" && policy.passive && policy.preventDefault) fail("passive-default", "A passive listener cannot prevent the default action");
         if (typeof policy !== "function" && !["normal", "stop", "stopImmediate"].includes(policy.propagation ?? "normal")) fail("invalid-propagation", "Unknown event propagation policy");
-        return freeze({ ...binding, owner: binding.owner ?? view.owner, policy });
+        return freeze({ ...binding, ...(binding.reads === undefined ? {} : {reads: eventReads(binding.reads)}),
+          owner: binding.owner ?? view.owner, policy });
       });
       const draft = view.draft === undefined ? null : freeze({ ...view.draft });
       if (draft && draft.revision !== undefined && !((typeof draft.revision === "number" && Number.isSafeInteger(draft.revision) && draft.revision >= 0) || (typeof draft.revision === "bigint" && draft.revision >= 0n))) fail("invalid-draft-revision", "An editing revision must be a nonnegative integer");
@@ -265,17 +292,42 @@ function normalize(input: unknown, adapters: ForeignAdapters, path: ViewPath = [
       let control = null;
       if (view.control) {
         const value = view.control;
-        if (fields.namespace !== namespaces.html || !["input", "textarea", "select"].includes(fields.tag) ||
+        const surface = value.surface ?? {kind: "native"};
+        const isEditable = surface.kind === "plain" || surface.kind === "rich";
+        if (!["native", "plain", "rich"].includes(surface.kind) ||
+          fields.namespace !== namespaces.html || (isEditable ? !rawHostSupported(fields.namespace, fields.tag) : !["input", "textarea", "select"].includes(fields.tag)) ||
           typeof value.identity !== "string" || !value.identity || typeof value.handler !== "function" ||
-          !value.snapshot || !["text", "checked", "options"].includes(value.snapshot.kind) ||
+          !value.snapshot || !["text", "markup", "checked", "options", "files"].includes(value.snapshot.kind) ||
+          !validDomSelection(value.snapshot.domSelection) ||
           !["inactive", "active", "uncertain"].includes(value.snapshot.composition) ||
           typeof value.serial !== "bigint" || value.serial < 0n || typeof value.revision !== "bigint" || value.revision < 0n) fail("invalid-control", "A semantic control needs a supported element, identity, state, and input handler");
-        control = freeze({ ...value, snapshot: freeze({ ...value.snapshot,
+        if (isEditable) {
+          if (view.children?.length || Object.keys(fields.properties).length ||
+              value.snapshot.kind !== (surface.kind === "rich" ? "markup" : "text") || typeof value.snapshot.value !== "string") {
+            fail("invalid-editable", "An editable control owns its contents and needs a matching snapshot");
+          }
+          const mode = surface.kind === "plain" ? "plaintext-only" : "true";
+          const specified = fields.attributes.find(attribute => attribute.name.toLowerCase() === "contenteditable");
+          if (specified && specified.value !== mode) fail("invalid-editable", "The editable mode is owned by its control");
+          if (!specified) fields.attributes = freeze([...fields.attributes, {name: "contenteditable", namespace: null, value: mode}]);
+          if (surface.kind === "rich") {
+            try { rawSource({...surface.policy, value: value.snapshot.value}); }
+            catch { fail("invalid-editable", "Rich editing requires an explicit markup policy"); }
+          }
+        } else if (value.snapshot.kind === "markup") fail("invalid-editable", "Markup snapshots require a rich editable control");
+        control = freeze({ ...value, surface: freeze({...surface,
+          ...(surface.kind === "rich" ? {policy: freeze({...surface.policy})} : {})}), snapshot: freeze({ ...value.snapshot,
+          domSelection: copyDomSelection(value.snapshot.domSelection),
           selectedValues: freeze([...(value.snapshot.selectedValues ?? [])]),
           capabilities: value.snapshot.capabilities ? freeze({ ...value.snapshot.capabilities }) : null,
           selection: value.snapshot.selection ? freeze({ ...value.snapshot.selection }) : null }) });
         const inputType = String(fields.properties.type ?? fields.attributes.find(attribute => attribute.name.toLowerCase() === "type")?.value ?? "text").toLowerCase();
-        if (fields.tag === "input" && inputType === "file") fail("unsupported-control", "File controls require a scoped file adapter");
+        if ((fields.tag === "input" && inputType === "file") !== (value.snapshot.kind === "files")) {
+          fail("invalid-control", "File inputs require a file snapshot");
+        }
+        if (value.snapshot.kind === "files" && !Array.isArray(value.snapshot.files)) {
+          fail("invalid-control", "A file snapshot must contain its selected files");
+        }
       }
       let form = null;
       if (view.form) {
@@ -283,7 +335,8 @@ function normalize(input: unknown, adapters: ForeignAdapters, path: ViewPath = [
           typeof view.form.handler !== "function" || !["native", "intercept"].includes(view.form.mode)) fail("invalid-form", "A semantic form needs a form element, identity, and input handler");
         form = freeze({ ...view.form });
       }
-      result = { kind, ...fields, events: freeze(events), children: children(view.children ?? []), draft, control, form };
+      result = { kind, ...fields, events: freeze(events), children: children(view.children ?? []), draft, control, form,
+        ...(control?.surface?.kind === "rich" ? {raw: rawSource({...control.surface.policy, value: control.snapshot.value})} : {}) };
       break;
     }
     case "fragment": result = { kind, children: children(view.children ?? []) }; break;
@@ -310,7 +363,7 @@ function normalize(input: unknown, adapters: ForeignAdapters, path: ViewPath = [
       break;
     case "foreign": {
       const adapter = adapters instanceof Map ? adapters.get(view.adapter) : own(adapters, view.adapter) ? adapters[view.adapter] : undefined;
-      if (!adapter || typeof adapter.mount !== "function" || typeof adapter.dispose !== "function") fail("unknown-adapter", `Foreign adapter ${view.adapter} must supply mount and dispose`);
+      if (!deferResources && (!adapter || typeof adapter.mount !== "function" || typeof adapter.dispose !== "function")) fail("unknown-adapter", `Foreign adapter ${view.adapter} must supply mount and dispose`);
       if (view.handler !== undefined && typeof view.handler !== "function") fail("invalid-foreign", "A foreign callback must be callable");
       result = { kind, identity: identity(), adapter: view.adapter, implementation: adapter, ...element(), props: view.props,
         ...(view.handler === undefined ? {} : { handler: view.handler }) };
@@ -322,7 +375,7 @@ function normalize(input: unknown, adapters: ForeignAdapters, path: ViewPath = [
       if (!identity() || Object.keys(fields.properties).length || view.events?.length || view.children?.length ||
         view.control || view.form || view.draft || view.template) fail("raw-html-boundary", "Raw HTML needs an identity and opaque descendants");
       const server = view.server ?? "reject";
-      if (!["reject", "placeholder"].includes(server)) fail("raw-html-server", "Unknown raw HTML server mode");
+      if (!["reject", "placeholder", "render"].includes(server)) fail("raw-html-server", "Unknown raw HTML server mode");
       let raw;
       try { raw = rawSource(view.raw); }
       catch (error) { const failure = error as { code: string; message: string }; fail(failure.code, failure.message); }
@@ -360,7 +413,7 @@ function nodes(entry: Entry): (RenderNode | Comment)[] {
 function same(a: ViewData, b: ViewData) {
   if (a.kind !== b.kind) return false;
   switch (a.kind) {
-    case "element": return a.tag === b.tag && a.namespace === b.namespace && a.control?.identity === b.control?.identity && a.form?.identity === b.form?.identity;
+    case "element": return a.tag === b.tag && a.namespace === b.namespace && a.control?.identity === b.control?.identity && a.control?.surface?.kind === b.control?.surface?.kind && a.form?.identity === b.form?.identity;
     case "conditional": case "keyed": return a.identity === b.identity;
     case "component": return a.slot === b.slot && a.componentType === b.componentType && a.key === b.key;
     case "foreign": return a.identity === b.identity && a.adapter === b.adapter && a.tag === b.tag && a.namespace === b.namespace;
@@ -401,7 +454,7 @@ function validateComponents(view: ViewData, seen = new Set<string>()): [string, 
     for (const item of validateComponents(child, seen)) summary.push(item);
     appendRaw(child);
   };
-  if (view.kind === "raw") raw = [view];
+  if (view.kind === "raw" || view.control?.surface?.kind === "rich") raw = [view];
   for (const kind of ["control", "form"] as const) {
     if (!view[kind]) continue;
     const key = JSON.stringify([kind, view.owner?.session?.toString(), view.owner?.generation?.toString(), view[kind].identity]);
@@ -431,9 +484,11 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
   if (!host || ![1, 11].includes(host.nodeType)) throw new DomError("invalid-host", "The mount host must be an element or document fragment");
   if (owners.has(host)) throw new DomError("owned-host", "The mount host already belongs to a renderer");
   const document = host.ownerDocument;
-  const adapters: ForeignAdapters = options.foreignAdapters ?? Object.create(null);
+  let adapters: ForeignAdapters = options.foreignAdapters ?? Object.create(null);
+  let resourcesDeferred = options.deferResources ?? false;
   const drafts = new Map<number, Draft>();
   const resetGroups = new Map<HTMLFormElement, ResetGroup>();
+  const outputResets = new Map<Entry, Event>();
   const formEntries = new Set<Entry>();
   const pendingOrders = new Set<Entry>();
   const prepared = new WeakSet<object>();
@@ -456,6 +511,7 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
   let immediateCleanups = 0;
   const immediateResources = new Set<() => unknown>();
   const cleanupErrors: unknown[] = [];
+  const boundaryErrors: { error: unknown; owner: Owner | undefined }[] = [];
   const report = (error: unknown) => {
     try { options.onError?.(error); } catch { }
   };
@@ -498,10 +554,35 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
     else report(error);
   }
 
+  function failForeign(entry: Entry, error: unknown): void {
+    if (entry.foreignFailed) return;
+    entry.foreignFailed = true;
+    entry.foreignVersion = (entry.foreignVersion ?? 0) + 1;
+    entry.hydrationPending = null;
+    cleanupGroup(() => {
+      for (const release of entry.cleanups.splice(0).reverse()) {
+        try { release(); } catch (error) { cleanupErrors.push(error); }
+      }
+    });
+    entry.node.replaceChildren(document.createTextNode(options.errorText ?? "This component could not continue."));
+    boundaryErrors.push({ error, owner: entry.view.owner ?? context?.root ?? undefined });
+  }
+
+  function reportBoundaryErrors(): void {
+    for (const { error, owner } of boundaryErrors.splice(0)) {
+      if (options.onBoundaryError) {
+        try { options.onBoundaryError(error, owner); } catch (failure) { report(failure); }
+      } else report(error);
+    }
+  }
+
   function invoke<Snapshot = EventSnapshot>(binding: InternalBinding<Snapshot>, event: BrowserEvent, snapshot?: Snapshot, entry?: Entry): void {
     if (disposed || failed) return;
     const action: { snapshot: () => Snapshot; message(snapshot: Snapshot): unknown; policy: InternalBinding<Snapshot>["policy"]; immediate?: InternalBinding<Snapshot>["immediate"]; outcome?: (result: Outcome) => unknown } = {
-      snapshot: () => snapshot ?? snapshotEvent(event) as Snapshot, message: snapshot => binding.handler(snapshot),
+      snapshot: () => snapshot ?? snapshotEvent(event, {
+        reads: binding.reads,
+        retainFile: options.retainFile ? file => options.retainFile!(file, binding.owner ?? context?.root ?? undefined) : undefined,
+      }) as Snapshot, message: snapshot => binding.handler(snapshot),
       policy: binding.policy, immediate: binding.immediate, outcome: binding.outcome,
     };
     if (binding.action) {
@@ -515,7 +596,9 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
         if (request == null) { selected = true; return undefined; }
         if (!request.operation || typeof request.outcome !== "function") throw new TypeError("An immediate request needs an operation and outcome handler");
         selected = true;
-        return initiateImmediate(request.operation, { host, currentTarget: event.currentTarget as Element, owner, isLive,
+        return initiateImmediate(request.operation, { host, currentTarget: event.currentTarget as Element, nativeEvent: event,
+          passive: typeof binding.policy === "function" ? binding.policy(snapshot, options.state?.()).passive : binding.policy?.passive,
+          owner, isLive,
           onCleanup(fn: () => unknown) {
             if (typeof fn !== "function") throw new TypeError("An immediate cleanup must be callable");
             if (!isLive()) { fn(); return () => false; }
@@ -611,15 +694,15 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
 
   function setupDraft(entry: Entry) {
     const node = entry.node;
-    if (!("value" in node) || !["INPUT", "TEXTAREA", "SELECT"].includes(node.tagName)) return;
-    const selectedValues = () => node.localName === "select" ? [...node.selectedOptions].map(option => option.value) : [];
-    const draft: Draft = { id: nextDraft++, entry, composing: false, revision: 0n, value: node.value, checked: !!node.checked, selectedValues: selectedValues(), selection: selection(node), pending: null, externalRevision: -1n };
+    if (!editable(entry.view.control) && (!("value" in node) || !["INPUT", "TEXTAREA", "SELECT"].includes(node.tagName))) return;
+    const selectedValues = () => node.localName === "select" ? selectedControlValues(node as unknown as HTMLSelectElement) : [];
+    const draft: Draft = { id: nextDraft++, entry, composing: false, revision: 0n, value: editableMode(node) ? editableValue(node) : node.value, checked: !!node.checked, selectedValues: selectedValues(), selection: selection(node), pending: null, externalRevision: -1n };
     entry.draft = draft;
     drafts.set(draft.id, draft);
     const refresh = () => {
       const values = selectedValues();
-      const changed = draft.value !== node.value || draft.checked !== !!node.checked || draft.selectedValues.length !== values.length || draft.selectedValues.some((value, index) => value !== values[index]);
-      draft.value = node.value;
+      const changed = draft.value !== (editableMode(node) ? editableValue(node) : node.value) || draft.checked !== !!node.checked || draft.selectedValues.length !== values.length || draft.selectedValues.some((value, index) => value !== values[index]);
+      draft.value = editableMode(node) ? editableValue(node) : node.value;
       draft.checked = !!node.checked;
       draft.selectedValues = values;
       draft.selection = selection(node);
@@ -651,6 +734,11 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
               observation: controlObservation(other, "change", event) })) : [];
           invoke({ owner: entry.view.owner, handler: entry.view.control.handler, policy: {} }, event, observation);
           for (const peer of peers) if (live(peer.entry)) invoke(peer.binding, event, peer.observation);
+          if (!draft.composing && pendingOrders.size) queueMicrotask(() => {
+            if (!disposed && !failed) {
+              try { reconcileDrafts(); } catch (error) { fail(error); }
+            }
+          });
         }
         return;
       }
@@ -662,7 +750,7 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
         draft.composing = false;
         if (draft.pending && entry.view.draft?.reconciliation === "external" && draft.pending.editRevision === draft.revision) {
           if (node.value !== draft.pending.value) node.value = draft.pending.value as string;
-          draft.value = node.value;
+          draft.value = editableMode(node) ? editableValue(node) : node.value;
           draft.selection = selection(node);
         }
         draft.pending = null;
@@ -681,6 +769,18 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
     entry.draftListeners = ["input", "change", "beforeinput", "paste", "compositionstart", "compositionend", "select", "selectionchange", "blur"].map((type) => {
       return [type, observe];
     });
+    if (editable(entry.view.control)) {
+      let previous = JSON.stringify(domSelection(node));
+      const changed = (event: Event) => {
+        if (!live(entry)) return;
+        const current = domSelection(node);
+        if (!current || JSON.stringify(current) === previous) return;
+        previous = JSON.stringify(current);
+        observe(event as BrowserEvent);
+      };
+      document.addEventListener("selectionchange", changed);
+      cleanup(entry, () => document.removeEventListener("selectionchange", changed));
+    }
     activateDraft(entry);
     syncReset(entry);
   }
@@ -697,20 +797,36 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
     const composition = kind === "compositionEnd" || kind === "reset" || kind === "blur" ? "inactive"
       : kind === "compositionStart" || event.isComposing || entry.draft?.composing ? "active"
       : kind === "edit" ? "inactive" : binding.snapshot.composition;
-    return freeze({ serial: entry.controlSerial, kind, snapshot: snapshotControl(entry.node, composition),
+    return freeze({ serial: entry.controlSerial, kind, snapshot: snapshotControl(entry.node, composition, {
+      retainFile: options.retainFile ? file => options.retainFile!(file, entry.view.owner ?? context?.root ?? undefined) : undefined,
+    }),
       inputType: event.inputType ?? "", data: event.data ?? event.clipboardData?.getData("text/plain") ?? null });
   }
 
-  function formControls(formEntry: Entry, kind: string, event: BrowserEvent): FormInput["controls"] {
-    return freeze([...drafts.values()].map(draft => draft.entry)
-      .filter(entry => entry.view.control && entry.node.form === (formEntry.node as Element) && sameOwner(entry, formEntry) && live(entry))
-      .map(entry => freeze({ identity: entry.view.control!.identity, observation: controlObservation(entry, kind, event) })));
+  function controlForm(entry: Entry): HTMLFormElement | null {
+    return editable(entry.view.control) ? entry.node.closest("form") : entry.node.form;
   }
 
-  function sameOwner(left: Entry, right: Entry) {
-    const a = left.view.owner ?? context?.root;
-    const b = right.view.owner ?? context?.root;
-    return a === b || (a && b && a.session === b.session && a.generation === b.generation);
+  function formControls(formEntry: Entry, kind: string, event: BrowserEvent): FormInput["controls"] {
+    const entries = new Map([...drafts.values()].map(draft => [draft.entry.node, draft.entry]));
+    const native = [...formProperty(formEntry.node, "elements")]
+      .flatMap(node => { const entry = entries.get(node as RenderNode); return entry ? [entry] : []; });
+    const editors = [...entries.values()].filter(entry => editable(entry.view.control) && controlForm(entry) === (formEntry.node as Element));
+    return freeze([...new Set([...native, ...editors])]
+      .filter(entry => entry.view.control && belongsToForm(entry, formEntry) && live(entry))
+      .sort((left, right) => left.node === right.node ? 0 : left.node.compareDocumentPosition(right.node) & 4 ? -1 : 1)
+      .map(entry => freeze({ identity: entry.view.control!.identity, observation: controlObservation(entry, kind, event),
+        ...(formEntry.view.form?.descendants ? { owner: formOwnerKey(entry.view.owner ?? context?.root) } : {}) })));
+  }
+
+  function formProperty<Key extends "elements" | "action" | "method" | "enctype" | "target" | "noValidate">(
+    form: Element, name: Key): HTMLFormElement[Key] {
+    return Object.getOwnPropertyDescriptor(document.defaultView!.HTMLFormElement.prototype, name)!.get!.call(form);
+  }
+
+  function belongsToForm(control: Entry, form: Entry) {
+    return formIncludesOwner(form.view.owner ?? context?.root, control.view.owner ?? context?.root,
+      form.view.form?.descendants);
   }
 
   function setupForm(entry: Entry) {
@@ -721,16 +837,49 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
       const form = entry.node;
       const snapshot = freeze({ kind: "submit", controls: formControls(entry, "change", event),
         submitter: submitter ? freeze({ identity: submitter.id ?? "", name: submitter.name ?? "", value: submitter.value ?? "",
-          action: submitter.hasAttribute("formaction") ? submitter.formAction : form.action,
-          method: submitter.hasAttribute("formmethod") ? submitter.formMethod : form.method,
-          enctype: submitter.hasAttribute("formenctype") ? submitter.formEnctype : form.enctype,
-          target: submitter.hasAttribute("formtarget") ? submitter.formTarget : form.target,
-          noValidate: form.noValidate || submitter.formNoValidate }) : null });
+          action: submitter.hasAttribute("formaction") ? submitter.formAction : formProperty(form, "action"),
+          method: submitter.hasAttribute("formmethod") ? submitter.formMethod : formProperty(form, "method"),
+          enctype: submitter.hasAttribute("formenctype") ? submitter.formEnctype : formProperty(form, "enctype"),
+          target: submitter.hasAttribute("formtarget") ? submitter.formTarget : formProperty(form, "target"),
+          noValidate: formProperty(form, "noValidate") || submitter.formNoValidate }) : null });
       invoke({ owner: entry.view.owner, handler: entry.view.form.handler,
         policy: { preventDefault: entry.view.form.mode === "intercept" } }, event, snapshot);
     };
     entry.node.addEventListener("submit", listener, true);
     cleanup(entry, () => entry.node.removeEventListener("submit", listener, true));
+  }
+
+  function syncControlDefaults(entry: Entry, view: ViewData) {
+    if (!entry.draft) return;
+    const defaults = entry.controlDefaults ?? {};
+    const snapshot = snapshotControl(entry.node, entry.draft.composing ? "active" : "inactive");
+    const node = entry.node as unknown as HTMLInputElement;
+    if (node.localName === "input") {
+      const value = controlAttribute(view, "value");
+      const checked = controlAttribute(view, "checked");
+      const defaultValue = typeof view.properties.defaultValue === "string" ? view.properties.defaultValue
+        : value ? value.value ?? "" : defaults.value;
+      const defaultChecked = typeof view.properties.defaultChecked === "boolean" ? view.properties.defaultChecked
+        : checked ? checked.value !== null : defaults.checked;
+      if (defaultValue !== undefined && node.defaultValue !== defaultValue) node.defaultValue = defaultValue;
+      if (defaultChecked !== undefined && node.defaultChecked !== defaultChecked) node.defaultChecked = defaultChecked;
+    } else if (node.localName === "select" && defaults.selected !== undefined) {
+      const options: Entry[] = [];
+      nested(entry, option => { if (option.node?.localName === "option") options.push(option); });
+      const explicit = options.some(option => controlAttribute(option.view, "selected") !== undefined ||
+        Object.hasOwn(option.view.properties, "defaultSelected") || Object.hasOwn(option.view.properties, "selected"));
+      let anySelected = false;
+      for (const option of options) {
+        const selected = controlAttribute(option.view, "selected");
+        const value = explicit ? Boolean(option.view.properties.defaultSelected ?? option.view.properties.selected ?? (selected?.value != null))
+          : defaults.selected.includes((option.node as unknown as HTMLOptionElement).value);
+        const target = option.node as unknown as HTMLOptionElement;
+        if (target.defaultSelected !== value) target.defaultSelected = value;
+        anySelected ||= value;
+      }
+      entry.resetEmptySelection = !explicit && !anySelected;
+    }
+    restoreControl(entry.node, snapshot);
   }
 
   function setControl(entry: Entry, view: ViewData) {
@@ -744,14 +893,23 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
     const replacement = !entry.controlMounted || (control.externalRevision ?? 0n) > (entry.view.control?.externalRevision ?? 0n);
     const node = entry.node;
     const preserve = entry.controlMounted && snapshot.composition !== "inactive";
-    if (!preserve) {
+    if (!preserve && editable(control)) {
+      if ((replacement || snapshot.value !== previousSnapshot?.value) && editableValue(node) !== snapshot.value) {
+        if (control.surface?.kind === "rich") {
+          const prepared = rawValues.get(view);
+          if (!prepared) throw new DomError("raw-html-preparation", "Editable markup was not prepared", view.path, view.source);
+          if (node.innerHTML !== prepared.text) node.innerHTML = prepared.value as string;
+        } else node.textContent = snapshot.value;
+      }
+      if (replacement || JSON.stringify(snapshot.domSelection) !== JSON.stringify(previousSnapshot?.domSelection)) {
+        restoreDomSelection(node, snapshot.domSelection);
+      }
+    } else if (!preserve) {
+      if (snapshot.kind === "files" && replacement && snapshot.files?.length === 0 && node.files?.length) node.value = "";
       if (snapshot.kind === "text" && (replacement || snapshot.value !== previousSnapshot?.value) && node.value !== snapshot.value) node.value = snapshot.value;
       if (snapshot.kind === "checked" && (replacement || snapshot.checked !== previousSnapshot?.checked) && node.checked !== snapshot.checked) node.checked = snapshot.checked;
       const optionsChanged = replacement || !previousSnapshot || snapshot.selectedValues.length !== previousSnapshot.selectedValues.length || snapshot.selectedValues.some((value, index) => value !== previousSnapshot.selectedValues[index]);
-      if (snapshot.kind === "options" && optionsChanged) for (const option of node.options) {
-        const selected = snapshot.selectedValues.includes(option.value);
-        if (option.selected !== selected) option.selected = selected;
-      }
+      if (snapshot.kind === "options" && optionsChanged) selectValues(node as unknown as HTMLSelectElement, snapshot.selectedValues);
       const current = selection(node);
       const previous = entry.view.control?.snapshot.selection;
       const selectionRequested = replacement || snapshot.selection?.start !== previous?.start ||
@@ -764,9 +922,9 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
     if (entry.draft) {
       entry.draft.composing = snapshot.composition !== "inactive";
       entry.draft.revision = control.revision;
-      entry.draft.value = node.value;
+      entry.draft.value = editableMode(node) ? editableValue(node) : node.value;
       entry.draft.checked = !!node.checked;
-      entry.draft.selectedValues = node.localName === "select" ? [...node.selectedOptions].map(option => option.value) : [];
+      entry.draft.selectedValues = node.localName === "select" ? selectedControlValues(node as unknown as HTMLSelectElement) : [];
       entry.draft.selection = selection(node);
     }
   }
@@ -785,28 +943,50 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
   }
 
   function syncReset(entry: Entry) {
-    if (hydrating || !entry.draft || entry.resetGroup?.form === entry.node.form) return;
+    if (hydrating || entry.kind !== "element" || entry.node.namespaceURI !== namespaces.html) return;
+    if (!entry.draft && entry.node.localName !== "output" && !(entry.node.localName === "form" && entry.view.form)) {
+      removeReset(entry);
+      return;
+    }
+    const form = entry.node.localName === "form" ? entry.node as unknown as HTMLFormElement : controlForm(entry);
+    if (entry.resetGroup?.form === form) return;
     removeReset(entry);
-    const form = entry.node.form;
     if (!form) return;
     let group = resetGroups.get(form);
     if (!group) {
       group = { form, entries: new Set(), timers: new Set(), listener: null as unknown as (event: BrowserEvent) => void };
       group.listener = event => {
+        for (const entry of group!.entries) {
+          if (entry.node.localName === "output" && entry.node.form === form && live(entry)) outputResets.set(entry, event);
+        }
+        queueMicrotask(syncOutputResets);
         const timer = setTimeout(() => {
           group!.timers.delete(timer);
           if (disposed || failed || event.defaultPrevented) return;
           try {
             const deliveries = [];
+            for (const control of group!.entries) {
+              if (live(control) && controlForm(control) === form && editable(control.view.control)) {
+                const initial = control.controlDefaults?.editable;
+                if (initial?.kind === "text") control.node.textContent = initial.value;
+                else if (initial?.kind === "markup" && control.view.control?.surface?.kind === "rich") {
+                  const source = rawSource({...control.view.control.surface.policy, value: initial.value});
+                  control.node.innerHTML = prepareRawHtml(source, options.rawHtml, document.defaultView).value as string;
+                }
+              }
+              if (live(control) && controlForm(control) === form && control.resetEmptySelection) {
+                selectValues(control.node as unknown as HTMLSelectElement, []);
+              }
+            }
             const formEntry = [...formEntries].find(entry => (entry.node as Element) === form && entry.view.form);
             if (formEntry) {
               const snapshot = freeze({ kind: "reset", controls: formControls(formEntry, "reset", event) });
               deliveries.push({ control: formEntry, binding: { owner: formEntry.view.owner, handler: formEntry.view.form!.handler, policy: {} }, snapshot });
             }
             for (const control of group!.entries) {
-              if (!live(control) || control.node.form !== form) continue;
+              if (!control.draft || !live(control) || controlForm(control) !== form) continue;
               if (control.view.control) {
-                if (!formEntry || !sameOwner(control, formEntry)) deliveries.push({ control,
+                if (!formEntry || !belongsToForm(control, formEntry)) deliveries.push({ control,
                   binding: { owner: control.view.owner, handler: control.view.control.handler, policy: {} }, snapshot: controlObservation(control, "reset", event) });
                 continue;
               }
@@ -830,15 +1010,37 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
     entry.resetGroup = group;
   }
 
+  function syncOutputResets() {
+    for (const [entry, event] of outputResets) {
+      if (event.eventPhase !== 0) continue;
+      outputResets.delete(entry);
+      if (event.defaultPrevented || !live(entry)) continue;
+      const node = entry.node as unknown as HTMLOutputElement;
+      const actual = [...node.childNodes];
+      const expected = entry.children.flatMap(expectedNodes);
+      if (actual.length === expected.length && actual.every((node, index) => node === expected[index])) continue;
+      // A native output reset replaces its children with its default text.
+      if (actual.some(child => child.nodeType !== 3) || node.value !== node.defaultValue) continue;
+      cleanupGroup(() => { for (const child of entry.children) disposeEntry(child, false); });
+      entry.children = actual.map((node, index) => ({
+        kind: "text", node: node as RenderNode, disposed: false, defaults: Object.create(null), cleanups: [],
+        view: normalize({ kind: "text", value: node.textContent ?? "" }, adapters, [...entry.view.path, index], entry.view.source),
+      } as unknown as Entry));
+      checkedStructure = null;
+    }
+  }
+
   function setProperties(entry: Entry, view: ViewData) {
     const node = entry.node as RenderNode & { [name: string]: unknown };
     const old = entry.view.properties ?? {};
     for (const name of Object.keys(old)) {
+      if (node.localName === "textarea" && name === "defaultValue") continue;
       if (view.control && ["value", "checked", "selected"].includes(name)) continue;
       if (name === "value" && entry.draft?.composing && (view.draft?.composition ?? options.composition ?? "defer") !== "replace") continue;
       if (!own(view.properties, name) && own(entry.defaults, name) && node[name] !== entry.defaults[name]) node[name] = entry.defaults[name];
     }
     for (const [name, value] of Object.entries(view.properties)) {
+      if (node.localName === "textarea" && name === "defaultValue") continue;
       if (view.control && ["value", "checked", "selected"].includes(name)) continue;
       if (!own(entry.defaults, name)) entry.defaults[name] = node[name];
       const draft = entry.draft;
@@ -858,7 +1060,7 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
       }
       if (node[name] !== value) node[name] = value;
       if (name === "value" && draft) {
-        draft.value = node.value;
+        draft.value = editableMode(node) ? editableValue(node) : node.value;
         draft.selection = selection(node);
       }
     }
@@ -954,6 +1156,7 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
     }
     if (view.kind === "element" || view.kind === "foreign" || view.kind === "raw") {
       entry.node = document.createElementNS(view.namespace, view.tag) as RenderNode;
+      entry.controlDefaults = initialControlDefaults(view);
       entry.view = { ...view, attributes: [], properties: {} };
       setAttributes(entry, view);
       setProperties(entry, view);
@@ -962,8 +1165,9 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
       if (view.kind === "element") {
         entry.children = [];
         try {
-          for (const child of view.children) entry.children.push(mount(child, entry.node, null));
+          for (const child of controlChildren(view, entry.controlDefaults)) entry.children.push(mount(child, entry.node, null));
           setupDraft(entry);
+          syncControlDefaults(entry, view);
           setControl(entry, view);
           if (entry.node.localName === "form") {
             formEntries.add(entry);
@@ -973,10 +1177,10 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
           syncEvents(entry, view);
         } catch (error) { disposeEntry(entry); throw error; }
       } else if (view.kind === "raw") {
-        try { if (hydrating) entry.rawPending = true; else setRaw(entry, view); }
+        try { if (hydrating || resourcesDeferred) entry.rawPending = true; else setRaw(entry, view); }
         catch (error) { disposeEntry(entry); throw error; }
       } else {
-        if (hydrating) entry.hydrationPending = "mount";
+        if (hydrating || resourcesDeferred) entry.hydrationPending = "mount";
         else setupForeign(entry, false);
       }
       return entry;
@@ -1000,6 +1204,7 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
   function disposeEntry(entry: Entry, remove = true): void {
     if (entry.disposed) return;
     entry.disposed = true;
+    outputResets.delete(entry);
     cleanupDepth++;
     for (const child of [...(entry.children ?? [])].reverse()) disposeEntry(child.entry ?? child, false);
     if (entry.child) disposeEntry(entry.child, false);
@@ -1036,7 +1241,9 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
       }
     }
     for (let node: Element | null = active; node?.nodeType === 1; node = node.parentElement ?? (node.getRootNode() as ShadowRoot).host) scroll.set(node, [node.scrollLeft, node.scrollTop]);
-    return { active: moved ? active : null, selection: moved ? selection(active) : null, scroll, window: [document.defaultView?.scrollX ?? 0, document.defaultView?.scrollY ?? 0] as [number, number] };
+    return { active: moved ? active : null, selection: moved ? selection(active) : null,
+      domSelection: moved && active && editableMode(active) ? domSelection(active) : null,
+      scroll, window: [document.defaultView?.scrollX ?? 0, document.defaultView?.scrollY ?? 0] as [number, number] };
   }
 
   function activeElement(): RenderNode | null {
@@ -1055,6 +1262,7 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
         saved.active.setSelectionRange(saved.selection.start, saved.selection.stop, saved.selection.direction);
       }
     }
+    if (saved.active?.isConnected) restoreDomSelection(saved.active, saved.domSelection);
     for (const [node, [left, top]] of saved.scroll) {
       if (node.scrollLeft !== left) node.scrollLeft = left;
       if (node.scrollTop !== top) node.scrollTop = top;
@@ -1081,7 +1289,7 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
     restorePosition(saved);
   }
 
-  function patchChildren(previous: Entry[], views: readonly ViewData[], parent: Element | DocumentFragment, before: Node | null): Entry[] {
+  function matchChildren(previous: Entry[], views: readonly ViewData[]): (Entry | null)[] {
     const keyed = new Map(previous.map((entry) => [componentKey(entry.view), entry] as const).filter(([key]) => key !== null));
     const retained = new Set();
     const matched = views.map((view, index) => {
@@ -1091,6 +1299,12 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
       if (old) retained.add(old);
       return old;
     });
+    return matched;
+  }
+
+  function patchChildren(previous: Entry[], views: readonly ViewData[], parent: Element | DocumentFragment, before: Node | null): Entry[] {
+    const matched = matchChildren(previous, views);
+    const retained = new Set(matched);
     for (const old of previous) if (!retained.has(old)) disposeEntry(old);
     const next = views.map((view, index) => patch(matched[index], view, parent, before));
     arrange(next, parent, before);
@@ -1099,7 +1313,9 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
 
   function hasComposition(entry: Entry): boolean {
     let result = false;
-    nested(entry, (node) => { if (node.draft?.composing && !node.view.control) result = true; });
+    nested(entry, (node) => {
+      if (node.draft?.composing && node.view.control?.composition !== "replace") result = true;
+    });
     return result;
   }
 
@@ -1134,28 +1350,33 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
     if (view.kind === "text") {
       if (entry.node.data !== view.value) entry.node.data = view.value;
     } else if (view.kind === "element") {
+      const liveSnapshot = view.control ? snapshotControl(entry.node, entry.draft?.composing ? "active" : "inactive") : null;
+      if (liveSnapshot && entry.node.localName !== "select") restoreControl(entry.node, liveSnapshot);
       setAttributes(entry, view);
       setProperties(entry, view);
       syncEvents(entry, view);
-      entry.children = patchChildren(entry.children, view.children, entry.node, null);
+      entry.children = patchChildren(entry.children, controlChildren(view, entry.controlDefaults ?? {}), entry.node, null);
+      syncControlDefaults(entry, view);
+      if (liveSnapshot) restoreControl(entry.node, liveSnapshot);
       setControl(entry, view);
       if (entry.draft) {
-        entry.draft.value = entry.node.value;
+        entry.draft.value = editableMode(entry.node) ? editableValue(entry.node) : entry.node.value;
         entry.draft.checked = !!entry.node.checked;
-        entry.draft.selectedValues = entry.node.localName === "select" ? [...entry.node.selectedOptions].map(option => option.value) : [];
+        entry.draft.selectedValues = entry.node.localName === "select" ? selectedControlValues(entry.node as unknown as HTMLSelectElement) : [];
         entry.draft.selection = selection(entry.node);
       }
     } else if (view.kind === "foreign") {
       setAttributes(entry, view);
       setProperties(entry, view);
-      if (!entry.hydrationPending) {
+      if (!entry.hydrationPending && !entry.foreignFailed) {
         entry.foreignView = view;
         entry.foreignVersion = (entry.foreignVersion ?? 0) + 1;
-        view.implementation.update?.(entry.handle, view.props, entry.node, entry.api);
+        try { view.implementation.update?.(entry.handle, view.props, entry.node, entry.api); }
+        catch (error) { failForeign(entry, error); }
       }
     } else if (view.kind === "raw") {
       setAttributes(entry, view);
-      if (!hydrating) setRaw(entry, view);
+      if (!hydrating && !resourcesDeferred) setRaw(entry, view);
     } else if (view.kind === "keyed") patchKeyed(entry, view, parent);
     else if (view.kind === "fragment") entry.children = patchChildren(entry.children, view.children, parent, entry.end);
     else if (view.kind === "conditional" && entry.view.condition !== view.condition) {
@@ -1185,14 +1406,18 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
       if (!before) invalid("A retained subtree must exist");
       return freeze({ kind: "keep", view: before }) as SparsePatch;
     }
-    if (update.kind === "replace") return freeze({ kind: "replace", view: normalize(update.view, adapters, path, source, new Set(), document.baseURI) }) as SparsePatch;
+    if (update.kind === "replace") return freeze({ kind: "replace", view: normalize(update.view, adapters, path, source, new Set(), document.baseURI, resourcesDeferred, options.resolveResourceUrl) }) as SparsePatch;
     before ??= normalize({ kind: "fragment", children: [] }, adapters, path, source);
     if (update.kind === "control" || update.kind === "form") {
       const child = prepareSparse(update.patch, before, path, source);
       if (child.view.kind !== "element") invalid("A semantic binding patch needs an element");
-      const fields = normalize({ ...child.view, [update.kind]: update.binding, children: [], template: undefined }, adapters, path, source, new Set(), document.baseURI);
-      if (before[update.kind]?.identity !== fields[update.kind]?.identity) invalid("A semantic binding identity change needs a replacement");
-      const view = freeze({ ...child.view, [update.kind]: fields[update.kind], template: undefined });
+      const fields = normalize({ ...child.view, [update.kind]: update.binding, children: [], template: undefined }, adapters, path, source, new Set(), document.baseURI, resourcesDeferred, options.resolveResourceUrl);
+      if (before[update.kind]?.identity !== fields[update.kind]?.identity ||
+          (update.kind === "control" && before.control?.surface?.kind !== fields.control?.surface?.kind)) {
+        invalid("A semantic binding identity or surface change needs a replacement");
+      }
+      const view = freeze({ ...child.view, [update.kind]: fields[update.kind],
+        ...(update.kind === "control" ? {raw: fields.raw} : {}), template: undefined });
       return freeze({ kind: update.kind, child, view }) as SparsePatch;
     }
     if (update.kind !== before.kind) invalid("A sparse patch must match the current node kind");
@@ -1209,7 +1434,7 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
       children = freeze(update.children.map((item, index) => prepareSparse(item, before.children[index], [...path, index], source)));
       if (update.kind === "element") {
         fields = freeze(Object.fromEntries((["attributes", "properties", "events"] as const).filter(name => own(update, name)).map(name => [name, update[name]])));
-        const checked = Object.keys(fields).length ? normalize({ ...base, ...fields, children: [] }, adapters, path, source, new Set(), document.baseURI) : base;
+        const checked = Object.keys(fields).length ? normalize({ ...base, ...fields, children: [] }, adapters, path, source, new Set(), document.baseURI, resourcesDeferred, options.resolveResourceUrl) : base;
         view = freeze({ ...checked, children: freeze(children.map(item => item.view)) });
       } else view = freeze({ ...base, children: freeze(children.map(item => item.view)) });
     } else if (update.kind === "keyed") {
@@ -1230,6 +1455,7 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
   }
 
   function applySparse(entry: Entry | null | undefined, update: SparsePatch, parent: Element | DocumentFragment, before: Node | null): Entry {
+    if (entry?.node?.localName === "textarea") return patch(entry, update.view, parent, before);
     if (!entry) return mount(update.view, parent, before);
     if (update.kind === "keep") { work.kept++; return entry; }
     work.patches++;
@@ -1255,15 +1481,8 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
         if (own(update.fields, "events")) { syncEvents(entry, update.view); work.fields++; }
       }
       const previous = entry.children;
-      const components = new Map(previous.map(item => [componentKey(item.view), item] as const).filter(([key]) => key !== null));
-      const retained = new Set();
-      const matched = update.children.map((item, index) => {
-        const key = componentKey(item.view);
-        const candidate = key === null ? previous[index] : components.get(key);
-        const old = candidate && !retained.has(candidate) && (key !== null || componentKey(candidate.view) === null) ? candidate : null;
-        if (old) retained.add(old);
-        return old;
-      });
+      const matched = matchChildren(previous, update.children.map(item => item.view));
+      const retained = new Set(matched);
       for (const removed of previous) if (!retained.has(removed)) disposeEntry(removed);
       entry.children = update.children.map((item, index) => applySparse(matched[index], item, target, end));
       if (previous.length !== entry.children.length || entry.children.some((item, index) => item !== previous[index])) arrange(entry.children, target, end);
@@ -1302,7 +1521,7 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
     const actual = [...parent.childNodes];
     if (actual.length !== expected.length || actual.some((node, index) => node !== expected[index])) throw new DomError("detached-boundary", "Owned children were changed outside their renderer", view.path, view.source);
     const inspect = (entry: Entry) => {
-      if (entry.kind === "element") checkChildren(entry.node, entry.children, entry.view);
+      if (entry.kind === "element") { if (!editable(entry.view.control)) checkChildren(entry.node, entry.children, entry.view); }
       else {
         for (const child of entry.children ?? []) inspect(child.entry ?? child);
         if (entry.child) inspect(entry.child);
@@ -1312,6 +1531,7 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
   }
 
   function checkAttached(entry: Entry, parent: Node): void {
+    syncOutputResets();
     if (observer?.takeRecords().length) checkedStructure = null;
     if (observer && checkedStructure === entry) return;
     checkChildren(parent, [entry], entry.view);
@@ -1323,7 +1543,7 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
     ensureLive();
     if (view?.kind === "patch" && !current) throw new DomError("missing-patch-base", "A sparse patch needs a mounted view");
     const sparse = view?.kind === "patch" ? prepareSparse(view.patch, current!.view, [], current!.view.source) : null;
-    const normalized = sparse?.view ?? normalize(view, adapters, [], null, new Set(), document.baseURI);
+    const normalized = sparse?.view ?? normalize(view, adapters, [], null, new Set(), document.baseURI, resourcesDeferred, options.resolveResourceUrl);
     validateComponents(normalized);
     templateContexts(normalized, { namespace: (host as Element).namespaceURI, tag: (host as Element).localName });
     if (current) checkAttached(current, host);
@@ -1334,8 +1554,32 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
   }
 
   function prepareRawViews(view: ViewData): void {
+    if (resourcesDeferred) return;
+    const mounted = new WeakMap<ViewData, Entry>();
+    const match = (previous: Entry | null | undefined, next: ViewData) => {
+      if (!previous || !same(previous.view, next) || !rawSummaries.get(next)?.length ||
+          (next.kind === "conditional" && previous.view.condition !== next.condition)) return;
+      if (next.control?.surface?.kind === "rich") mounted.set(next, previous);
+      if (next.kind === "keyed") {
+        const old = new Map(previous.children.map(child => [child.key, child.entry]));
+        for (const child of next.children) match(old.get(child.key), child.view);
+      } else if (next.children) {
+        const children = matchChildren(previous.children, next.children);
+        next.children.forEach((child, index) => match(children[index], child));
+      } else if (next.view) match(previous.child, next.view);
+    };
+    match(current, view);
     for (const raw of rawSummaries.get(view) ?? noRawViews) {
       if (rawValues.has(raw)) continue;
+      if (editable(raw.control)) {
+        const entry = mounted.get(raw);
+        const control = raw.control!;
+        if (entry?.controlMounted && (control.serial < (entry.controlSerial ?? 0n) ||
+            control.snapshot.composition !== "inactive" ||
+            ((control.externalRevision ?? 0n) <= (entry.view.control?.externalRevision ?? 0n) &&
+              control.snapshot.value === entry.view.control?.snapshot.value) ||
+            control.snapshot.value === editableValue(entry.node))) continue;
+      }
       try { rawValues.set(raw, prepareRawHtml(raw.raw, options.rawHtml, document.defaultView)); }
       catch (error) { const failure = error as { code?: string; message: string }; throw new DomError(failure.code ?? "raw-html-preparation", failure.message, raw.path, raw.source, error); }
     }
@@ -1344,6 +1588,12 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
   function setRaw(entry: Entry, view: ViewData): void {
     const value = rawValues.get(view);
     if (!value) throw new DomError("raw-html-preparation", "Raw HTML was not prepared", view.path, view.source);
+    if (entry.rawAdoptionPending) {
+      if (!rawHtmlMatches(entry.node, value)) throw new HydrationError("raw-html-content", view.path, view.source);
+      entry.rawMounted = true;
+      entry.rawText = value.text;
+      entry.rawAdoptionPending = false;
+    }
     rawEntries.add(entry);
     if (!entry.rawMounted || entry.rawText !== value.text) {
       entry.node.innerHTML = value.value as string;
@@ -1358,8 +1608,12 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
     if (current) throw new HydrationError("already-mounted");
     const value = prepare(view);
     prepared.delete(value);
-    const verified = verifyHydration(host, value.view, hydrationOptions);
-    const token = freeze({ view: value.view, controls: freeze(verified.controls.map(value => freeze(value))), forms: freeze(verified.forms.map(value => freeze(value))),
+    const verified = verifyHydration(host, value.view, { ...hydrationOptions, deferResources: resourcesDeferred }, raw => rawValues.get(raw));
+    const token = freeze({ view: value.view, controls: freeze(verified.controls.map(value => freeze(value.snapshot.kind !== "files" ? value : {
+        ...value, snapshot: { ...value.snapshot, files: snapshotFiles((value.node as HTMLInputElement).files, {
+          retainFile: options.retainFile ? file => options.retainFile!(file, value.view.owner ?? context?.root ?? undefined) : undefined,
+        }) },
+      }))), forms: freeze(verified.forms.map(value => freeze(value))),
       paths: freeze(hydrationPaths(value.view).map(value => freeze(value))), version });
     hydrationChecks.set(token, { verified, options: hydrationOptions });
     return token;
@@ -1378,7 +1632,7 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
   }
 
   function deliverForeign(entry: Entry, view: ViewData, message: unknown): boolean {
-    if (!live(entry) || !host.contains(entry.node)) return false;
+    if (entry.foreignFailed || !live(entry) || !host.contains(entry.node)) return false;
     if (view.handler) { view.handler(message); return true; }
     if (context?.enqueue) return context.enqueue({ target: view.owner ?? context.root, message });
     options.enqueue?.(message, view.owner);
@@ -1390,7 +1644,7 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
       get owner() { return entry.foreignView?.owner ?? context?.root; },
       onCleanup(fn: () => unknown) {
         const view = entry.foreignView!;
-        if (!live(entry)) throw new DomError("inactive-foreign", "The foreign boundary is inactive", view.path, view.source);
+        if (entry.foreignFailed || !live(entry)) throw new DomError("inactive-foreign", "The foreign boundary is inactive", view.path, view.source);
         if (typeof fn !== "function") throw new DomError("invalid-cleanup", "A cleanup must be callable", view.path, view.source);
         return cleanup(entry, fn);
       },
@@ -1400,9 +1654,11 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
       capture() {
         const version = entry.foreignVersion;
         const view = entry.foreignView!;
-        return (message: unknown) => entry.foreignVersion === version && deliverForeign(entry, view, message);
+        const captured = view.handler?.capture?.();
+        const binding = captured === undefined ? view : {...view, handler: captured};
+        return (message: unknown) => entry.foreignVersion === version && deliverForeign(entry, binding, message);
       },
-      isLive: () => live(entry) && host.contains(entry.node),
+      isLive: () => !entry.foreignFailed && live(entry) && host.contains(entry.node),
     });
   }
 
@@ -1413,10 +1669,13 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
     entry.foreignVersion = 0;
     entry.api = foreignContext(entry);
     try {
+      if (adoption && entry.node.childNodes.length && typeof view.implementation.hydrate !== "function") {
+        throw new HydrationError("foreign-handoff", view.path, view.source);
+      }
       entry.handle = (adoption ? view.implementation.hydrate ?? view.implementation.mount : view.implementation.mount)(entry.node, view.props, entry.api);
       cleanup(entry, () => view.implementation.dispose(entry.handle, entry.node));
       entry.hydrationPending = null;
-    } catch (error) { disposeEntry(entry); throw error; }
+    } catch (error) { failForeign(entry, error); }
   }
 
   function adoptEntry(entry: Entry, hydrationOptions: HydrationOptions): void {
@@ -1437,9 +1696,14 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
       return;
     }
     setupDraft(entry);
-    if (entry.draft && entry.hydrationSnapshot) entry.draft.composing = entry.hydrationSnapshot.composition !== "inactive";
+    if (entry.hydrationSnapshot) {
+      syncControlDefaults(entry, entry.view);
+      if (hydrationOptions.drafts !== "replace") restoreControl(entry.node, entry.hydrationSnapshot);
+      if (entry.draft) entry.draft.composing = entry.hydrationSnapshot.composition !== "inactive";
+    }
     delete entry.hydrationSnapshot;
     entry.controlMounted = hydrationOptions.drafts !== "replace";
+    if (entry.controlMounted && entry.view.control) entry.controlSerial = entry.view.control.serial + 1n;
     if (entry.node.localName === "form") {
       formEntries.add(entry);
       cleanup(entry, () => formEntries.delete(entry));
@@ -1472,11 +1736,28 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
         syncEvents(entry, entry.view);
       });
       nested(current, syncReset);
-      nested(current, entry => { if (entry.rawPending) setRaw(entry, entry.view); });
-      nested(current, entry => { if (entry.hydrationPending) setupForeign(entry, entry.hydrationPending === "hydrate"); });
+      nested(current, entry => { if (!resourcesDeferred && entry.rawPending) setRaw(entry, entry.view); });
+      nested(current, entry => { if (!resourcesDeferred && entry.hydrationPending) setupForeign(entry, entry.hydrationPending === "hydrate"); });
       version++;
+      reportBoundaryErrors();
       return inspectDrafts();
     } catch (error) { hydrating = false; fail(error); throw error; }
+  }
+
+  function activateResources(view: unknown, nextOptions: RendererOptions = {}) {
+    ensureLive();
+    if (!resourcesDeferred || !current) throw new HydrationError("resource-activation");
+    Object.assign(options, nextOptions);
+    adapters = options.foreignAdapters ?? Object.create(null);
+    resourcesDeferred = false;
+    try {
+      commit(prepare(view));
+      nested(current!, entry => {
+        if (entry.rawPending) setRaw(entry, entry.view);
+        if (entry.hydrationPending) setupForeign(entry, entry.hydrationPending === "hydrate");
+      });
+      reportBoundaryErrors();
+    } catch (error) { fail(error); throw error; }
   }
 
   function commit(value: ReturnType<typeof prepare>, nextContext?: SchedulerContext | null) {
@@ -1490,6 +1771,7 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
       current = cleanupGroup(() => value.patch ? applySparse(current, value.patch, host, null) : patch(current, value.view, host, null));
       nested(current, syncReset);
       version++;
+      reportBoundaryErrors();
       return inspectDrafts();
     } catch (error) { fail(error); throw error; }
   }
@@ -1543,6 +1825,7 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
   const observer = typeof document.defaultView?.MutationObserver === "function" ? new document.defaultView.MutationObserver(() => {
     checkedStructure = null;
     if (disposed || failed) return;
+    syncOutputResets();
     for (const entry of foreignEntries) if (!host.contains(entry.node)) {
       fail(new DomError("detached-foreign", "A foreign boundary was removed outside its renderer", entry.view.path, entry.view.source));
       return;
@@ -1554,16 +1837,16 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
   }) : null;
   observer?.observe(host, { subtree: true, childList: true });
   const api = freeze({
-    prepare, commit, preflightHydration, prepareHydration, commitHydration, inspectDrafts, reconcileDrafts, inspectResources,
+    prepare, commit, preflightHydration, prepareHydration, commitHydration, activateResources, inspectDrafts, reconcileDrafts, inspectResources,
     inspectWork: () => freeze({ ...work }),
-    dispose() {
+    dispose(disposal: { preserveDom?: boolean } = {}) {
       if (disposed) return;
       disposed = true;
       observer?.disconnect();
       cleanupGroup(() => {
-        if (current) disposeEntry(current);
-        for (const entry of [...foreignEntries]) disposeEntry(entry);
-        for (const entry of [...rawEntries]) disposeEntry(entry);
+        if (current) disposeEntry(current, !disposal.preserveDom);
+        for (const entry of [...foreignEntries]) disposeEntry(entry, !disposal.preserveDom);
+        for (const entry of [...rawEntries]) disposeEntry(entry, !disposal.preserveDom);
         for (const release of [...immediateResources]) release();
       });
       current = null;

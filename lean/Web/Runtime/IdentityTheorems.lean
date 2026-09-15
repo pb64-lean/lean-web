@@ -1,4 +1,5 @@
 import Runtime.Identity
+import Std.Data.ExtTreeMap.Lemmas
 
 namespace Web.Runtime
 
@@ -12,10 +13,7 @@ theorem Ownership.disposed_inactive (state : Ownership) (owner : InstanceRef) :
     (state.dispose owner).1.isLive owner = false := by
   unfold Ownership.dispose
   split
-  · simp [Ownership.isLive, List.any_eq_false]
-    intro scope _ notWithin equal
-    subst owner
-    simp at notWithin
+  · simp [Ownership.isLive, Ownership.scope?]
   · simpa using ‹¬state.isLive owner = true›
 
 theorem Ownership.dispose_idempotent (state : Ownership) (owner : InstanceRef) :

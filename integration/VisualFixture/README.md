@@ -24,7 +24,9 @@ The model uses integer-aligned opaque rectangle fills, explicit clips, and
 back-to-front painting and hit lists. A pixel denotes a unit cell; hit testing
 samples its center. Outside the viewport, observations return `none`.
 `ModelsFixedButtons` states a reusable correspondence requirement for generated
-fixed buttons with bounded positive dimensions. `stop_visible_in_browser`
+fixed buttons with bounded positive dimensions, restricted to their button pixels.
+Keyboard focus adds an external two-tone ring; that decoration is browser-tested
+and is not part of the rectangle theorem. `stop_visible_in_browser`
 transfers the result to any browser relation satisfying that requirement for
 the observed frame. This requirement is an explicit hypothesis, not a checked
 Lean theorem about Chromium, the JavaScript compiler, or the DOM adapter.

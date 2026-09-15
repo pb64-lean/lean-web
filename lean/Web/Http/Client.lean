@@ -11,6 +11,12 @@ private def validTarget (target : String) : Bool :=
     ((target.startsWith "/" && !target.startsWith "//") ||
       target.startsWith "http://" || target.startsWith "https://")
 
+private def validOrigin (origin : String) : Bool :=
+  let authority := if origin.startsWith "https://" then origin.drop 8
+    else if origin.startsWith "http://" then origin.drop 7 else ""
+  !authority.isEmpty && !authority.contains '/' && !authority.contains '?' &&
+    !authority.contains '#' && !authority.contains '@'
+
 def Client.prepare (client : Client) (request : HttpLean.Request) : Except String Operation := do
   unless client.timeoutMs > 0 && client.timeoutMs ≤ 2147483647 do throw "Invalid HTTP timeout"
   unless client.responseByteLimit > 0 && client.requestByteLimit > 0 &&
@@ -39,10 +45,18 @@ def Client.prepare (client : Client) (request : HttpLean.Request) : Except Strin
   match client.authentication with
   | .anonymous => pure ()
   | .required permission => if permission.isEmpty then throw "HTTP authentication permission is empty"
+  match client.originPolicy with
+  | .sameOrigin | .any => pure ()
+  | .allowed origins =>
+      unless origins.size > 0 && origins.size ≤ 64 &&
+          origins.all validOrigin && origins.toList.Nodup do
+        throw "Invalid HTTP allowed origins"
+  if client.redirect == .follow && client.originPolicy != .any then
+    throw "HTTP redirect follow requires an unrestricted origin policy"
   return { request, client }
 
 def Client.send (client : Client) (request : HttpLean.Request) :
-    Task effects (Except Remote.TransportFailure HttpLean.Response) :=
+    Task effects (Except Remote.TransportFailure Response) :=
   match client.prepare request with
   | .error message => .pure (.error (.policy message))
   | .ok operation => Task.perform operation
@@ -62,9 +76,50 @@ def requestOfStd (request : Std.Http.Request ByteArray) : Except String HttpLean
     body := request.body }
 
 def Client.sendStd (client : Client) (request : Std.Http.Request ByteArray) :
-    Task effects (Except Remote.TransportFailure HttpLean.Response) :=
+    Task effects (Except Remote.TransportFailure Response) :=
   match requestOfStd request with
   | .error message => .pure (.error (.policy message))
   | .ok request => client.send request
+
+def Client.open (client : Client) (request : HttpLean.Request) :
+    Task streamingEffects (Except Remote.TransportFailure Transaction) :=
+  if client.retry != .never then
+    .pure (.error (.policy "HTTP transactions do not support replay retries"))
+  else match client.prepare request with
+    | .error message => .pure (.error (.policy message))
+    | .ok operation => Task.perform (effects := streamingEffects) (.open operation)
+
+def Client.openStreaming (client : Client) (request : HttpLean.Request)
+    (expectedBytes : Option Nat := none) :
+    Task streamingEffects (Except Remote.TransportFailure Transaction) :=
+  if !request.body.isEmpty then
+    .pure (.error (.policy "Streaming HTTP requests must start with an empty buffered body"))
+  else if expectedBytes.any (· > client.requestByteLimit) then
+    .pure (.error (.limit s!"HTTP request exceeds {client.requestByteLimit} bytes"))
+  else if ["GET", "HEAD"].contains request.method.toUpper then
+    .pure (.error (.policy "Streaming request bodies require a method other than GET or HEAD"))
+  else if client.retry != .never then
+    .pure (.error (.policy "HTTP transactions do not support replay retries"))
+  else
+    match client.prepare request with
+    | .error message => .pure (.error (.policy message))
+    | .ok operation => Task.perform (effects := streamingEffects) (.openStreaming operation expectedBytes)
+
+def Transaction.write (transaction : Transaction) (chunk : ByteArray) :
+    Task streamingEffects (Except Remote.TransportFailure Unit) :=
+  Task.perform (effects := streamingEffects) (.write transaction chunk)
+
+def Transaction.finish (transaction : Transaction) :
+    Task streamingEffects (Except Remote.TransportFailure ResponseHead) :=
+  Task.perform (effects := streamingEffects) (.finish transaction)
+
+def Transaction.read (transaction : Transaction) (maximumBytes : Nat) :
+    Task streamingEffects (Except Remote.TransportFailure (Option ByteArray)) :=
+  if maximumBytes == 0 then .pure (.error (.policy "HTTP stream read limit must be positive"))
+  else Task.perform (effects := streamingEffects) (.read transaction maximumBytes)
+
+def Transaction.close (transaction : Transaction) :
+    Task streamingEffects (Except Remote.TransportFailure Unit) :=
+  Task.perform (effects := streamingEffects) (.close transaction)
 
 end Web.Http

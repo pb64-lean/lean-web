@@ -1,16 +1,35 @@
 import Html.Model
+import Std.Data.TreeMap.Lemmas
 
 namespace Web.Html
 
-theorem firstDuplicate_none_iff (keys : List String) :
-    firstDuplicate keys = none ↔ keys.Nodup := by
-  induction keys with
-  | nil => simp [firstDuplicate]
-  | cons key keys ih =>
-    simp only [firstDuplicate, List.nodup_cons]
-    split
-    · simp_all
-    · simp_all
+theorem firstDuplicate_none_iff (keys : List String) : firstDuplicate keys = none ↔ keys.Nodup := by
+  let collect := fun (key : String) (state : Std.TreeMap String Unit × Option String) =>
+    (state.1.insert key (), if state.1.contains key then some key else state.2)
+  have result : ∀ keys : List String,
+      (∀ key, ((keys.foldr collect ({}, none)).1.contains key = true ↔ key ∈ keys)) ∧
+      ((keys.foldr collect ({}, none)).2 = none ↔ keys.Nodup) := by
+    intro keys
+    induction keys with
+    | nil => simp [collect]
+    | cons key keys ih =>
+      constructor
+      · intro other
+        change ((keys.foldr collect ({}, none)).1.insert key ()).contains other = true ↔ other ∈ key :: keys
+        rw [Std.TreeMap.contains_insert]
+        simp only [Bool.or_eq_true, beq_iff_eq, Std.LawfulEqOrd.compare_eq_iff_eq, ih.1, List.mem_cons]
+        simp only [eq_comm]
+      · simp only [List.foldr_cons, collect, List.nodup_cons]
+        split
+        · rename_i present
+          have member := (ih.1 key).mp present
+          simp [member]
+        · rename_i absent
+          have missing : key ∉ keys := fun h => absent ((ih.1 key).mpr h)
+          change (keys.foldr collect ({}, none)).2 = none ↔ _
+          simp only [missing, not_false_eq_true, true_and]
+          exact ih.2
+  exact (result keys).2
 
 theorem conditional_true (identity : String) (whenTrue whenFalse : Html Msg) :
     (Html.conditional identity true whenTrue whenFalse).interpret =

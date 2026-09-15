@@ -17,6 +17,7 @@ export interface RouterOptions<Value> {
   host?: Element | null;
   focus?: (value: RouteSnapshot<Value>) => HTMLElement | null;
   scroll?: "restore" | "manual";
+  deferHistory?: boolean;
 }
 export interface NavigationOptions {mode?: string; fragment?: string | null;}
 export interface Router<Value = unknown> {
@@ -25,6 +26,7 @@ export interface Router<Value = unknown> {
   navigate(target: string, configuration?: NavigationOptions): Outcome<RouteSnapshot<Value>>;
   subscribe(listener: (value: RouteSnapshot<Value>) => unknown, context?: RouterContext): () => void;
   commit(id: bigint): boolean;
+  reject(id: bigint): boolean;
   dispose(): void;
   readonly active: boolean;
 }
@@ -37,7 +39,7 @@ export interface NavigationApi<Operation, Location> {
   routeNavigationSequence?(operation: Operation): bigint;
 }
 type RouterWindow = Window & {URL: typeof URL};
-interface HistoryMetadata {version: number; session: string; entry: string;}
+interface HistoryMetadata {version: number; session: string; entry: string; position?: number;}
 const activeWindows = new WeakMap<RouterWindow, boolean>();
 const stateKey = "__leanWebRouter";
 
@@ -68,6 +70,9 @@ export function createRouter<Value = unknown>(window: RouterWindow, options: Rou
   let lastSeen: string | undefined;
   let current: RouteSnapshot<Value>;
   let visibleEntry: string | null;
+  let committed: { value: RouteSnapshot<Value>; state: unknown; entry: string | null; position: number };
+  let pending: { sequence: bigint; url: URL; mode: "push" | "replace" } | undefined;
+  let restoring: { href: string; entry: string | null } | undefined;
   const report = (error: unknown) => { try { (options.onError ?? console.error)(error); } catch {} };
   const metadata = (): HistoryMetadata | null => {
     const value = window.history.state?.[stateKey];
@@ -78,8 +83,12 @@ export function createRouter<Value = unknown>(window: RouterWindow, options: Rou
     const value = metadata();
     return value?.session === session ? value.entry : null;
   };
-  const state = (key: string) => ({
-    [stateKey]: { version: 1, session, entry: key },
+  const position = () => {
+    const value = metadata();
+    return value?.session === session && Number.isSafeInteger(value.position) ? value.position! : 0;
+  };
+  const state = (key: string, offset = position()) => ({
+    [stateKey]: { version: 1, session, entry: key, position: offset },
     userState: metadata() ? window.history.state.userState : window.history.state,
   });
   const parse = (url: URL): RouteResult<Value> => {
@@ -103,18 +112,7 @@ export function createRouter<Value = unknown>(window: RouterWindow, options: Rou
     return Object.freeze({ sequence, action, href: url.href, target: url.pathname + url.search, ...(decoded ?? parse(url)) });
   };
   const fingerprint = () => `${window.location.href}\n${entry() ?? ""}`;
-  const publish = (action: string, decoded?: RouteResult<Value>) => {
-    const seen = fingerprint();
-    if (seen === lastSeen) return current;
-    lastSeen = seen;
-    visibleEntry = entry();
-    sequence++;
-    try { current = snapshot(action, decoded); }
-    catch (error) {
-      current = snapshot(action, { result: { ok: false, error }, fragment: null });
-      report(error);
-    }
-    const published = current;
+  const notify = (published: RouteSnapshot<Value>) => {
     notifications.push({ value: published, recipients: [...listeners] });
     if (!notifying) {
       notifying = true;
@@ -128,6 +126,20 @@ export function createRouter<Value = unknown>(window: RouterWindow, options: Rou
       } finally { notifying = false; }
     }
     return published;
+  };
+  const publish = (action: string, decoded?: RouteResult<Value>) => {
+    const seen = fingerprint();
+    if (seen === lastSeen) return current;
+    lastSeen = seen;
+    pending = undefined;
+    visibleEntry = entry();
+    sequence++;
+    try { current = snapshot(action, decoded); }
+    catch (error) {
+      current = snapshot(action, { result: { ok: false, error }, fragment: null });
+      report(error);
+    }
+    return notify(current);
   };
   const remember = (key = entry()) => {
     if (key !== null) {
@@ -153,8 +165,15 @@ export function createRouter<Value = unknown>(window: RouterWindow, options: Rou
       const decoded = parse(url);
       if (!decoded.result.ok) return decoded.result;
       remember();
+      if (options.deferHistory) {
+        current = Object.freeze({ sequence: ++sequence, action: mode, href: url.href,
+          target: url.pathname + url.search, ...decoded });
+        pending = { sequence, url, mode };
+        return { ok: true, value: notify(current) };
+      }
       const key = mode === "replace" ? entry() ?? String(entrySequence++) : String(entrySequence++);
-      window.history[mode === "push" ? "pushState" : "replaceState"](state(key), "", url.href);
+      window.history[mode === "push" ? "pushState" : "replaceState"](
+        state(key, position() + (mode === "push" ? 1 : 0)), "", url.href);
       if (mode === "replace") lastSeen = undefined;
       return { ok: true, value: publish(mode, decoded) };
     } catch (cause) {
@@ -177,8 +196,21 @@ export function createRouter<Value = unknown>(window: RouterWindow, options: Rou
     enter(0);
   };
   const onHistory = (event: Event) => guarded(event, () => {
+    if (restoring) {
+      const restored = window.location.href === restoring.href && entry() === restoring.entry;
+      restoring = undefined;
+      if (restored) {
+        lastSeen = fingerprint();
+        visibleEntry = entry();
+        notify(current);
+        return;
+      }
+    }
     if (attached && !disposed && fingerprint() !== lastSeen) {
       remember(visibleEntry);
+      if (entry() === visibleEntry && window.location.href !== current.href) {
+        window.history.replaceState(state(String(entrySequence++), position() + 1), "", window.location.href);
+      }
       publish(event.type === "popstate" ? "traverse" : "fragment");
     }
   });
@@ -228,6 +260,7 @@ export function createRouter<Value = unknown>(window: RouterWindow, options: Rou
       lastSeen = fingerprint();
       visibleEntry = entry();
       current = Object.freeze({ ...initial, sequence: ++sequence });
+      committed = { value: current, state: window.history.state, entry: entry(), position: position() };
       attached = true;
       activeWindows.set(window, true);
       window.addEventListener("popstate", onHistory);
@@ -264,8 +297,17 @@ export function createRouter<Value = unknown>(window: RouterWindow, options: Rou
       };
     },
     commit(id: bigint) {
-      if (!attached || disposed || id !== current.sequence) return false;
-      const saved = current.action === "traverse" ? positions.get(entry()!) : null;
+      if (!attached || disposed || id !== current.sequence || restoring !== undefined) return false;
+      if (pending?.sequence === id) {
+        const key = pending.mode === "replace" ? entry() ?? String(entrySequence++) : String(entrySequence++);
+        window.history[pending.mode === "push" ? "pushState" : "replaceState"](
+          state(key, position() + (pending.mode === "push" ? 1 : 0)), "", pending.url.href);
+        pending = undefined;
+        lastSeen = fingerprint();
+        visibleEntry = entry();
+      }
+      committed = { value: current, state: window.history.state, entry: entry(), position: position() };
+      const saved = current.action === "traverse" || current.action === "rollback" ? positions.get(entry()!) : null;
       const focus = saved?.focus ? window.document.getElementById(saved.focus)
         : typeof options.focus === "function" ? options.focus(current) : null;
       focus?.focus({ preventScroll: true });
@@ -276,6 +318,26 @@ export function createRouter<Value = unknown>(window: RouterWindow, options: Rou
           if (target) target.scrollIntoView(); else if (current.fragment === "") window.scrollTo(0, 0);
         } else if (current.action !== "initial") window.scrollTo(0, 0);
       }
+      return true;
+    },
+    reject(id: bigint) {
+      if (!attached || disposed || id !== current.sequence || current.action === "rollback") return false;
+      pending = undefined;
+      const from = entry();
+      const to = committed.entry;
+      if (current.action === "traverse" && from !== null && to !== null && from !== to) {
+        const distance = committed.position - position();
+        if (Number.isSafeInteger(distance) && distance !== 0) {
+          restoring = { href: committed.value.href, entry: to };
+          window.history.go(distance);
+        } else window.history.replaceState(committed.state, "", committed.value.href);
+      } else if (window.location.href !== committed.value.href || entry() !== to) {
+        window.history.replaceState(committed.state, "", committed.value.href);
+      }
+      current = Object.freeze({ ...committed.value, sequence: ++sequence, action: "rollback" });
+      lastSeen = fingerprint();
+      visibleEntry = to;
+      if (!restoring) notify(current);
       return true;
     },
     dispose() {

@@ -30,6 +30,12 @@ private def unicodeNode : Html Message := /- λ -/ html! div {}
 private def multilineNode : Html Message :=
   html! div {}
 
+private def richEvents : Html Message := html! div [
+  on pointerDown := fun payload => some (.edit payload.pointerType),
+  on wheel := fun payload => some (.edit (toString payload.deltaY)),
+  on dragStart := fun payload => some (.edit ((payload.dataTransfer.bind (·.get? "text/plain")).getD "")),
+  on paste := fun payload => some (.edit ((payload.clipboard.bind (·.get? "text/plain")).getD ""))] {}
+
 component! Counter where
   effects := EffectSig.empty
   props := Nat
@@ -56,11 +62,11 @@ example : Counter.component = handwritten := rfl
 example (value : String) :
     (html! div [id := value] { "text" } : Html Message).interpret =
       Html.Tree.element ⟨.html, "div"⟩ [.text ⟨none, "id"⟩ (some value)] [] [] [.text "text"] := by
-  simp [Html.interpret]
+  simp [Html.Builder.located, Html.Builder.element, Html.Builder.text, Html.interpret]
 
 example : (html! section { p { "Text", br }, input [type := "text"] } : Html Message).interpret =
     (html! section [] { p [] { "Text", br [] {} }, input [type := "text"] {} } : Html Message).interpret := by
-  simp [Html.interpret]
+  simp [Html.Builder.located, Html.Builder.element, Html.Builder.text, Html.interpret]
 
 /-- error: Unknown HTML element 'misspelled'; use custom (elementName) for an explicit extension or namespace -/
 #guard_msgs in
@@ -128,6 +134,10 @@ private def assertEqual [DecidableEq α] [Repr α] (name : String) (actual expec
     throw <| IO.userError s!"{name}: expected {repr expected}, got {repr actual}"
 
 def run : IO Unit := do
+  match richEvents.interpret with
+  | .element _ _ _ events _ =>
+    assertEqual "built-in event names" (events.map (·.eventType.name)) ["pointerdown", "wheel", "dragstart", "paste"]
+  | _ => throw <| IO.userError "unexpected rich event view"
   assertEqual "literal text and extracted helpers" (page "draft").interpret.textContent "<literal>3A4"
   assertEqual "public model validation" (page "draft").validate []
   match page "draft" with
@@ -146,7 +156,7 @@ def run : IO Unit := do
     assertEqual "optional attribute absence" (attributes.map Html.Attribute.serializedValue) [some "root", none]
     assertEqual "typed properties" properties [.value "draft", .tabIndex 2]
     match binding with
-    | ⟨.input, _, handler, _⟩ =>
+    | ⟨.input, _, handler, _, _⟩ =>
       assertEqual "typed event payload" (handler { facts := {}, value := "edited", inputType := "insertText" })
         (some (.edit "edited"))
     | _ => throw <| IO.userError "wrong typed event"

@@ -1,29 +1,17 @@
 import Html.Model
+import Forms.Codec
 
 namespace Web.Browser
 
-def formsSnapshot (kind value : String) (checked : Bool) (options : Array String)
-    (hasSelection : Bool) (start stop : Nat) (direction composition capability : String)
-    (canSelect : Bool) : Forms.Snapshot :=
-  let draft := match kind with
-    | "checked" => Forms.Draft.checked checked
-    | "options" => .options options.toList
-    | _ => .text value
-  let direction := match direction with
-    | "forward" => Forms.SelectionDirection.forward
-    | "backward" => .backward
-    | _ => .none
-  let composition := match composition with
-    | "active" => Forms.Composition.active
-    | "uncertain" => .uncertain
-    | _ => .inactive
-  let capability := match capability with
-    | "native" => Forms.DraftCapability.native
-    | "checked" => .checked
-    | "options" => .options
-    | "files" => .files
-    | _ => .text
-  ⟨draft, if hasSelection then some ⟨⟨start⟩, ⟨stop⟩, direction⟩ else none, composition, ⟨capability, canSelect⟩⟩
+def formsSnapshotDecode := Forms.Snapshot.decode
+
+def formsSnapshotError (value : Except String Forms.Snapshot) : Array String :=
+  match value with | .error error => #[error] | .ok _ => #[]
+
+def formsSnapshotResult (value : Except String Forms.Snapshot) : Array Forms.Snapshot :=
+  match value with | .error _ => #[] | .ok value => #[value]
+
+def formsSnapshotValue := Forms.Snapshot.toValue
 
 def formsObservation (serial : Nat) (kind : String) (snapshot : Forms.Snapshot)
     (inputType data : String) (hasData : Bool) : Forms.Observation :=
@@ -39,8 +27,9 @@ def formsObservation (serial : Nat) (kind : String) (snapshot : Forms.Snapshot)
     | _ => .edit
   ⟨serial, kind, snapshot, inputType, if hasData then some data else none⟩
 
-def formsControlObservation (identity : String) (observation : Forms.Observation) : Forms.ControlObservation :=
-  ⟨identity, observation⟩
+def formsControlObservation (identity : String) (observation : Forms.Observation)
+    (owner : Array String := #[]) : Forms.ControlObservation :=
+  ⟨identity, observation, owner[0]?⟩
 
 def formsSubmitter (identity name value action method enctype target : String)
     (noValidate : Bool) : Forms.Submitter :=
@@ -52,6 +41,10 @@ def formsFormInput (kind : String) (controls : Array Forms.ControlObservation)
   | "reset" => .reset controls.toList
   | "hydrateAdopt" => .hydrateAdopt controls.toList
   | _ => .submit ⟨controls.toList, submitters[0]?⟩
+
+def controlSurface : Html Msg → Codec.Value
+  | .control binding _ => binding.surface.toValue
+  | _ => Html.ControlSurface.native.toValue
 
 def controlState : Html Msg → Forms.EditingState
   | .control binding _ => binding.state
@@ -74,6 +67,10 @@ def formMode : Html Msg → String
   | .form binding _ => if binding.mode == .intercept then "intercept" else "native"
   | _ => "native"
 
+def formDescendants : Html Msg → Bool
+  | .form binding _ => binding.descendants
+  | _ => false
+
 def formMessages (view : Html Msg) (input : Forms.FormInput) : Array Msg :=
   match view with
   | .form binding _ => (binding.handle input).toArray
@@ -87,8 +84,10 @@ def snapshotKind (snapshot : Forms.Snapshot) : String := match snapshot.draft wi
   | .text _ => "text"
   | .checked _ => "checked"
   | .options _ => "options"
+  | .files _ => "files"
+  | .markup _ => "markup"
 def snapshotText (snapshot : Forms.Snapshot) : String := match snapshot.draft with
-  | .text value => value
+  | .text value | .markup value => value
   | _ => ""
 def snapshotChecked (snapshot : Forms.Snapshot) : Bool := match snapshot.draft with
   | .checked value => value
@@ -102,6 +101,7 @@ def snapshotComposition (snapshot : Forms.Snapshot) : String := match snapshot.c
   | .uncertain => "uncertain"
 def snapshotCapability (snapshot : Forms.Snapshot) : String := match snapshot.capabilities.draft with
   | .text => "text"
+  | .markup => "markup"
   | .native => "native"
   | .checked => "checked"
   | .options => "options"

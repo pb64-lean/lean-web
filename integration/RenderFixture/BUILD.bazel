@@ -25,6 +25,14 @@ lean_binary(
     deps = [":Program"],
 )
 
+lean_binary(
+    name = "stream_server",
+    testonly = True,
+    srcs = ["StreamServer.lean"],
+    strip_module_prefix = "integration",
+    deps = [":Program", "//lean/Web/Server/Native"],
+)
+
 lean_library(
     name = "Provider",
     visibility = ["//:__pkg__"],
@@ -150,6 +158,33 @@ browser_test(
         ":static",
         "//runtime/Test:browser.mjs",
         "//runtime/Test:preview",
+    ],
+)
+
+browser_test(
+    name = "stream_browser_test",
+    size = "medium",
+    src = "stream.browser.test.mjs",
+    data = [
+        ":client",
+        ":stream_server",
+        ":stream_browser_test_ts",
+        "//runtime/Test:browser.mjs",
+    ],
+)
+
+ts_project(
+    name = "stream_browser_test_ts",
+    testonly = True,
+    srcs = ["stream.browser.test.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":main_ts",
+        "//:node_modules/@types/node",
+        "//runtime/Test:browser",
     ],
 )
 

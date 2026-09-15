@@ -130,8 +130,23 @@ theorem FixedButton.rendered_in_browser (b : FixedButton Msg) (v : Viewport)
     (below actual : Observation Msg)
     (frame : browser v b.stylesheet b.toView.interpret below actual) :
     b.Rendered v actual margin := by
-  rw [models b valid below actual frame]
-  exact b.rendered v margin valid fits below
+  have result := b.rendered v margin valid fits below
+  have agrees := models b valid below actual frame
+  refine ⟨result.margins, result.in_view, result.icon_nonempty, ?_, ?_, ?_⟩
+  · intro p hp
+    have inside : (b.box v).Contains p := by
+      rcases valid with ⟨_, _, _, _, _, _, _, _, hl, ht, _, _, hr, hb⟩
+      dsimp [FixedButton.iconBox, FixedButton.box, Rect.Contains] at hp ⊢
+      rcases hp with ⟨hx0, hx1, hy0, hy1⟩
+      exact ⟨by omega, by omega, by omega, by omega⟩
+    rw [(agrees p inside).1]
+    exact result.icon_paint p hp
+  · intro p inside outside
+    rw [(agrees p inside).1]
+    exact result.surround_paint p inside outside
+  · intro p inside
+    rw [(agrees p inside).2]
+    exact result.target p inside
 
 theorem stop_visible (v : Viewport) (hw : 80 ≤ v.width) (hh : 80 ≤ v.height)
     (below : Observation Bool) : StopVisible v (render v (stopButton.display v) below) := by
@@ -146,8 +161,12 @@ theorem stop_visible_in_browser (browser : BrowserModel Bool) (v : Viewport)
     (hw : 80 ≤ v.width) (hh : 80 ≤ v.height) (models : ModelsFixedButtons browser v)
     (below actual : Observation Bool)
     (frame : browser v stopButton.stylesheet stopButton.toView.interpret below actual) : StopVisible v actual := by
-  rw [models stopButton stop_valid below actual frame]
-  exact stop_visible v hw hh below
+  have fits : stopButton.Fits v 16 := by
+    dsimp [FixedButton.Fits, stopButton]
+    exact ⟨by omega, by omega, by omega, by omega, by omega⟩
+  have result := stopButton.rendered_in_browser v 16 stop_valid fits browser models below actual frame
+  exact ⟨result.margins, result.in_view, result.icon_nonempty,
+    result.icon_paint, result.surround_paint, result.target⟩
 
 theorem stop_handler :
     ∃ event : Html.EventBinding Bool, event.eventType = .click ∧

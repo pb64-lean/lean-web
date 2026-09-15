@@ -29,6 +29,7 @@ def EditingState.observe (policy : Policy) (state : EditingState)
     | .compositionStart =>
       { next with snapshot := { next.snapshot with
         selection := observation.snapshot.selection
+        domSelection := observation.snapshot.domSelection
         composition := .active } }
     | .compositionEnd =>
       let final := { next with
@@ -36,7 +37,9 @@ def EditingState.observe (policy : Policy) (state : EditingState)
         pending := if observation.snapshot.draft != next.snapshot.draft then none else next.pending }
       final.finishComposition policy
     | .selection =>
-      { next with snapshot := { next.snapshot with selection := observation.snapshot.selection } }
+      { next with snapshot := { next.snapshot with
+        selection := observation.snapshot.selection
+        domSelection := observation.snapshot.domSelection } }
     | .reset =>
       { next.acceptDraft { observation.snapshot with composition := .inactive } with pending := none }
     | .hydrateAdopt => next.acceptDraft observation.snapshot
@@ -52,6 +55,12 @@ def EditingState.replace (policy : Policy) (state : EditingState)
     else if state.snapshot.composition != .inactive && policy.composition == .defer then
       { next with pending := some replacement }
     else { next with snapshot := { replacement.snapshot with composition := .inactive } }
+
+def EditingState.adopt (policy : Policy) (state : EditingState) (identity : String)
+    (controls : List ControlObservation) : EditingState :=
+  controls.foldl (fun state control =>
+    if control.owner.isNone && control.identity == identity then state.observe policy control.observation
+    else state) state
 
 def reduce (policy : Policy) (state : EditingState) : Input → EditingState
   | .observe observation => state.observe policy observation
@@ -93,7 +102,7 @@ def submit (validate : Draft → Except Error Value) (field : Field Value Error)
 def adopt (validate : Draft → Except Error Value) (policy : Policy)
     (field : Field Value Error) (identity : String) (controls : List ControlObservation) : Field Value Error :=
   controls.foldl (fun field control =>
-    if control.identity == identity then field.update validate policy (.observe control.observation)
+    if control.owner.isNone && control.identity == identity then field.update validate policy (.observe control.observation)
     else field) field
 
 end Field

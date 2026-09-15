@@ -1,4 +1,5 @@
 load("@aspect_rules_js//js:defs.bzl", "js_test")
+load("@aspect_rules_esbuild//esbuild:defs.bzl", "esbuild")
 load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
 load("@rules_lean//lean:defs.bzl", "lean_library")
 load("//bazel/lean_web:defs.bzl", "browser_test", "lean_js_module", "static_preview", "static_site")
@@ -114,12 +115,36 @@ static_site(
     template = "page.html",
 )
 
+esbuild(
+    name = "dom_tests",
+    testonly = True,
+    entry_point = "//runtime:dom.test.mjs",
+    output = "dom-tests.mjs",
+    format = "esm",
+    platform = "browser",
+    target = "es2022",
+    deps = ["//runtime:dom_test_ts"],
+)
+
+esbuild(
+    name = "mount_tests",
+    testonly = True,
+    entry_point = "//runtime:mount.test.mjs",
+    output = "mount-tests.mjs",
+    format = "esm",
+    platform = "browser",
+    target = "es2022",
+    deps = ["//runtime:mount_test_ts"],
+)
+
 browser_test(
     name = "browser_test",
     size = "medium",
     src = "browser.test.mjs",
     data = [
         "dom.html",
+        ":dom_tests",
+        ":mount_tests",
         ":dist",
         ":site",
         ":tests_ts",

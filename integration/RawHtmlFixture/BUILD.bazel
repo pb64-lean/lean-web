@@ -14,7 +14,7 @@ lean_binary(
     visibility = ["//:__pkg__"],
     srcs = ["Native.lean"],
     strip_module_prefix = "integration",
-    deps = [":Program"],
+    deps = [":Program", "//lean/Web/Render/Native"],
 )
 
 genrule(

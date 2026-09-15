@@ -66,6 +66,10 @@ def decodeEnvelope (text rootId : String) :=
 def pageView (input : Input) (route : String) : Html Msg := element "main" [] [
   element "h1" [attr "id" "title"] [.text input.title],
   element "p" [attr "id" "message"] [.text input.message],
+  element "ul" [attr "id" "nested-list"] [element "li" [] [.text "Parent",
+    element "ul" [] [element "li" [] [.text "Child"]]]],
+  element "dl" [attr "id" "nested-definitions"] [element "dd" [] [element "dl" [] [
+    element "dt" [] [.text "Term"], element "dd" [] [.text "Meaning"]]]],
   element "time" [attr "datetime" input.date] [.text input.date],
   element "p" [attr "id" "route"] [.text route],
   element "nav" [] [element "a" [attr "href" "/"] [.text "Home"],
@@ -74,11 +78,14 @@ def pageView (input : Input) (route : String) : Html Msg := element "main" [] [
 
 def renderPage (input : Input) (route : String) : Except String String := do
   let body ← (Render.html (pageView input route)).mapError (fun error => error.code)
+  let staticContent ← (Render.staticHtml (element "pre" [attr "id" "static-pre"]
+    [.fragment [.text "\nline"]])).mapError (fun error => error.code)
+  let body := body ++ staticContent
   let body ← if input.interactive then do
     let state := component.initialState input.count
     let view := component.view state.props state.state
     let root ← (Render.root identity view).mapError (fun error => error.code)
-    let envelope : Render.Envelope Nat Nat := ⟨identity, .initialize input.count, Render.paths view⟩
+    let envelope : Render.Envelope Nat Nat := ⟨identity, .initialize input.count, Render.paths view, none⟩
     let data ← (Render.inlineEnvelope Codec.natString Codec.natString envelope).mapError (fun _ => "render-envelope")
     pure (body ++ root ++ data)
   else pure body

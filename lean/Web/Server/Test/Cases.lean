@@ -90,6 +90,11 @@ def cases : List (String × Bool) := [
   ("script nonce policy", match contentSecurityPolicy (some "dGVzdC1ub25jZQ==") with
     | .ok value => value.contains "'nonce-dGVzdC1ub25jZQ=='" && !value.contains "'unsafe-inline'"
     | .error _ => false),
+  ("browser resource policy", match contentSecurityPolicy with
+    | .ok value => value.contains "img-src 'self' blob:" &&
+      value.contains "media-src 'self' blob:" && value.contains "connect-src 'self' blob:" &&
+      value.contains "object-src 'none'" && !value.contains "data:"
+    | .error _ => false),
   ("script nonce rejects injection", !(contentSecurityPolicy (some "x'; script-src *")).isOk),
   ("script nonce rejects empty", !(contentSecurityPolicy (some "")).isOk),
   ("script nonce rejects interior padding", !(contentSecurityPolicy (some "x=y")).isOk),

@@ -27,6 +27,7 @@ def taskKey (name : OperationKey) (ticket : Ticket) : OperationKey :=
 def taggedStart (ticket : Ticket) (start : TaskStart effects α) : TaskStart effects (Event α) where
   task := start.task.bind fun value => .pure (.completed ticket value)
   cancelled := start.cancelled.map (.cancelled ticket)
+  resources := start.resources
 
 structure Submission (effects : EffectSig) (α : Type) where
   ticket : Ticket

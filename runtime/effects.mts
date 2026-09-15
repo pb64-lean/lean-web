@@ -10,6 +10,7 @@ export interface Clock<Timer = unknown> {
 export interface Owner {
   session: string | number | bigint;
   generation: string | number | bigint;
+  path?: readonly { slot: string; componentType: string; key: string }[];
 }
 export interface OperationToken {
   owner?: Owner;

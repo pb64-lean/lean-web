@@ -103,9 +103,14 @@ def run : IO Unit := do
   assertFailure "props receipt reruns validation" revised.validation ["disabled"]
   assertEqual "props validation does not discard draft" revised.editing corrected.editing
   let controls : List ControlObservation := [
-    ⟨"other", ⟨3, .reset, snapshot "99", "", none⟩⟩,
-    ⟨"amount", ⟨3, .reset, snapshot "0", "", none⟩⟩]
+    ⟨"other", ⟨3, .reset, snapshot "99", "", none⟩, none⟩,
+    ⟨"amount", ⟨3, .reset, snapshot "0", "", none⟩, none⟩]
   let adoptedField := corrected.adopt positive {} "amount" controls
+  let adoptedEditing := corrected.editing.adopt {} "amount" controls
+  assertEqual "submit-only adoption acknowledges the browser serial" adoptedEditing.lastObservation 3
+  assertEqual "submit-only adoption accepts matching native value" adoptedEditing.snapshot.draft (.text "0")
+  assertEqual "submit-only adoption ignores another owner"
+    (adoptedEditing.adopt {} "amount" [⟨"amount", ⟨4, .change, snapshot "foreign", "", none⟩, some "child"⟩]) adoptedEditing
   assertEqual "form observations route to matching field" adoptedField.editing.snapshot.draft (.text "0")
   assertFailure "form adoption validates resulting draft" adoptedField.validation ["positive"]
   let list : EditableList String := { renderedOrder := ["a", "b"] }

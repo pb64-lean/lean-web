@@ -50,6 +50,7 @@ inductive Value where
   | string (value : String)
   | array (values : List Value)
   | object (fields : List (String × Value))
+  deriving Repr
 
 private def equalValue : Nat → Value → Value → Bool
   | 0, _, _ => false

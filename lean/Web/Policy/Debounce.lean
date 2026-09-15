@@ -43,7 +43,7 @@ def submit (state : Debounce effects α) (delay : Nat → Task effects Unit)
     state.active.map fun id => Directive.cancel (taskKey state.config.name id)
     else []
   let timer : TaskStart effects (DebounceEvent α) :=
-    ⟨(delay state.config.milliseconds).bind fun _ => .pure (.ready ticket), none⟩
+    { task := (delay state.config.milliseconds).bind fun _ => .pure (.ready ticket) }
   let next := { state with
     nextTicket := state.nextTicket + 1
     pending := some ⟨ticket, start⟩
@@ -61,6 +61,7 @@ def accept (state : Debounce effects α) (event : DebounceEvent α) :
       let task : TaskStart effects (DebounceEvent α) := {
         task := submission.start.task.bind fun value => .pure (.completed ticket value)
         cancelled := submission.start.cancelled.map (.cancelled ticket)
+        resources := submission.start.resources
       }
       return ⟨{ state with pending := none, active := state.active ++ [ticket] },
         .single (.start (taskKey state.config.name ticket) task)⟩

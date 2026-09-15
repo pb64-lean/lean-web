@@ -76,7 +76,8 @@ export function createWorkerInterpreter<Operation, Value, Failure>(api: WorkerAp
   if (!["never", "on-demand"].includes(restart)) throw new TypeError("Invalid worker restart policy");
   const clock: Clock = options.clock ?? monotonicClock;
   const createWorker = options.createWorker ?? ((url, settings) => new Worker(url, settings));
-  const nonce = options.sessionPrefix ?? globalThis.crypto.randomUUID();
+  const nonce = options.sessionPrefix ?? Array.from(globalThis.crypto.getRandomValues(new Uint8Array(16)),
+    value => value.toString(16).padStart(2, "0")).join("");
   if (!identifier(nonce) || nonce.length > 100) throw new TypeError("Invalid worker session prefix");
   const queue: WorkerJob<Value, Failure>[] = [];
   const slots = new Set<WorkerSlot<Value, Failure>>();

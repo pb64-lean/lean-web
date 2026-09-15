@@ -233,11 +233,12 @@ inductive BodyItem where
   | moduleScript (script : ModuleScript)
   | classicScript (script : ClassicScript)
   | hydrated (identity : Identity) (view : Html Unit) (envelope : Codec.Value)
+      (attributes : List Html.Attribute := [])
   | entry
 
 end Document
 
-structure Document where
+structure DocumentHead where
   language : String := "en"
   htmlAttributes : List Html.Attribute := []
   title : String
@@ -245,6 +246,8 @@ structure Document where
   head : List Document.HeadItem := []
   bodyAttributes : List Html.Attribute := []
   entryScript : Document.ScriptOptions := {}
+
+structure Document extends DocumentHead where
   body : List Document.BodyItem
 
 namespace Document
@@ -268,7 +271,7 @@ private def issue (code : String) : Diagnostic := ⟨code, [], none⟩
 private def noNull (value : String) : Bool := !value.toList.contains (Char.ofNat 0)
 
 private def validUrl (value : String) : Bool :=
-  !value.isEmpty && noNull value && Html.allowsUrlScheme value
+  !value.isEmpty && noNull value && Html.allowsUrlScheme value (runtimeUrls := false)
 
 private def htmlToken (value : String) : Bool :=
   !value.isEmpty && value.toList.all fun character =>
@@ -421,28 +424,43 @@ private def renderHead (options : Options) : HeadItem → Except Diagnostic Stri
       unless headHtmlAllowed content do throw (issue "document-head-html")
       staticHtml content options { parent := ⟨.html, "head"⟩, ancestors := ["html"] }
 
-private def renderBody (options : Options) (entryScript : ScriptOptions) : BodyItem → Except Diagnostic String
-  | .html content => staticHtml content options { parent := ⟨.html, "body"⟩, ancestors := ["html"] }
+private def checked [Monad m] [MonadExceptOf Diagnostic m] (value : Except Diagnostic α) : m α :=
+  match value with | .ok value => pure value | .error error => throw error
+
+private def writeBody [Monad m] [MonadExceptOf Diagnostic m] (options : Options)
+    (entryScript : ScriptOptions) (emit : String → m Unit) : BodyItem → m Unit
+  | .html content => do
+      let content ← checked <| staticHtmlChunks content options { parent := ⟨.html, "body"⟩, ancestors := ["html"] }
+      content.writeTo emit
   | .mount root => do
       if root.element.space != .html || root.id.isEmpty ||
           root.id.toList.any (fun character => character.toNat ≤ 32 || character.toNat == 127) ||
           voidElements.contains root.element.localName then
         throw (issue "document-mount")
-      staticHtml (.element root.element
+      let content ← checked <| staticHtmlChunks (.element root.element
         (.text ⟨none, "id"⟩ (some root.id) :: root.attributes) [] [] root.children)
         options { parent := ⟨.html, "body"⟩, ancestors := ["html"] }
-  | .moduleScript script => renderModuleScript script
-  | .classicScript script => renderClassicScript script
-  | .hydrated identity view envelope => do
-      let content ← Web.Render.root identity view options
-      let data ← match Codec.serialize envelope {} true with
+      content.writeTo emit
+  | .moduleScript script => do emit (← checked (renderModuleScript script))
+  | .classicScript script => do emit (← checked (renderClassicScript script))
+  | .hydrated identity view envelope attributes => do
+      if attributes.any (fun attr => match attr with
+          | .text name _ | .boolean name _ =>
+            ["id", "data-web-root", "data-web-build", "data-web-abi", "data-web-protocol",
+             "data-web-schema", "data-web-template", "data-web-view"].contains name.localName) then
+        throw (issue "document-hydration-attributes")
+      let extra ← checked <| staticAttributes ⟨.html, "div"⟩ attributes
+      let content ← checked <| htmlChunks view options
+      let data ← checked <| match Codec.serialize envelope {} true with
         | .ok value => pure value
         | .error _ => throw (issue "document-hydration")
-      return content ++ "<script type=\"application/json\" data-web-envelope=\"" ++
-        escapeAttribute identity.root ++ "\">" ++ data ++ "</script>"
+      emit ("<div" ++ rootAttributes identity ++ extra ++ ">")
+      content.writeTo emit
+      emit ("</div><script type=\"application/json\" data-web-envelope=\"" ++
+        escapeAttribute identity.root ++ "\">" ++ data ++ "</script>")
   | .entry => do
-      let attributes ← renderScriptOptions entryScript
-      pure ("<script type=\"module\" src=\"" ++ entrySlot ++ "\"" ++ attributes ++ "></script>")
+      let attributes ← checked <| renderScriptOptions entryScript
+      emit ("<script type=\"module\" src=\"" ++ entrySlot ++ "\"" ++ attributes ++ "></script>")
 
 def application (title root : String) (metadata : List Metadata := []) : Web.Render.Document := {
   title
@@ -464,26 +482,72 @@ def staticPage (title : String) (content : List (Html Empty))
   body := content.map BodyItem.html
 }
 
-private def renderDocument (page : Web.Render.Document) (options : Options) : Except Diagnostic String := do
+structure Stream (m : Type → Type) extends DocumentHead where
+  body : List (m (Except Diagnostic BodyItem))
+
+def defer [Monad m] (page : Web.Render.Document) : Stream m :=
+  { toDocumentHead := page.toDocumentHead, body := page.body.map (fun item => pure (.ok item)) }
+
+structure Prepared (m : Type → Type) where
+  private opening : String
+  private body : List (m (Except Diagnostic BodyItem))
+  private options : Options
+  private entryScript : ScriptOptions
+  private template : Bool
+
+private def prepareCore (page : DocumentHead) (body : List (m (Except Diagnostic BodyItem)))
+    (options : Options) (template : Bool) : Except Diagnostic (Prepared m) := do
   if !validLanguage page.language then throw (issue "document-language")
   if page.title.isEmpty || !noNull page.title then throw (issue "document-title")
   if (page.head.filter fun item => match item with | .base _ => true | _ => false).length > 1 then
     throw (issue "document-base")
+  if !template && page.head.any (fun item => match item with | .styles => true | _ => false) then
+    throw (issue "document-unresolved-slot")
   let metadata ← page.metadata.mapM renderMetadata
   let head ← page.head.mapM (renderHead options)
-  let body ← page.body.mapM (renderBody options page.entryScript)
   let htmlAttributes ← staticAttributes ⟨.html, "html"⟩
     (.text ⟨none, "lang"⟩ (some page.language) :: page.htmlAttributes)
     { parent := ⟨.html, "html"⟩ }
   let bodyAttributes ← staticAttributes ⟨.html, "body"⟩ page.bodyAttributes
     { parent := ⟨.html, "html"⟩, ancestors := ["html"] }
-  let output := "<!doctype html>\n<html" ++ htmlAttributes ++ "><head>" ++
+  let opening := "<!doctype html>\n<html" ++ htmlAttributes ++ "><head>" ++
     "<meta charset=\"utf-8\">" ++ String.join metadata ++ "<title>" ++
-    escapeText page.title ++ "</title>" ++ String.join head ++ "</head><body" ++
-    bodyAttributes ++ ">" ++
-    String.join body ++ "</body></html>\n"
-  if output.utf8ByteSize > options.maxBytes then throw (issue "byte-limit")
-  return output
+    escapeText page.title ++ "</title>" ++ String.join head ++ "</head><body" ++ bodyAttributes ++ ">"
+  if opening.utf8ByteSize > options.maxBytes then throw (issue "byte-limit")
+  if !template && (opening.contains stylesSlot || opening.contains entrySlot) then
+    throw (issue "document-reserved-slot")
+  return ⟨opening, body, options, page.entryScript, template⟩
+
+def Stream.prepare (page : Stream m) (options : Options := {}) : Except Diagnostic (Prepared m) :=
+  prepareCore page.toDocumentHead page.body options false
+
+def Prepared.writeTo [Monad m] (page : Prepared m) (emit : String → m Unit) : m (Except Diagnostic Unit) :=
+  ExceptT.run <| StateT.run' (s := 0) do
+    let write : String → StateT Nat (ExceptT Diagnostic m) Unit := fun part => do
+      let bytes := (← get) + part.utf8ByteSize
+      if bytes > page.options.maxBytes then throw (issue "byte-limit")
+      if !page.template && (part.contains stylesSlot || part.contains entrySlot) then
+        throw (issue "document-reserved-slot")
+      set bytes
+      liftM (emit part)
+    write page.opening
+    for pending in page.body do
+      let item ← checked (← liftM pending)
+      if !page.template then
+        match item with | .entry => throw (issue "document-unresolved-slot") | _ => pure ()
+      writeBody page.options page.entryScript write item
+    write "</body></html>\n"
+
+def Stream.writeTo [Monad m] (page : Stream m) (emit : String → m Unit) (options : Options := {}) :
+    m (Except Diagnostic Unit) := do
+  match page.prepare options with
+  | .error error => return .error error
+  | .ok prepared => prepared.writeTo emit
+
+private def renderDocument (page : Web.Render.Document) (options : Options) : Except Diagnostic String := do
+  let prepared ← prepareCore page.toDocumentHead (m := StateM (Array String)) (page.body.map (fun item => pure (.ok item))) options true
+  let (result, parts) := (prepared.writeTo (fun part => modify (·.push part))).run #[]
+  result.map fun _ => String.join parts.toList
 
 def render (page : Web.Render.Document) (options : Options := {}) : Except Diagnostic String := do
   if page.head.any fun item => match item with | .styles => true | _ => false then
@@ -497,9 +561,10 @@ def render (page : Web.Render.Document) (options : Options := {}) : Except Diagn
 def renderTemplate (page : Web.Render.Document) (options : Options := {}) : Except Diagnostic String := do
   if (page.head.filter fun item => match item with | .styles => true | _ => false).length != 1 then
     throw (issue "document-styles-slot")
-  if (page.body.filter fun item => match item with
-      | .mount _ | .hydrated _ _ _ => true | _ => false).length != 1 then
-    throw (issue "document-mount-slot")
+  let roots := page.body.filterMap fun item => match item with
+    | .mount root => some root.id | .hydrated identity _ _ _ => some identity.root | _ => none
+  if roots.isEmpty then throw (issue "document-mount-slot")
+  if (Html.firstDuplicate roots).isSome then throw (issue "document-root-id")
   if (page.body.filter fun item => match item with | .entry => true | _ => false).length != 1 then
     throw (issue "document-entry-slot")
   let output ← renderDocument page options

@@ -26,6 +26,39 @@ export function lean_float_of_bits(value: bigint) {
   return Number.isNaN(result) ? NaN : result;
 }
 
+function scaleBits(bits: bigint, scale: bigint, fractionBits: number, exponentBits: number): bigint {
+  const fractionWidth = BigInt(fractionBits);
+  const hidden = 1n << fractionWidth;
+  const exponentMask = (1n << BigInt(exponentBits)) - 1n;
+  const sign = bits & (1n << BigInt(fractionBits + exponentBits));
+  const exponent = (bits >> fractionWidth) & exponentMask;
+  const fraction = bits & (hidden - 1n);
+  if (exponent === exponentMask || (exponent === 0n && fraction === 0n)) return bits;
+  const bias = (1n << BigInt(exponentBits - 1)) - 1n;
+  const minimum = 1n - bias;
+  let power = exponent === 0n ? minimum : exponent - bias;
+  let significand = exponent === 0n ? fraction : hidden | fraction;
+  while (significand < hidden) { significand <<= 1n; power--; }
+  power += scale;
+  if (power > bias) return sign | (exponentMask << fractionWidth);
+  if (power >= minimum) return sign | ((power + bias) << fractionWidth) | (significand & (hidden - 1n));
+  const shift = minimum - power;
+  if (shift > fractionWidth + 1n) return sign;
+  let rounded = significand >> shift;
+  const remainder = significand & ((1n << shift) - 1n);
+  const half = 1n << (shift - 1n);
+  if (remainder > half || (remainder === half && (rounded & 1n) !== 0n)) rounded++;
+  return sign | rounded;
+}
+
+export function lean_float_scaleb(value: number, scale: bigint): number {
+  return lean_float_of_bits(scaleBits(lean_float_to_bits(value), scale, 52, 11));
+}
+
+export function lean_float32_scaleb(value: number, scale: bigint): number {
+  return lean_float32_of_bits(Number(scaleBits(BigInt(lean_float32_to_bits(value)), scale, 23, 8)));
+}
+
 function toUnsigned(value: number, bits: 64): bigint;
 function toUnsigned(value: number, bits: 8 | 16 | 32): number;
 function toUnsigned(value: number, bits: number): number | bigint {

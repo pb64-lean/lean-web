@@ -3,8 +3,18 @@
   "packageManager": "pnpm@10.11.0",
   "devDependencies": {
     "@types/node": "22.19.15",
+    "@types/trusted-types": "2.0.7",
+    "@types/ws": "8.18.1",
+    "playwright-core": "1.61.1",
     "typescript": "5.9.3",
-    "playwright-core": "1.50.1",
-    "@types/trusted-types": "2.0.7"
+    "ws": "8.21.3"
+  },
+  "dependencies": {
+    "focus-trap": "8.2.2"
+  },
+  "pnpm": {
+    "patchedDependencies": {
+      "tabbable@6.5.0": "patches/tabbable@6.5.0.patch"
+    }
   }
 }

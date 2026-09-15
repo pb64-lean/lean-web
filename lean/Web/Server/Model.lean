@@ -145,7 +145,7 @@ def contentSecurityPolicy (scriptNonce : Option String := none) : Except Failure
           padding.length ≤ 2 && padding.all (· == '=') do throw .configuration
       pure (" 'nonce-" ++ value ++ "'")
   return "default-src 'self'; script-src 'self' blob: 'wasm-unsafe-eval'" ++ nonce ++
-    "; worker-src 'self' blob:; style-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
+    "; worker-src 'self' blob:; style-src 'self'; img-src 'self' blob:; media-src 'self' blob:; connect-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
 
 def Response.validate (response : Response) (limits : Limits := {}) : Except Failure Response := do
   limits.validate

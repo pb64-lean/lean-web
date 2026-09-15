@@ -12,7 +12,7 @@ def application : Browser.Application.Description Wasm.Application.Environment
     (ComponentState Wasm.Application.Environment Model) Msg Unit where
   host := "#app"
   props environment := { toEnvironment := environment }
-  route := routes.accepts
+  routes := routes
   presentation _ := { title := "Lean/Wasm runtime lab" }
 
 def settings : Web.Wasm.Application.Settings Web.Wasm.Browser.effects
@@ -21,6 +21,5 @@ def settings : Web.Wasm.Application.Settings Web.Wasm.Browser.effects
   application := application
   interpreter := Web.Wasm.Browser.interpreter
   props := id
-  routes := routes
 
 end Web.Examples.Counter

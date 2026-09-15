@@ -31,12 +31,16 @@ for (const engine of ["chromium", "firefox", "webkit"] as const) {
       await page.goto(staticSite.url + "/guide");
       assert.equal(page.url(), staticSite.url + "/guide/");
       assert.equal(await page.locator("#title").textContent(), "Guide");
+      assert.equal(await page.locator("#nested-list > li > ul > li").textContent(), "Child");
+      assert.equal(await page.locator("#nested-definitions > dd > dl > dd").textContent(), "Meaning");
+      assert.equal(await page.locator("#static-pre").textContent(), "\nline");
       await page.locator('a[href="/"]').click();
       assert.equal(await page.locator("#message").textContent(), "Public <&> content 🦊");
       assert.equal(await page.locator("script").count(), 0);
       assert.ok(requests.every(url => !url.endsWith(".mjs")));
       const response = await page.goto(staticSite.url + "/api/missing");
       assert.equal(response!.status(), 404);
+      assert.equal(await response!.text(), "Not found\n");
     });
 
     await withStatic("escaped_fragment", async escapedFragment => {

@@ -16,10 +16,37 @@ structure Selection where
   direction : SelectionDirection := .none
   deriving BEq, DecidableEq, Repr
 
+/-- Child-node indices from the editable host; offsets count UTF-16 units in text nodes and children in elements. -/
+structure DomPoint where
+  path : List Nat
+  offset : Nat
+  deriving BEq, DecidableEq, Repr
+
+structure DomSelection where
+  anchor : DomPoint
+  focus : DomPoint
+  deriving BEq, DecidableEq, Repr
+
+structure FileHandle where
+  slot : UInt32
+  generation : UInt32
+  deriving BEq, DecidableEq, Repr
+
+structure File where
+  name : String
+  mediaType : String
+  size : Nat
+  lastModified : Int
+  relativePath : String := ""
+  handle : Option FileHandle := none
+  deriving BEq, DecidableEq, Repr
+
 inductive Draft where
   | text (value : String)
+  | markup (value : String)
   | checked (value : Bool)
   | options (values : List String)
+  | files (values : List File)
   deriving BEq, DecidableEq, Repr
 
 inductive Composition where
@@ -30,6 +57,7 @@ inductive Composition where
 
 inductive DraftCapability where
   | text
+  | markup
   | native
   | checked
   | options
@@ -46,6 +74,7 @@ structure Snapshot where
   selection : Option Selection := none
   composition : Composition := .inactive
   capabilities : Capabilities := {}
+  domSelection : Option DomSelection := none
   deriving BEq, DecidableEq, Repr
 
 inductive ObservationKind where
@@ -105,6 +134,7 @@ inductive Input where
 structure ControlObservation where
   identity : String
   observation : Observation
+  owner : Option String := none
   deriving BEq, DecidableEq, Repr
 
 structure Submitter where
@@ -128,6 +158,15 @@ inductive FormInput where
   | submit (submission : Submission)
   | hydrateAdopt (controls : List ControlObservation)
   deriving BEq, DecidableEq, Repr
+
+def FormInput.controls : FormInput → List ControlObservation
+  | .reset controls | .hydrateAdopt controls => controls
+  | .submit submission => submission.controls
+
+def FormInput.mapControls (transform : ControlObservation → ControlObservation) : FormInput → FormInput
+  | .reset controls => .reset (controls.map transform)
+  | .hydrateAdopt controls => .hydrateAdopt (controls.map transform)
+  | .submit submission => .submit { submission with controls := submission.controls.map transform }
 
 inductive SubmissionMode where
   | native

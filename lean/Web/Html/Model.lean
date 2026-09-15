@@ -1,3 +1,4 @@
+import Std.Data.TreeMap.Basic
 import Html.Security
 import Html.Forms
 import Html.Raw
@@ -20,6 +21,23 @@ inductive Html (Msg : Type) where
   | form (binding : Html.FormBinding Msg) (content : Html Msg)
 
 namespace Html
+
+instance : Coe String (Html Msg) := ⟨Html.text⟩
+
+class Builder (Msg : outParam Type) (View : Type) where
+  text : String → View
+  element : ElementName → List Attribute → List Property → List (EventBinding Msg) → List View → View
+  fragment : List View → View
+  keyed : String → List (String × View) → View
+  located : SourceLocation → View → View
+
+@[default_instance]
+instance : Builder Msg (Html Msg) where
+  text := Html.text
+  element := Html.element
+  fragment := Html.fragment
+  keyed := Html.keyed
+  located := Html.located
 
 inductive Tree (Msg : Type) where
   | text (value : String)
@@ -62,9 +80,9 @@ decreasing_by
       simp_all only [Prod.mk.sizeOf_spec]
       omega
 
-def firstDuplicate : List String → Option String
-  | [] => none
-  | key :: keys => if key ∈ keys then some key else firstDuplicate keys
+def firstDuplicate (keys : List String) : Option String :=
+  (keys.foldr (init := (({} : Std.TreeMap String Unit), none)) fun key (seen, duplicate) =>
+    (seen.insert key (), if seen.contains key then some key else duplicate)).2
 
 inductive ValidationIssue where
   | duplicateKey (identity key : String)
@@ -117,7 +135,7 @@ def validate : Html Msg → List ValidationError
       let errors := if binding.identity.isEmpty then [⟨[], .invalidControl binding.identity⟩]
         else match content with
         | .element name _ _ _ _ =>
-            if name.space == .html && ["input", "textarea", "select"].contains name.localName then []
+            if binding.surface.validHost name then []
             else [⟨[], .invalidControl binding.identity⟩]
         | _ => [⟨[], .invalidControl binding.identity⟩]
       errors ++ prependPath binding.identity (validate content)

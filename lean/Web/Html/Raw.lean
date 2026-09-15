@@ -7,9 +7,19 @@ inductive Source where
   | sanitize (name : String) (input : String)
   deriving DecidableEq, Repr
 
+inductive Policy where
+  | deliberatelyTrusted
+  | sanitize (name : String)
+  deriving DecidableEq, Repr
+
+def Policy.source (policy : Policy) (markup : String) : Source := match policy with
+  | .deliberatelyTrusted => .deliberatelyTrusted markup
+  | .sanitize name => .sanitize name markup
+
 inductive ServerMode where
   | reject
   | placeholder
+  | render
   deriving DecidableEq, Repr
 
 structure Boundary where

@@ -73,10 +73,10 @@ private def namedElement (name : TSyntax `ident) : MacroM (TSyntax `term) := do
 
 private def namedEvent (name : TSyntax `ident) : MacroM (TSyntax `term) := do
   let value := name.getId.toString
-  if !["click", "submit", "input", "beforeInput", "change", "keyDown", "keyUp", "focus", "blur",
-      "compositionStart", "compositionUpdate", "compositionEnd"].contains value then
+  let symbol := `Web.Html.EventType ++ name.getId
+  if !(← Macro.hasDecl symbol) then
     Macro.throwErrorAt name s!"Unknown event '{value}'; use event (binding) for an explicit extension"
-  pure ⟨mkIdentFrom name (`Web.Html.EventType ++ name.getId)⟩
+  pure ⟨mkIdentFrom name symbol⟩
 
 private def expandFields (fields : Array (TSyntax `htmlField)) :
     MacroM (Array (TSyntax `term) × Array (TSyntax `term) × Array (TSyntax `term)) := do
@@ -142,7 +142,7 @@ private def element (name : TSyntax `term) (fields : Array (TSyntax `htmlField))
     (children : Array (TSyntax `htmlNode)) : MacroM (TSyntax `term) := do
   let (attributes, properties, events) ← expandFields fields
   let children ← children.mapM fun child => `(html! $child)
-  let htmlElement := qualified `Web.Html.element
+  let htmlElement := qualified `Web.Html.Builder.element
   `($htmlElement $name [$attributes,*] [$properties,*] [$events,*] [$children,*])
 
 private def positionAt (source : String) (stop : String.Pos.Raw) : Nat × Nat :=
@@ -168,7 +168,7 @@ private def sourceFile : MacroM String := do
 private def elaborateHtml (node : TSyntax `htmlNode) : MacroM (TSyntax `term) := do
   let expanded ← match node with
     | `(htmlNode| $value:str) =>
-      let htmlText := qualified `Web.Html.text
+      let htmlText := qualified `Web.Html.Builder.text
       `($htmlText $value)
     | `(htmlNode| {$value}) => pure value
     | `(htmlNode| $name:ident [$fields,*] {$children,*}) =>
@@ -192,7 +192,7 @@ private def elaborateHtml (node : TSyntax `htmlNode) : MacroM (TSyntax `term) :=
       element name #[] children.getElems
     | `(htmlNode| fragment {$children,*}) =>
       let children ← children.getElems.mapM fun child => `(html! $child)
-      let htmlFragment := qualified `Web.Html.fragment
+      let htmlFragment := qualified `Web.Html.Builder.fragment
       `($htmlFragment [$children,*])
     | `(htmlNode| keyed $identity:str {$entries,*}) =>
       let mut seen : List String := []
@@ -202,14 +202,14 @@ private def elaborateHtml (node : TSyntax `htmlNode) : MacroM (TSyntax `term) :=
         if seen.contains key.getString then Macro.throwErrorAt key s!"Duplicate key '{key.getString}'"
         seen := key.getString :: seen
         pairs := pairs.push (← `(($key, html! $child)))
-      let htmlKeyed := qualified `Web.Html.keyed
+      let htmlKeyed := qualified `Web.Html.Builder.keyed
       `($htmlKeyed $identity [$pairs,*])
     | _ => Macro.throwErrorAt node "Unsupported HTML syntax"
   let file := Syntax.mkStrLit (← sourceFile)
   let position := sourcePosition node
   let line := Syntax.mkNumLit (toString position.1)
   let column := Syntax.mkNumLit (toString position.2)
-  let htmlLocated := qualified `Web.Html.located
+  let htmlLocated := qualified `Web.Html.Builder.located
   `($htmlLocated ⟨$file, $line, $column⟩ $expanded)
 
 macro_rules
