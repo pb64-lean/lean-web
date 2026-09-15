@@ -94,6 +94,7 @@ export interface Entry {
   api: ForeignContext;
   foreignView?: ViewData;
   foreignVersion?: number;
+  foreignCaptures?: Set<() => unknown>;
   foreignFailed?: boolean;
   parent?: Node;
   emptyBefore?: Node | null;

@@ -37,6 +37,7 @@ structure Settings (effects : EffectSig) (Input Props Model Msg Output : Type) w
   maxOutputsPerFrame : Nat := 1024
   maxImmediateMessages : Nat := 1024
   maxRetainedViews : Nat := 1025
+  maxCapturedBindings : Nat := 1024
   maxInputChars : Nat := 16 * 1024 * 1024
   maxFrameChars : Nat := 16 * 1024 * 1024
 
@@ -92,6 +93,7 @@ def programSettings (settings : Settings effects Input Props Model Msg Output) :
   maxOutputsPerFrame := settings.maxOutputsPerFrame
   maxImmediateMessages := settings.maxImmediateMessages
   maxRetainedViews := settings.maxRetainedViews
+  maxCapturedBindings := settings.maxCapturedBindings
   maxInputChars := settings.maxInputChars
   maxFrameChars := settings.maxFrameChars
 

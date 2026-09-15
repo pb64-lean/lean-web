@@ -9,7 +9,8 @@ import { createDialogManager, type DialogDescription } from "./dialogs.mjs";
 import { decodeRouteSchema, matchesRouteSchema } from "./route-schema.mjs";
 import type { RouteSchema } from "./route-schema.mjs";
 import { createWasmViewDecoder } from "./wasm-view.mjs";
-import { WasmViewStore } from "./wasm-view-update.mjs";
+import {createBindingCaptures} from "./binding-captures.mjs";
+import { WasmViewStore, WasmViewBaseError } from "./wasm-view-update.mjs";
 import { diffWasmView } from "./wasm-view-patch.mjs";
 import type { RendererOptions } from "./dom-types.mjs";
 import { adoptionMessages } from "./hydration-adoption.mjs";
@@ -26,6 +27,7 @@ interface ApplicationFrame<View = unknown, Output = unknown> {
 interface ApplicationClientOptions<View, Output> {
   readonly root: ParentNode;
   readonly onFrame: (frame: ApplicationFrame<View, Output>) => void;
+  readonly recoverView?: (frame: ApplicationFrame<View, Output>, error: unknown) => {readonly payload: unknown; decode(payload: unknown): View} | null;
   readonly onOutput: (output: Output, frame: ApplicationFrame<View, Output>) => void;
   readonly onError: (error: unknown) => void;
   readonly maxQueuedCommands?: number;
@@ -38,8 +40,10 @@ interface ApplicationClientOptions<View, Output> {
 }
 
 interface ApplicationClient<View, Output> {
+  readonly canControl?: boolean;
   readonly canQuerySync?: boolean;
   querySync?(payload: unknown): unknown;
+  control?(payload: unknown): Promise<unknown>;
   initialize(payload: unknown): Promise<ApplicationFrame<View, Output>>;
   dispatch(payload: unknown): Promise<ApplicationFrame<View, Output>>;
   dispose(reason?: unknown): Promise<void>;
@@ -124,6 +128,7 @@ export interface WasmBrowserApplicationOptions {
   readonly hydration?: WasmHydration;
   readonly navigation?: WasmNavigation;
   readonly renderer?: Pick<RendererOptions, "foreignAdapters" | "rawHtml" | "immediateRegistry" | "movement" | "composition" | "retainFile" | "resolveResourceUrl">;
+  readonly maxCapturedBindings?: number;
 }
 
 export type WasmRendererOptions = NonNullable<WasmBrowserApplicationOptions["renderer"]>;
@@ -403,6 +408,32 @@ export async function startWasmBrowserApplication(
   };
   let client: ApplicationClient<WasmApplicationView, WasmClientCommand>;
   let bindingGeneration = "0";
+  const captures = createBindingCaptures({
+    canControl: () => client.canControl ?? true,
+    control: payload => {
+      if (!client.control) return Promise.reject(new Error("The application client cannot retain browser bindings"));
+      return client.control(payload);
+    },
+    dispatch: payload => client.dispatch(payload),
+  }, options.maxCapturedBindings ?? 1024, report);
+  let acknowledgement: Promise<void> | undefined;
+  let acknowledgementRetry: ReturnType<typeof setTimeout> | undefined;
+  let acknowledgeGeneration = "0";
+  let acknowledgedGeneration = "0";
+  const acknowledge = () => {
+    if (!client.control || acknowledgement || disposed || acknowledgeGeneration === acknowledgedGeneration) return;
+    const generation = acknowledgeGeneration;
+    acknowledgement = client.control({kind: "presented", generation}).then(() => {
+      acknowledgedGeneration = generation;
+    }).catch(error => {
+      if (!disposed && error !== null && typeof error === "object" && "code" in error && error.code === "overflow") {
+        acknowledgementRetry ??= setTimeout(() => {acknowledgementRetry = undefined; acknowledge();}, 10);
+      } else if (!disposed) report(error);
+    }).finally(() => {
+      acknowledgement = undefined;
+      if (acknowledgedGeneration === generation && acknowledgeGeneration !== generation) acknowledge();
+    });
+  };
   const sendAt = (generation: string, payload: string) => {
     const queuedLimit = options.maxQueuedCommands ?? 1024;
     const binding = {generation, value: JSON.parse(payload) as unknown};
@@ -422,6 +453,7 @@ export async function startWasmBrowserApplication(
   };
   const views = new WasmViewStore(createWasmViewDecoder(payload => sendAt(bindingGeneration, payload), {
     onError: report, captureSender,
+    captureBinding: (binding, once) => captures.capture(bindingGeneration, binding, once),
     ...(runtime?.execution === "main" ? {selectImmediate(binding: string, event: unknown) {
       if (!client.canQuerySync || !client.querySync) throw new Error("Synchronous Lean queries are unavailable");
       return client.querySync({kind: "immediate", generation: bindingGeneration, binding, event});
@@ -458,6 +490,9 @@ export async function startWasmBrowserApplication(
     version++;
     if (documentOwner) document.title = value.title;
     currentView = value;
+    captures.retryReleases();
+    acknowledgeGeneration = bindingGeneration;
+    acknowledge();
     dialogs.update(value.dialogs, documentOwner ? value.modalBackground : "", documentOwner ? value.modalBodyClass : "");
   };
   const execute = (input: WasmClientCommand) => {
@@ -489,6 +524,16 @@ export async function startWasmBrowserApplication(
     maxResourceScopes: options.maxResourceScopes,
     maxOutputs: options.maxOutputs,
     onFrame: frame => { if (!disposed) present(decodeWasmApplicationView(frame.view)); },
+    recoverView: (_frame, error) => error instanceof WasmViewBaseError ? {
+      payload: {kind: "resync"},
+      decode: payload => {
+        const full = decodeWasmApplicationView(payload);
+        if (full.html !== null && typeof full.html === "object" && "kind" in full.html && full.html.kind === "viewPatch") {
+          throw new TypeError("A full view recovery cannot contain a patch");
+        }
+        return payload as WasmApplicationView;
+      },
+    } : null,
     onOutput: output => { if (!disposed) execute(output); },
     onError: report,
   });
@@ -532,6 +577,8 @@ export async function startWasmBrowserApplication(
   const dispose = (reason?: unknown): Promise<void> => {
     if (closing) return closing;
     disposed = true;
+    captures.dispose();
+    if (acknowledgementRetry !== undefined) clearTimeout(acknowledgementRetry);
     closing = Promise.resolve().then(async () => {
       releaseBrowser();
       const graceful = client.dispose(reason);

@@ -6,6 +6,7 @@ lean_library(
     name = "Wasm",
     srcs = [
         "Input.lean",
+        "CapturedBindings.lean",
         "Effect.lean",
         "Browser.lean",
         "Dom.lean",
@@ -86,6 +87,13 @@ lean_test(
     name = "resources_test",
     size = "small",
     srcs = ["ResourcesTest.lean"],
+    strip_module_prefix = "lean/Web",
+    deps = [":Wasm"],
+)
+
+lean_test(
+    name = "captured_bindings_test",
+    srcs = ["CapturedBindingsTest.lean"],
     strip_module_prefix = "lean/Web",
     deps = [":Wasm"],
 )

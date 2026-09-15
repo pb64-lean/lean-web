@@ -152,6 +152,7 @@ ts_project(
         "timer-provider.mts",
         "tree.mts",
         "wasm-view.mts",
+        "binding-captures.mts",
         "wasm-view-update.mts",
         "wasm-view-patch.mts",
         "wasm-application.mts",
@@ -466,6 +467,27 @@ js_test(
     size = "small",
     data = [":wasm_view_test_ts"],
     entry_point = "wasm-view.test.mjs",
+)
+
+ts_project(
+    name = "binding_captures_test_ts",
+    testonly = True,
+    srcs = ["binding-captures.test.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        ":browser",
+        "//:node_modules/@types/node",
+    ],
+)
+
+js_test(
+    name = "binding_captures_test",
+    size = "small",
+    data = [":binding_captures_test_ts"],
+    entry_point = "binding-captures.test.mjs",
 )
 
 ts_project(

@@ -91,6 +91,8 @@ lean_lsp_server(
         "//integration/TreeBrowserFixture:Provider",
         "//integration/VisualFixture:Program",
         "//integration/WasmEffectsFixture:Main",
+        "//integration/WasmRetentionFixture:Main",
+        "//integration/WasmRetentionFixture:Page",
         "//integration/WasmCallbackFixture:Main",
         "//integration/WasmCallbackFixture:Page",
         "//integration/WasmEventReadsFixture:Main",

@@ -7,7 +7,7 @@ export type WasmDomPatch =
   | { readonly kind: "fragment"; readonly children: readonly WasmDomPatch[] }
   | { readonly kind: "element"; readonly children: readonly WasmDomPatch[];
       readonly attributes?: unknown; readonly properties?: unknown; readonly events?: unknown }
-  | { readonly kind: "component" | "conditional"; readonly patch: WasmDomPatch }
+  | { readonly kind: "component" | "conditional" | "located"; readonly patch: WasmDomPatch }
   | { readonly kind: "keyed"; readonly children: readonly { readonly key: string; readonly patch: WasmDomPatch }[] }
   | { readonly kind: "control"; readonly binding: ControlBinding; readonly patch: WasmDomPatch }
   | { readonly kind: "form"; readonly binding: FormBinding; readonly patch: WasmDomPatch };
@@ -23,6 +23,9 @@ export function diffWasmView(before: HostView | undefined, after: HostView): Was
   }
   if (before.kind === "fragment" && after.kind === "fragment") {
     return { kind: "fragment", children: (after.children ?? []).map((child, index) => diffWasmView(before.children?.[index], child)) };
+  }
+  if (before.kind === "located" && after.kind === "located") {
+    return {kind: "located", patch: diffWasmView(before.view, after.view)};
   }
   if (before.kind === "component" && after.kind === "component") {
     if (before.slot !== after.slot || before.componentType !== after.componentType || before.key !== after.key) return replace();

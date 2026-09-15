@@ -76,6 +76,7 @@ structure Settings (effects : EffectSig) (Props Model Msg Output : Type) where
   maxImmediateMessages : Nat := 1024
   maxApplicationMessages : Nat := 1024
   maxRetainedViews : Nat := 1025
+  maxCapturedBindings : Nat := 1024
   maxInputChars : Nat := 16 * 1024 * 1024
   maxFrameChars : Nat := 16 * 1024 * 1024
 
@@ -128,6 +129,7 @@ def programConfiguration (settings : ProgramSettings effects Scope State Props S
     ("maxResourceScopes", max 1 settings.runtime.maxResourceScopes),
     ("maxOutputs", max 1 settings.runtime.maxOutputsPerFrame),
     ("maxQueuedCommands", queued),
+    ("maxCapturedBindings", settings.runtime.maxCapturedBindings),
     ("maxWaitingCompletions", max 1 (settings.runtime.maxPendingEffects + queued))
   ]
   if values.any (fun (_, value) => value > 9007199254740991) then
@@ -507,6 +509,14 @@ def programDescription
       settings.application.routes.validate
       return encodeView settings.application settings.application.routes settings.runtime.maxRetainedViews
         state.presentation.bindingGeneration (← base.view state) (← settings.snapshot state.value)
+    control := fun state input => do
+      if let .object fields := input then
+        if fields.any (· == ("kind", .string "resync")) then
+          let some value := state.presentation.currentValue | throw "A full browser view is unavailable"
+          let source := encodeView settings.application settings.application.routes settings.runtime.maxRetainedViews
+            state.presentation.bindingGeneration (← serializeViewValue value) (← settings.snapshot state.value)
+          return (state, ← LeanWasm.Json.Parser.parse source)
+      base.control state input
     query := base.query
     resourceScopes := base.resourceScopes
     maxResourceScopes := settings.runtime.maxResourceScopes
@@ -543,6 +553,7 @@ def Settings.toProgram (settings : Settings effects Props Model Msg Output) :
     maxOutputsPerFrame := settings.maxOutputsPerFrame
     maxImmediateMessages := settings.maxImmediateMessages
     maxRetainedViews := settings.maxRetainedViews
+    maxCapturedBindings := settings.maxCapturedBindings
     maxInputChars := settings.maxInputChars
     maxFrameChars := settings.maxFrameChars
   }

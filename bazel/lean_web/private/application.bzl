@@ -187,6 +187,7 @@ const application = await startWasmBrowserApplication({
   maxEffects: configuration.maxEffects, maxResourceScopes: configuration.maxResourceScopes,
   maxOutputs: configuration.maxOutputs, maxQueuedCommands: configuration.maxQueuedCommands,
   maxWaitingCompletions: configuration.maxWaitingCompletions,
+  maxCapturedBindings: configuration.maxCapturedBindings,
 });
 host.removeAttribute("aria-busy");
 return application;

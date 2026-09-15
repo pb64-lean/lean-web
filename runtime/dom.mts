@@ -558,6 +558,7 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
     if (entry.foreignFailed) return;
     entry.foreignFailed = true;
     entry.foreignVersion = (entry.foreignVersion ?? 0) + 1;
+    for (const release of [...(entry.foreignCaptures ?? [])]) release();
     entry.hydrationPending = null;
     cleanupGroup(() => {
       for (const release of entry.cleanups.splice(0).reverse()) {
@@ -588,6 +589,7 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
     if (binding.action) {
       let request: ImmediateRequest | null | undefined;
       let selected = false;
+      let releaseRequest: (() => unknown) | undefined;
       const owner = binding.owner ?? context?.root;
       const isLive = () => !disposed && !failed && (!options.isHostLive || options.isHostLive()) &&
         (context?.isLive ? context.isLive(owner) : !entry || live(entry));
@@ -596,6 +598,11 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
         if (request == null) { selected = true; return undefined; }
         if (!request.operation || typeof request.outcome !== "function") throw new TypeError("An immediate request needs an operation and outcome handler");
         selected = true;
+        if (request.release) {
+          if (context?.acquire) releaseRequest = context.acquire(owner!, request.release);
+          else if (entry) releaseRequest = cleanup(entry, request.release);
+          else throw new TypeError("An immediate capture needs an owner");
+        }
         return initiateImmediate(request.operation, { host, currentTarget: event.currentTarget as Element, nativeEvent: event,
           passive: typeof binding.policy === "function" ? binding.policy(snapshot, options.state?.()).passive : binding.policy?.passive,
           owner, isLive,
@@ -626,8 +633,17 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
       };
       action.outcome = result => {
         if (!selected) throw (result as { ok: false; error: unknown }).error;
-        return request == null || !isLive() ? null : request.outcome(result.ok ? result as { ok: true; value: string }
-          : { ok: false, error: immediateError(result.error) });
+        if (request == null || !isLive()) { releaseRequest?.(); return null; }
+        let delivered: unknown;
+        try { delivered = request.outcome(result.ok ? result as { ok: true; value: string }
+          : { ok: false, error: immediateError(result.error) }); }
+        catch (error) { releaseRequest?.(); throw error; }
+        if (delivered && typeof (delivered as PromiseLike<unknown>).then === "function") {
+          void Promise.resolve(delivered).then(() => releaseRequest?.(), error => {releaseRequest?.(); report(error);});
+          return null;
+        }
+        releaseRequest?.();
+        return delivered;
       };
     }
     const deliver = (result: Outcome) => {
@@ -1092,10 +1108,12 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
     const once = () => {
       if (!active) return;
       active = false;
+      entry.cleanups = entry.cleanups.filter(cleanup => cleanup !== release);
       fn();
     };
-    const release = context?.acquire ? context.acquire((entry.view.owner ?? context.root)!, once) : once;
-    entry.cleanups.push(release);
+    let release: () => unknown = once;
+    release = context?.acquire ? context.acquire((entry.view.owner ?? context.root)!, once) : once;
+    if (active) entry.cleanups.push(release);
     return release;
   }
 
@@ -1371,6 +1389,7 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
       if (!entry.hydrationPending && !entry.foreignFailed) {
         entry.foreignView = view;
         entry.foreignVersion = (entry.foreignVersion ?? 0) + 1;
+        for (const release of [...(entry.foreignCaptures ?? [])]) release();
         try { view.implementation.update?.(entry.handle, view.props, entry.node, entry.api); }
         catch (error) { failForeign(entry, error); }
       }
@@ -1447,8 +1466,8 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
         return freeze({ key: item.key, patch: prepareSparse(item.patch, old.get(item.key), [...path, index], source) });
       }));
       view = freeze({ ...base, children: freeze(children.map(item => freeze({ key: item.key, view: item.patch.view }))) });
-    } else if (["component", "conditional"].includes(update.kind)) {
-      child = prepareSparse(update.patch, before.view, [...path, update.kind], source);
+    } else if (["component", "conditional", "located"].includes(update.kind)) {
+      child = prepareSparse(update.patch, before.view, [...path, update.kind], update.kind === "located" ? before.source : source);
       view = freeze({ ...base, view: child.view });
     } else invalid("This node requires a replacement patch");
     return freeze({ kind: update.kind, view, children, child, fields }) as SparsePatch;
@@ -1656,7 +1675,14 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
         const view = entry.foreignView!;
         const captured = view.handler?.capture?.();
         const binding = captured === undefined ? view : {...view, handler: captured};
-        return (message: unknown) => entry.foreignVersion === version && deliverForeign(entry, binding, message);
+        let active = true;
+        const release = cleanup(entry, () => {
+          active = false;
+          entry.foreignCaptures?.delete(release);
+          captured?.release?.();
+        });
+        (entry.foreignCaptures ??= new Set()).add(release);
+        return Object.assign((message: unknown) => active && entry.foreignVersion === version && deliverForeign(entry, binding, message), {release});
       },
       isLive: () => !entry.foreignFailed && live(entry) && host.contains(entry.node),
     });

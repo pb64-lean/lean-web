@@ -110,6 +110,10 @@ function apply(source: WireValue, change: ChangeNode): WireValue {
   return Object.freeze(result) as WireValue;
 }
 
+export class WasmViewBaseError extends Error {
+  constructor(message: string) {super(message); this.name = "WasmViewBaseError";}
+}
+
 export class WasmViewStore<View> {
   readonly #decode: (source: WireValue) => View;
   #current?: { generation: string; source: WireValue; view: View };
@@ -129,8 +133,8 @@ export class WasmViewStore<View> {
     if (envelope.kind === "viewPatch") {
       fields(envelope, ["kind", "baseGeneration", "changes"], "View patch");
       const base = generation(envelope.baseGeneration);
-      if (current === undefined) throw new Error("View patch requires an initial full view");
-      if (base !== current.generation) throw new Error("View patch base generation does not match the presented view");
+      if (current === undefined) throw new WasmViewBaseError("View patch requires an initial full view");
+      if (base !== current.generation) throw new WasmViewBaseError("View patch base generation does not match the presented view");
       source = apply(current.source, changes(envelope.changes));
     } else {
       source = immutable(envelope);

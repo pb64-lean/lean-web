@@ -1,0 +1,84 @@
+load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
+load("@rules_lean//lean:defs.bzl", "lean_library")
+load("//bazel/lean_web:defs.bzl", "browser_test", "lean_document", "wasm_application")
+
+lean_library(
+    name = "Main",
+    srcs = ["Main.lean"],
+    strip_module_prefix = "integration",
+    deps = ["//lean/Web/Syntax", "//lean/Web/Wasm"],
+    visibility = ["//:__pkg__"],
+)
+
+lean_library(
+    name = "Page",
+    srcs = ["Page.lean"],
+    strip_module_prefix = "integration",
+    deps = ["//lean/Web/Render"],
+    visibility = ["//:__pkg__"],
+)
+
+lean_document(
+    name = "page",
+    declaration = "Web.Integration.WasmRetentionFixture.page",
+    imports = ["WasmRetentionFixture.Page"],
+    deps = [":Page"],
+)
+
+ts_project(
+    name = "host",
+    testonly = True,
+    srcs = ["host.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+)
+
+wasm_application(
+    name = "dist",
+    testonly = True,
+    bundle_id = "lean-web.wasm-retention-fixture",
+    declaration = "Web.Integration.WasmRetentionFixture.settings",
+    deps = [":Main"],
+    imports = ["WasmRetentionFixture.Main"],
+    template = ":page",
+    capabilities = ["timer"],
+    host_modules = {":host": "host.mjs"},
+)
+
+wasm_application(
+    name = "dist_main",
+    testonly = True,
+    bundle_id = "lean-web.wasm-retention-main-fixture",
+    declaration = "Web.Integration.WasmRetentionFixture.callbackSettings",
+    deps = [":Main"],
+    execution = "main",
+    imports = ["WasmRetentionFixture.Main"],
+    template = ":page",
+    capabilities = ["timer"],
+    host_modules = {":host": "host.mjs"},
+)
+
+ts_project(
+    name = "browser_test_ts",
+    testonly = True,
+    srcs = ["browser.test.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        "//:node_modules/@types/node",
+        "//:node_modules/playwright-core",
+        "//runtime/Test:browser",
+        "//runtime/Test:preview",
+    ],
+)
+
+browser_test(
+    name = "browser_test",
+    size = "large",
+    src = "browser.test.mjs",
+    data = [":browser_test_ts", ":dist", ":dist_main", "//runtime/Test:browser", "//runtime/Test:preview"],
+)

@@ -172,3 +172,16 @@ assert.deepEqual(JSON.parse(callbackSent[0].slice("first:".length)), {
     event: {...snapshot, data: "rejected"}, outcome: {ok: true, value: ""},
   },
 });
+
+const {diffWasmView} = await import("./wasm-view-patch.mjs");
+const locatedSource = {file: "Fixture.lean", line: 1};
+const retainedForeign = {kind: "foreign" as const, identity: "same", adapter: "foreign", tag: "div"};
+const firstLocated = {kind: "located" as const, source: locatedSource, view: {
+  kind: "fragment" as const, children: [{kind: "text" as const, value: "before"}, retainedForeign],
+}};
+const nextLocated = {...firstLocated, view: {...firstLocated.view,
+  children: [{kind: "text" as const, value: "after"}, retainedForeign],
+}};
+assert.deepEqual(diffWasmView(firstLocated, nextLocated), {kind: "located", patch: {
+  kind: "fragment", children: [{kind: "text", value: "after"}, {kind: "keep"}],
+}});

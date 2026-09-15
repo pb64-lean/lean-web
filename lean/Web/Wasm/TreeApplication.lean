@@ -25,6 +25,7 @@ structure Settings (family : TreeFamily) (effects : EffectSig) (root : family.Ki
   maxOutputsPerFrame : Nat := 1024
   maxImmediateMessages : Nat := 4096
   maxRetainedViews : Nat := 1025
+  maxCapturedBindings : Nat := 1024
   maxInputChars : Nat := 16 * 1024 * 1024
   maxFrameChars : Nat := 16 * 1024 * 1024
   maxApplicationMessages : Nat := 1024
@@ -61,6 +62,7 @@ def Settings.toProgram (settings : Settings family effects root) :
     maxOutputsPerFrame := settings.maxOutputsPerFrame
     maxImmediateMessages := settings.maxImmediateMessages
     maxRetainedViews := settings.maxRetainedViews
+    maxCapturedBindings := settings.maxCapturedBindings
     maxInputChars := settings.maxInputChars
     maxFrameChars := settings.maxFrameChars
   }

@@ -1,4 +1,4 @@
-import Wasm.Input
+import Wasm.CapturedBindings
 import Wasm.Effect
 import Wasm.ViewUpdate
 
@@ -177,9 +177,11 @@ structure PresentedView (Snapshot Msg : Type) where
   generation : Nat
   snapshot : Snapshot
   bindings : List (BindingHandler Msg)
+  scopes : List (String × String) := []
 
 structure Presentation (Snapshot Msg : Type) where
   bindingGeneration : Nat := 0
+  acknowledgedGeneration : Nat := 0
   currentView : Option (Html Msg) := none
   currentValue : Option Codec.Value := none
   encoded : Option String := none
@@ -190,6 +192,15 @@ def Presentation.presented (state : Presentation Snapshot Msg) (generation : Nat
   match state.presentedViews.find? (·.generation == generation) with
   | some view => pure view
   | none => throw s!"Browser binding generation {generation} is no longer available"
+
+def Presentation.acknowledge (state : Presentation Snapshot Msg) (generation : Nat) :
+    Except String (Presentation Snapshot Msg) := do
+  if generation == 0 || generation > state.bindingGeneration then
+    throw "The acknowledged browser view generation was not issued"
+  if generation <= state.acknowledgedGeneration then return state
+  return { state with
+    acknowledgedGeneration := generation
+    presentedViews := state.presentedViews.filter (·.generation >= generation) }
 
 def Presentation.current (state : Presentation Snapshot Msg) : Except String (Html Msg) :=
   match state.currentView with
@@ -208,11 +219,13 @@ def Presentation.retain (state : Presentation Snapshot Msg) (maximum : Nat)
     generation
     snapshot
     bindings := compileBindingHandlers view
+    scopes := bindingScopes value
   }
   let views := state.presentedViews.push entry
   let overflow := views.size - maximum
   return {
     bindingGeneration := generation
+    acknowledgedGeneration := state.acknowledgedGeneration
     currentView := some view
     currentValue := some value
     encoded := some encoded
@@ -269,6 +282,7 @@ structure Program (effects : EffectSig) (Scope Input State Snapshot Msg Output :
 inductive ProgramMessage (effects : EffectSig) (Scope Input Msg : Type) where
   | activate (bindings : Array Adoption)
   | binding (generation : Nat) (source : String)
+  | captured (token : Nat) (source : String)
   | hostError (owner : LeanWasm.Json.Value) (message : String)
   | receive (input : Input)
   | application (message : Msg)
@@ -279,6 +293,7 @@ structure ProgramState (effects : EffectSig) (Scope State Snapshot Msg : Type) w
   active : Bool := false
   effectState : Effects effects Scope Msg := {}
   presentation : Presentation Snapshot Msg := {}
+  captures : CapturedBindings Msg := {}
 
 def ProgramState.bindingGeneration (state : ProgramState effects Scope State Snapshot Msg) :=
   state.presentation.bindingGeneration
@@ -300,8 +315,18 @@ structure ProgramSettings (effects : EffectSig) (Scope Input State Snapshot Msg 
   maxOutputsPerFrame : Nat := 1024
   maxImmediateMessages : Nat := 1024
   maxRetainedViews : Nat := 1025
+  maxCapturedBindings : Nat := 1024
   maxInputChars : Nat := 16 * 1024 * 1024
   maxFrameChars : Nat := 16 * 1024 * 1024
+
+private def retainCaptures
+    (settings : ProgramSettings effects Scope Input State Snapshot Msg Output)
+    (state : State) (captures : CapturedBindings Msg) : CapturedBindings Msg :=
+  if captures.entries.isEmpty then captures
+  else
+    let scopes : Std.HashSet String := (settings.program.resourceScopes state).foldl
+      (fun keys scope => keys.insert scope.key) {}
+    captures.retain scopes.contains
 
 private structure Applied (effects : EffectSig) (Scope Input State Snapshot Msg Output : Type) where
   transition : LeanWasm.Application.Transition
@@ -318,14 +343,16 @@ private partial def applyChangeWithFuel
   let mut transition : LeanWasm.Application.Transition
       (ProgramState effects Scope State Snapshot Msg)
       (ProgramMessage effects Scope Input Msg) Output := {
-    model := { state with value := change.state, effectState }
+    model := { state with
+      value := change.state
+      effectState
+      captures := retainCaptures settings change.state state.captures }
     cancelEffects := removed
     outputs := change.outputs
   }
   let mut remaining := fuel
   for planned in change.plans do
-    unless settings.program.live transition.model.value planned.scope do
-      throw "An effect plan belongs to an inactive component"
+    unless settings.program.live transition.model.value planned.scope do continue
     let prepared ← transition.model.effectState.preparePlan settings.effects planned.scope planned.plan
       (fun hostKey scope task => ProgramMessage.task hostKey scope task)
     transition := transition.append {
@@ -409,6 +436,16 @@ private def update
   | .binding generation source => do
       unless state.active do throw "The program has not been activated"
       applyBinding settings state generation source
+  | .captured token source => do
+      unless state.active do throw "The program has not been activated"
+      let (captures, messages) ← state.captures.dispatch token source
+      let mut transition : LeanWasm.Application.Transition
+          (ProgramState effects Scope State Snapshot Msg)
+          (ProgramMessage effects Scope Input Msg) Output := .pure {state with captures}
+      for message in messages do
+        transition := transition.append (← applyChange settings transition.model
+          (← settings.program.update transition.model.value message))
+      return transition
   | .hostError owner message => do
       applyChange settings state (← settings.program.hostError state.value owner message state.active)
   | .receive input => do
@@ -434,7 +471,7 @@ private def programMessageTextCodec (input : LeanWasm.Application.Codec Input) :
     | .receive value => "{\"kind\":\"receive\",\"value\":" ++ input.encode value ++ "}"
     | .hostError owner message => (LeanWasm.Json.Value.object #[
         ("kind", .string "hostError"), ("owner", owner), ("message", .string message)]).encode
-    | .activate _ | .binding _ _ | .application _ | .task _ _ _ => "null"
+    | .activate _ | .binding _ _ | .captured _ _ | .application _ | .task _ _ _ => "null"
   decode source := do
     let .object fields ← LeanWasm.Json.Parser.parse source
       | throw "A program browser message must be an object"
@@ -447,6 +484,10 @@ private def programMessageTextCodec (input : LeanWasm.Application.Codec Input) :
         let some generation := generation.toNat?
           | throw "A binding generation must be a natural decimal string"
         return .binding generation (← messageField fields "value").encode
+    | .string "captured" =>
+        let .string token ← messageField fields "token" | throw "A captured binding token must be text"
+        let some token := token.toNat? | throw "A captured binding token must be a natural number"
+        return .captured token (← messageField fields "value").encode
     | .string "receive" =>
         return .receive (← input.decode (← messageField fields "value").encode)
     | .string "hostError" =>
@@ -483,6 +524,37 @@ def retainProgramView
     settings.maxRetainedViews snapshot view (← settings.program.viewValue transition.model.value view)
   return { transition with model := { transition.model with presentation } }
 
+private def control
+    (settings : ProgramSettings effects Scope Input State Snapshot Msg Output)
+    (state : ProgramState effects Scope State Snapshot Msg) (input : LeanWasm.Json.Value) :
+    Except String (ProgramState effects Scope State Snapshot Msg × LeanWasm.Json.Value) := do
+  let .object fields := input | throw "A browser control must be an object"
+  let natural := fun name => do
+    let .string value ← messageField fields name | throw s!"Browser control {name} must be text"
+    let some result := value.toNat? | throw s!"Browser control {name} must be a natural number"
+    pure result
+  match ← messageField fields "kind" with
+  | .string "capture" =>
+      let generation ← natural "generation"
+      let presented ← state.presentation.presented generation
+      let .string binding ← messageField fields "binding" | throw "A captured binding must be text"
+      let .bool once ← messageField fields "once" | throw "A captured binding lifetime must be boolean"
+      let some (_, scope) := presented.scopes.find? (·.1 == binding)
+        | throw "The captured binding owner is unavailable"
+      let captures ← state.captures.capture settings.maxCapturedBindings (← natural "token")
+        scope presented.bindings binding once
+      let captures := retainCaptures settings state.value captures
+      return ({state with captures}, .null)
+  | .string "releaseCapture" =>
+      return ({state with captures := state.captures.release (← natural "token")}, .null)
+  | .string "presented" =>
+      let presentation ← state.presentation.acknowledge (← natural "generation")
+      return ({state with presentation}, .null)
+  | .string "inspectCaptures" =>
+      return (state, .object #[("captures", .string (toString state.captures.entries.size)),
+        ("views", .string (toString state.presentation.presentedViews.size))])
+  | _ => throw "Unknown browser control kind"
+
 def programTransitionDescription
     (settings : ProgramSettings effects Scope Input State Snapshot Msg Output) :
     LeanWasm.Application.Description
@@ -500,6 +572,7 @@ def programTransitionDescription
     match state.presentation.encoded with
     | some value => pure value
     | none => throw "The current browser view has not been encoded"
+  control := control settings
   query := fun state value => do
     let selection ← decodeImmediateSelection value.encode
     let presented ← state.presentation.presented selection.generation

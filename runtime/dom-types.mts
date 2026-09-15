@@ -64,6 +64,7 @@ export interface EventPolicy {
   propagation?: "normal" | "stop" | "stopImmediate";
 }
 export interface ImmediateRequest {
+  release?(): void;
   operation: ImmediateOperation;
   outcome(result: Outcome<string, ImmediateError>): unknown;
 }
@@ -126,11 +127,12 @@ export interface ElementView extends ElementFields {
 }
 export interface ForeignHandler {
   (value: unknown): unknown;
-  capture?(): (value: unknown) => unknown;
+  capture?(): ((value: unknown) => unknown) & {release?(): void};
 }
 
 export type HostView =
   | (BaseView & { kind: "text"; value: string })
+  | (BaseView & { kind: "located"; view: HostView })
   | ElementView
   | (BaseView & { kind: "fragment"; children?: readonly HostView[] })
   | (BaseView & { kind: "conditional"; identity: string; condition: boolean; whenTrue: HostView; whenFalse: HostView })
@@ -143,7 +145,7 @@ export interface ForeignContext {
   owner: Owner | null | undefined;
   onCleanup(cleanup: () => unknown): () => unknown;
   emit(message: unknown): boolean;
-  capture(): (message: unknown) => boolean;
+  capture(): ((message: unknown) => boolean) & {release?(): void};
   isLive(): boolean;
 }
 export interface ForeignAdapter<Handle = unknown, Props = unknown> {

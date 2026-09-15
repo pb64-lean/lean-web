@@ -1,5 +1,6 @@
 import type { ControlObservation, EventSnapshot, FormInput, HostView, ImmediateRequest } from "./dom-types.mjs";
 import type { ImmediateOperation } from "./immediate.mjs";
+import {BindingCaptureError, type BindingCapture} from "./binding-captures.mjs";
 import { eventReads } from "./event-snapshot.mjs";
 
 export type WasmBindingSender = (input: string) => unknown | PromiseLike<unknown>;
@@ -7,6 +8,7 @@ export type WasmBindingSender = (input: string) => unknown | PromiseLike<unknown
 export interface WasmViewOptions {
   onError?(error: unknown): unknown;
   captureSender?(): WasmBindingSender;
+  captureBinding?(binding: string, once: boolean): BindingCapture;
   selectImmediate?(binding: string, snapshot: EventSnapshot): unknown;
 }
 
@@ -369,8 +371,14 @@ export function createWasmViewDecoder(send: WasmBindingSender, options: WasmView
         deliver("foreign", binding, value);
         return null;
       }, {capture() {
+        const retained = options.captureBinding?.(binding, false);
         const captured = options.captureSender?.() ?? send;
-        return (value: unknown) => { deliver("foreign", binding, value, captured); return null; };
+        const emit = (value: unknown) => {
+          if (retained) void retained.send({kind: "foreign", binding, payload: value}).catch(report);
+          else deliver("foreign", binding, value, captured);
+          return null;
+        };
+        return Object.assign(emit, {release: () => retained?.release()});
       }});
       return {...fields, handler} as unknown as HostView;
     }
@@ -400,14 +408,25 @@ export function createWasmViewDecoder(send: WasmBindingSender, options: WasmView
         if (selected === null) return null;
         const operation = object(selected, "Immediate callback operation");
         text(operation.kind, "Immediate callback operation kind");
+        let retained: BindingCapture | undefined;
+        try {retained = options.captureBinding?.(binding, true);}
+        catch (error) {
+          if (!(error instanceof BindingCaptureError)) throw error;
+          report(error);
+          return null;
+        }
         return {
+          release: () => retained?.release(),
           operation: operation as unknown as ImmediateOperation,
           outcome(result) {
-            deliver(callback ? "immediateCallback" : "immediate", binding, {
+            const payload = {
               ...(callback ? {} : {rule: String(rule)}), event: eventPayload(snapshot), outcome: result.ok
                 ? { ok: true, value: result.value }
                 : { ok: false, error: result.error.kind, message: result.error.message },
-            }, captured);
+            };
+            const kind = callback ? "immediateCallback" : "immediate";
+            if (retained) return retained.send({kind, binding, payload}).catch(report);
+            deliver(kind, binding, payload, captured);
             return null;
           },
         };
