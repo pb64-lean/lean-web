@@ -63,6 +63,34 @@ private def mainTests : IO Unit := do
     "grid-template-columns:repeat(4, 1fr);"
   assertCss "bounded tracks" (gridTemplateColumns (tracks #[minmax (px 0) (fr 1)]))
     "grid-template-columns:minmax(0px, 1fr);"
+  assertCss "named grid tracks" (gridTemplateColumns (.concat #[
+      .lineNames #["content-start", "sidebar-end"], tracks #[fr 1], .lineNames #["content-end"]]))
+    "grid-template-columns:[content-start sidebar-end] 1fr [content-end];"
+  assertCss "named repeated tracks" (gridTemplateRows (.concat #[
+      tracks #[px 20], (Tracks.concat #[.lineNames #["row"], tracks #[fr 1], .lineNames #["end"]]).repeated 2]))
+    "grid-template-rows:20px repeat(2, [row] 1fr [end]);"
+  assertCss "named subgrid" (gridTemplateColumns (.concat #[
+      .subgrid, .lineNames #["start"], .lineNames #[], .lineNames #["end"]]))
+    "grid-template-columns:subgrid [start] [] [end];"
+  assertCss "repeated subgrid names" (gridTemplateRows (.concat #[
+      .subgrid, (Tracks.lineNames #["row"]).repeated 3]))
+    "grid-template-rows:subgrid repeat(3, [row]);"
+  assertCss "escaped grid line name" (gridTemplateColumns (.concat #[
+      .lineNames #["content]end"], tracks #[fr 1]]))
+    "grid-template-columns:[content\\]end] 1fr;"
+  assertCss "bracket extension value" (extension "grid-template-columns"
+      (.space [.brackets [.ident "start"], (fr 1).value, .brackets [.ident "end"]]))
+    "grid-template-columns:[start] 1fr [end];"
+  assertInvalid "reserved repeated track name" (gridTemplateColumns (.concat #[
+    tracks #[fr 1], (Tracks.concat #[.lineNames #["SPAN"], tracks #[fr 1]]).repeated 2]))
+  assertInvalid "reserved default track name" (gridTemplateColumns (.concat #[
+    .lineNames #["default"], tracks #[fr 1]]))
+  assertInvalid "empty track line name" (gridTemplateColumns (.concat #[
+    .lineNames #[""], tracks #[fr 1]]))
+  assertInvalid "negative named track" (gridTemplateColumns (.concat #[
+    .lineNames #["start"], tracks #[fr (-1)]]))
+  assertInvalid "zero subgrid name repetition" (gridTemplateColumns (.concat #[
+    .subgrid, (Tracks.lineNames #["row"]).repeated 0]))
   assertCss "transform functions" (transform #[.skewY (deg (-21)), .translateX (percent (-50))])
     "transform:skewY(-21deg) translateX(-50%);"
   assertCss "empty transforms" (transform #[]) "transform:none;"
@@ -112,6 +140,7 @@ private def mainTests : IO Unit := do
   assertInvalid "zero grid line" (gridColumnStart 0)
   assertInvalid "zero grid span" (gridRow (.span 0))
   assertInvalid "reserved grid line name" (gridColumnStart (.named "auto"))
+  assertInvalid "reserved default placement name" (gridColumnStart (.named "default"))
   assertCss "SVG pointer hit behavior" (pointerEvents .visiblePainted) "pointer-events:visiblePainted;"
   assertInvalid "negative duration" (animationDuration (seconds (-1)))
   assertInvalid "invalid easing" (transitionTimingFunction (.cubicBezier (-1) 0 1 1))

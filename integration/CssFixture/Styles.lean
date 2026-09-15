@@ -10,6 +10,8 @@ private def registered : Variable Color := .named "--registered-color"
 private def byId (name : String) : Selector := .id (.named name)
 
 def styles : Stylesheet := [
+  .page [{ pseudos := [.first] }] [marginTop (px 12)],
+  .page [{ name := some "chapter", pseudos := [.left] }] [marginLeft (px 24)],
   rule (.pseudo "root") [customProperty accent.name (hexColor "25816d")],
   rule (.type "body") [margin (all (px 0))],
   .layerOrder ["foundation", "theme"],
@@ -26,6 +28,30 @@ def styles : Stylesheet := [
     extension "display" (.ident "unsupported-layout-value"),
     width (px 320), gap (px 10),
     gridTemplateColumns (repeatTracks 2 #[fr 1])
+  ],
+  rule (byId "named-grid") [
+    display .grid, width (px 320), gap (px 10),
+    gridTemplateColumns (.concat #[.lineNames #["content-start"],
+      tracks #[px 80], .lineNames #["middle"], tracks #[fr 1], .lineNames #["content-end"]])
+  ],
+  rule (byId "named-grid-child") [
+    gridColumn (.between (.named "middle") (.named "content-end")), height (px 10)
+  ],
+  rule (byId "named-subgrid") [
+    display .grid, gridColumn (.between (.named "content-start") (.named "content-end")),
+    gridTemplateColumns (.concat #[.subgrid, .lineNames #["local-start"],
+      .lineNames #[], .lineNames #["local-end"]])
+  ],
+  rule (byId "named-subgrid-child") [
+    gridColumn (.between (.named "middle") (.named "local-end")), height (px 10)
+  ],
+  rule (byId "named-repeat") [
+    display .grid, width (px 320), gap (px 10),
+    gridTemplateColumns ((Tracks.concat #[.lineNames #["column"], tracks #[fr 1],
+      .lineNames #["column-end"]]).repeated 2)
+  ],
+  rule (byId "named-repeat-child") [
+    gridColumn (.between (.namedIndex "column" 2) (.namedIndex "column-end" 2)), height (px 10)
   ],
   rule (byId "ordering") [
     padding (all (px 10)), paddingLeft (px 3),

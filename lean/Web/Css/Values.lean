@@ -128,6 +128,7 @@ inductive Value where
   | comma (values : List Value)
   | slash (left right : Value)
   | group (value : Value)
+  | brackets (values : List Value)
   | binary (operator : Arithmetic) (left right : Value)
   | rgba (red green blue : Nat) (alpha : Decimal)
   | hexColor (digits : String)
@@ -163,6 +164,8 @@ def Value.render (value : Value) (resolve : AssetResolver := noAssets) : Except 
       return String.intercalate ", " values
   | .slash left right => return (← left.render resolve) ++ " / " ++ (← right.render resolve)
   | .group value => return "(" ++ (← value.render resolve) ++ ")"
+  | .brackets values =>
+      return "[" ++ String.intercalate " " (← values.mapM fun child => child.render resolve) ++ "]"
   | .binary operator left right =>
       let operator := match operator with
         | .add => " + " | .subtract => " - " | .multiply => " * " | .divide => " / "
@@ -190,7 +193,7 @@ instance : Repr Value where
 
 def Value.assets : Value → List AssetId
   | .asset id => [id]
-  | .function _ values | .space values | .comma values => values.flatMap assets
+  | .function _ values | .space values | .comma values | .brackets values => values.flatMap assets
   | .slash left right | .binary _ left right => assets left ++ assets right
   | .group value => assets value
   | .customProperty _ (some value) => assets value

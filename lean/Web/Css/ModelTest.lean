@@ -80,6 +80,13 @@ def main : IO Unit := do
   expect (Rule.atRuleStatement "namespace"
       [.ident "svg", .url "https://www.w3.org/2000/svg"]).render
     "@namespace svg url(\"https://www.w3.org/2000/svg\");"
+  expect (Rule.page [] [extension "size" (.ident "a4")]).render "@page{size:a4;}"
+  expect (Rule.page [{ pseudos := [.first] }, { name := some "chapter", pseudos := [.left] }]
+      [marginTop (px 12)] [{ box := .bottomCenter, declarations := [Web.Css.content "Page"] }]).render
+    "@page :first,chapter:left{margin-top:12px;@bottom-center{content:\"Page\";}}"
+  expect (Rule.page [{ name := some "unsafe:first", pseudos := [.right, .blank] }] []).render
+    "@page unsafe\\:first:right:blank{}"
+  rejected (Rule.page [{}] []).render
   expect (Rule.atRuleDeclarations "page" [.ident "chapter"] [extension "size" (.ident "a4")]).render
     "@page chapter{size:a4;}"
   expect (Rule.atRuleRules "future-layout" [.ident "compact"]
@@ -116,6 +123,8 @@ def main : IO Unit := do
   }).render "@property --angles{syntax:\"<angle>#\";inherits:false;initial-value:90deg, 1turn;}"
   let registration (grammar : PropertySyntax) (value : Value) :=
     Rule.property { name := .named "--value", grammar, inherits := false, initialValue := some value }
+  expect (registration .universal (.brackets [.ident "start", .brackets []])).render
+    "@property --value{syntax:\"*\";inherits:false;initial-value:[start []];}"
   expect (registration .length ((px 3).scale 2).value).render
     "@property --value{syntax:\"<length>\";inherits:false;initial-value:calc((3px * 2));}"
   expect (registration .length ((px 12).divide 3).value).render

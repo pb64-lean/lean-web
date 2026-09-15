@@ -512,6 +512,7 @@ private def independentValueCore (fuel : Nat) (value : Value) : Bool :=
       | .customProperty _ _ => false
       | .function _ values | .space values | .comma values =>
           !values.isEmpty && values.all (independentValueCore fuel)
+      | .brackets values => values.all (independentValueCore fuel)
       | .slash left right | .binary _ left right =>
           independentValueCore fuel left && independentValueCore fuel right
       | .group value => independentValueCore fuel value
@@ -806,6 +807,45 @@ def FontFace.render (face : FontFace) (resolve : AssetResolver := noAssets) : Ex
     ";font-display:" ++ face.display.render ++ ";" ++ weight ++
     (if face.italic then "font-style:italic;" else "") ++ "}"
 
+inductive PagePseudo where
+  | first | left | right | blank
+  deriving DecidableEq, Repr
+
+def PagePseudo.render : PagePseudo → String
+  | .first => ":first" | .left => ":left" | .right => ":right" | .blank => ":blank"
+
+structure PageSelector where
+  name : Option String := none
+  pseudos : List PagePseudo := []
+  deriving Repr
+
+def PageSelector.render (selector : PageSelector) : Except String String := do
+  let name ← match selector.name with
+    | none => pure ""
+    | some name => identifier name
+  if name.isEmpty && selector.pseudos.isEmpty then throw "A page selector needs a name or pseudo-class"
+  return name ++ String.join (selector.pseudos.map PagePseudo.render)
+
+inductive PageMarginBox where
+  | topLeftCorner | topLeft | topCenter | topRight | topRightCorner
+  | rightTop | rightMiddle | rightBottom
+  | bottomRightCorner | bottomRight | bottomCenter | bottomLeft | bottomLeftCorner
+  | leftBottom | leftMiddle | leftTop
+  deriving DecidableEq, Repr
+
+def PageMarginBox.render : PageMarginBox → String
+  | .topLeftCorner => "top-left-corner" | .topLeft => "top-left" | .topCenter => "top-center"
+  | .topRight => "top-right" | .topRightCorner => "top-right-corner"
+  | .rightTop => "right-top" | .rightMiddle => "right-middle" | .rightBottom => "right-bottom"
+  | .bottomRightCorner => "bottom-right-corner" | .bottomRight => "bottom-right"
+  | .bottomCenter => "bottom-center" | .bottomLeft => "bottom-left" | .bottomLeftCorner => "bottom-left-corner"
+  | .leftBottom => "left-bottom" | .leftMiddle => "left-middle" | .leftTop => "left-top"
+
+structure PageMargin where
+  box : PageMarginBox
+  declarations : List Declaration
+  deriving Repr
+
 inductive Rule where
   | style (selectors : List Selector) (declarations : List Declaration)
   | media (condition : MediaQuery) (rules : List Rule)
@@ -818,6 +858,7 @@ inductive Rule where
   | scope (boundary : Scope) (rules : List Rule)
   | property (registration : RegisteredProperty)
   | startingStyle (rules : List Rule)
+  | page (selectors : List PageSelector) (declarations : List Declaration) (margins : List PageMargin := [])
   | atRuleStatement (name : String) (prelude : List Value)
   | atRuleDeclarations (name : String) (prelude : List Value) (values : List Declaration)
   | atRuleRules (name : String) (prelude : List Value) (rules : List Rule)
@@ -880,6 +921,12 @@ def Rule.render (rule : Rule) (resolve : AssetResolver := noAssets) : Except Str
   | .startingStyle rules =>
       return "@starting-style{" ++
         String.join (← rules.mapM fun child => child.render resolve) ++ "}"
+  | .page selectors values margins =>
+      let selector ← if selectors.isEmpty then pure "" else
+        pure (" " ++ String.intercalate "," (← selectors.mapM PageSelector.render))
+      let marginRules ← margins.mapM fun margin => do
+        return "@" ++ margin.box.render ++ "{" ++ (← declarations margin.declarations resolve) ++ "}"
+      return "@page" ++ selector ++ "{" ++ (← declarations values resolve) ++ String.join marginRules ++ "}"
   | .atRuleStatement name prelude =>
       return "@" ++ (← identifier name) ++ (← atRulePrelude prelude resolve) ++ ";"
   | .atRuleDeclarations name prelude values =>

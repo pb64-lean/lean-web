@@ -28,6 +28,10 @@ def main : IO Unit := do
   rendered (.url "images/a\"b.png") "url(\"images/a\\\"b.png\")"
   rendered (.space [.ident "a", .ident "b"]) "a b"
   rendered (.comma [.ident "a", .ident "b"]) "a, b"
+  rendered (.brackets [.ident "content-start", .ident "sidebar-end"]) "[content-start sidebar-end]"
+  rendered (.brackets []) "[]"
+  rendered (.brackets [.ident "a]b", .string "c]d", .brackets [.number 2]]) "[a\\]b \"c]d\" [2]]"
+  rendered (.ident "[content-start]") "\\[content-start\\]"
   rendered (-(px 2)).value "-2px"
   rendered (-(percent 5)).value "-5%"
   rendered ((-1 : Number).value) "-1"
@@ -50,7 +54,8 @@ def main : IO Unit := do
   for bad in [Value.dimension 1 "px;", .space [], .comma [], .string "\x00",
       .rgba 256 0 0 1, .rgba 0 0 0 (-0.1), .rgba 0 0 0 1.1,
       .hexColor "#ffffff", .hexColor "fffff", .hexColor "zzzzzz",
-      .customProperty (.named "accent") none] do
+      .customProperty (.named "accent") none, .brackets [.ident ""],
+      .brackets [.dimension 1 "px;"]] do
     ensure (!bad.validate.isOk) "Invalid CSS value accepted"
   let accent : Variable Color := .named "--accent"
   rendered (accent.reference (some red)).value "var(--accent, rgba(255, 0, 0, 1))"
@@ -61,3 +66,7 @@ def main : IO Unit := do
   let nested := Value.function "image-set" [.space [image, .dimension 1 "x"],
     .customProperty (.named "--fallback") (some (.asset (.named "fallback")))]
   ensure (nested.assets.map AssetId.name == ["hero", "fallback"]) "Nested assets were omitted"
+  let bracketed := Value.brackets [image, .brackets [.asset (.named "fallback")]]
+  ensure (bracketed.assets.map AssetId.name == ["hero", "fallback"]) "Bracketed assets were omitted"
+  ensure ((bracketed.render (fun name => pure ("/" ++ name.name))).toOption ==
+    some "[url(\"/hero\") [url(\"/fallback\")]]") "Bracketed asset resolution failed"

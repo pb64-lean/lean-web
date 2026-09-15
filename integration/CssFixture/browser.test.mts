@@ -30,9 +30,18 @@ for (const engine of ["chromium", "firefox", "webkit"] as const) {
       });
       const values = await page.evaluate(() => {
         const css = (selector: string) => getComputedStyle(document.querySelector(selector)!);
+        const placement = (parent: string, child: string) => {
+          const outer = document.querySelector(parent)!.getBoundingClientRect();
+          const inner = document.querySelector(child)!.getBoundingClientRect();
+          return [inner.left - outer.left, inner.width];
+        };
         const first = document.querySelector("[data-state]");
         return {
           grid: [css("#grid").display, css("#grid").gridTemplateColumns, css("#grid").minHeight],
+          namedGrid: placement("#named-grid", "#named-grid-child"),
+          namedSubgrid: placement("#named-grid", "#named-subgrid-child"),
+          subgridColumns: css("#named-subgrid").gridTemplateColumns,
+          namedRepeat: placement("#named-repeat", "#named-repeat-child"),
           first: [getComputedStyle(first!).color, getComputedStyle(first!).padding, getComputedStyle(first!).backgroundColor],
           secondWeight: css("#grid > :last-child").fontWeight,
           order: [css("#ordering").color, css("#ordering").paddingTop, css("#ordering").paddingRight, css("#ordering").paddingLeft],
@@ -65,10 +74,24 @@ for (const engine of ["chromium", "firefox", "webkit"] as const) {
           scrollMargin: css("#insets").scrollMarginTop,
           part: getComputedStyle(document.querySelector("#part-host")!.shadowRoot!.querySelector("span")!).color,
           startingAnimations: document.querySelector("#starting-style")!.getAnimations().length,
+          pages: [...document.styleSheets].flatMap(sheet => [...sheet.cssRules]
+            .filter(rule => rule instanceof CSSPageRule).map(rule => ({
+              selector: (rule as CSSPageRule).selectorText,
+              top: (rule as CSSPageRule).style.marginTop,
+              left: (rule as CSSPageRule).style.marginLeft,
+            }))),
           rules: [...document.styleSheets].flatMap(sheet => [...sheet.cssRules].map(rule => rule.constructor.name)),
         };
       });
+      assert.deepEqual(values.pages, [
+        { selector: ":first", top: "12px", left: "" },
+        { selector: "chapter:left", top: "", left: "24px" },
+      ]);
       assert.deepEqual(values.grid, ["grid", "155px 155px", "40px"]);
+      assert.deepEqual(values.namedGrid, [90, 230]);
+      assert.deepEqual(values.namedSubgrid, [90, 230]);
+      assert.match(values.subgridColumns, /^subgrid \[local-start\] \[\] \[local-end\]$/);
+      assert.deepEqual(values.namedRepeat, [165, 155]);
       assert.deepEqual(values.first, ["rgb(37, 129, 109)", "4px", "rgb(232, 240, 229)"]);
       assert.equal(values.secondWeight, "700");
       assert.deepEqual(values.order, ["rgb(255, 0, 0)", "12px", "14px", "7px"]);
@@ -125,6 +148,9 @@ test("stylesheet output retains fallback declarations and escapes CSS tokens", a
   assert.match(css, /display:block;display:grid;display:unsupported-layout-value;/);
   assert.match(css, /\.\\31 \\:card/);
   assert.match(css, /hello\\";color:red/);
+  assert.ok(css.includes("grid-template-columns:[content-start] 80px [middle] 1fr [content-end];"));
+  assert.ok(css.includes("grid-template-columns:subgrid [local-start] [] [local-end];"));
+  assert.ok(css.includes("grid-template-columns:repeat(2, [column] 1fr [column-end]);"));
   const nested = await readFile(new URL("./nested/styles.css", import.meta.url), "utf8");
   assert.ok(css.includes('url("styles.assets/asset-0.svg")'));
   assert.ok(nested.includes('url("styles.assets/asset-0.svg")'));

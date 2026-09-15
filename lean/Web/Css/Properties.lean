@@ -65,7 +65,8 @@ private def checkedProperty [ToValue α] (name : String) (check : α → List St
 
 private def nonnegativeLiterals : Value → Bool
   | .number value | .dimension value _ | .percentage value => value.nonnegative
-  | .space values | .comma values => values.attach.all fun value => nonnegativeLiterals value.val
+  | .space values | .comma values | .brackets values =>
+      values.attach.all fun value => nonnegativeLiterals value.val
   | .function name values =>
       if ["repeat", "minmax", "fit-content"].contains name then
         values.attach.all fun value => nonnegativeLiterals value.val
@@ -998,12 +999,27 @@ structure Tracks where
   errors : List String := []
   deriving Repr
 
+private def checkGridName (name : String) : List String :=
+  if ["auto", "span", "initial", "inherit", "unset", "revert", "revert-layer", "default"].contains name.toLower then
+    ["Reserved grid line name"]
+  else []
+
 instance : ToValue Tracks := ⟨Tracks.value⟩
 instance : FromValue Tracks := ⟨fun value => ⟨value, []⟩⟩
+
+def Tracks.lineNames (names : Array String) : Tracks :=
+  ⟨.brackets (names.toList.map Value.ident), names.toList.flatMap checkGridName⟩
+
+def Tracks.concat (parts : Array Tracks) : Tracks :=
+  ⟨.space (parts.toList.map Tracks.value), parts.toList.flatMap Tracks.errors⟩
+
+def Tracks.repeated (body : Tracks) (count : Nat) : Tracks :=
+  ⟨.function "repeat" [.number ⟨Int.ofNat count, 0⟩, body.value],
+    body.errors ++ if count == 0 then ["Track repetition count must be positive"] else []⟩
+
 def tracks (values : Array GridTrack) : Tracks := ⟨.space (values.toList.map GridTrack.value), []⟩
 def repeatTracks (count : Nat) (values : Array GridTrack) : Tracks :=
-  ⟨.function "repeat" [.number ⟨Int.ofNat count, 0⟩, .space (values.toList.map GridTrack.value)],
-    if count == 0 then ["Track repetition count must be positive"] else []⟩
+  (tracks values).repeated count
 def autoFillTracks (minimum : LengthPercentage) (maximum : GridBreadth) : Tracks :=
   ⟨.function "repeat" [.ident "auto-fill", (minmax minimum maximum).value], []⟩
 def autoFitTracks (minimum : LengthPercentage) (maximum : GridBreadth) : Tracks :=
@@ -1724,11 +1740,6 @@ instance : ToValue GridLine := ⟨fun line => match line with
   | .namedIndex name index => .space [.ident name, .number ⟨index, 0⟩]
   | .span count name => .space ([.ident "span", .number ⟨Int.ofNat count, 0⟩] ++
       name.toList.map Value.ident)⟩
-
-private def checkGridName (name : String) : List String :=
-  if ["auto", "span", "initial", "inherit", "unset", "revert", "revert-layer"].contains name.toLower then
-    ["Reserved grid line name"]
-  else []
 
 private def checkGridLine : GridLine → List String
   | .auto => []
