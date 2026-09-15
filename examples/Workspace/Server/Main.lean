@@ -43,8 +43,8 @@ private def run (arguments : List String) : IO Unit := do
         | [] => throw <| IO.userError "Unable to resolve listen address"
   let interrupt ← Signal.Waiter.mk .sigint false
   let terminate ← Signal.Waiter.mk .sigterm false
-  discard <| interrupt.wait
-  discard <| terminate.wait
+  let interruptTask ← interrupt.wait
+  let terminateTask ← terminate.wait
   try
     let running ← start ⟨options.site⟩ ⟨options.dataFile⟩ address
     try
@@ -55,7 +55,8 @@ private def run (arguments : List String) : IO Unit := do
       let output ← IO.getStdout
       output.putStrLn message
       output.flush
-      (Selectable.one #[.case interrupt.selector (fun _ => pure ()), .case terminate.selector (fun _ => pure ())]).block
+      (Selectable.one #[.case (Web.Server.Native.taskSelector interruptTask) (fun _ => pure ()),
+        .case (Web.Server.Native.taskSelector terminateTask) (fun _ => pure ())]).block
     finally running.close
   finally
     interrupt.stop

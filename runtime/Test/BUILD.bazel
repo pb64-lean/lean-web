@@ -1,3 +1,4 @@
+load("@aspect_rules_js//js:defs.bzl", "js_test")
 load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
 load("//bazel/lean_web:defs.bzl", "browser_test")
 
@@ -40,6 +41,24 @@ ts_project(
         ":browser",
         "//:node_modules/@types/node",
     ],
+)
+
+ts_project(
+    name = "preview_test_ts",
+    testonly = True,
+    srcs = ["preview.test.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [":preview", "//:node_modules/@types/node"],
+)
+
+js_test(
+    name = "preview_test",
+    size = "medium",
+    entry_point = "preview.test.mjs",
+    data = [":preview_test_ts", ":preview"],
 )
 
 browser_test(

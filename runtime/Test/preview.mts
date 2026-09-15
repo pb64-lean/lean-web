@@ -14,6 +14,8 @@ export async function serveStatic(directory: string | URL, { args = [] }: { args
   const path = directory instanceof URL ? fileURLToPath(directory) : directory;
   const child = spawn(binary, [path, "0", ...args], { stdio: ["ignore", "pipe", "pipe"] });
   let errors = "";
+  let stopping = false;
+  let unexpectedExit: Error | undefined;
   child.stderr.on("data", chunk => { errors = (errors + chunk).slice(-16384); });
   const reader = createInterface({ input: child.stdout });
   let resolveReady!: (value: { url: string; port: number }) => void;
@@ -28,17 +30,28 @@ export async function serveStatic(directory: string | URL, { args = [] }: { args
   });
   child.once("error", rejectReady);
   const exit = new Promise<Exit>(resolve => child.once("close", (code, signal) => {
-    rejectReady(new Error(errors || `Native preview exited ${code ?? signal}`));
+    const error = new Error(`Native preview exited ${code ?? signal}${errors ? ": " + errors : ""}`);
+    if (!stopping) unexpectedExit = error;
+    rejectReady(error);
     resolve({ code, signal, stderr: errors });
   }));
   let closing: Promise<Exit> | undefined;
   const close = () => closing ??= (async () => {
-    if (child.exitCode === null && child.signalCode === null) child.kill("SIGTERM");
+    const running = child.exitCode === null && child.signalCode === null;
+    stopping = true;
+    if (running) child.kill("SIGTERM");
     const timer = setTimeout(() => child.kill("SIGKILL"), 3000);
-    try { return await exit; } finally { clearTimeout(timer); reader.close(); }
+    try {
+      const result = await exit;
+      if (unexpectedExit) throw unexpectedExit;
+      if (!running || result.code !== 0) {
+        throw new Error(`Native preview exited ${result.code ?? result.signal}${result.stderr ? ": " + result.stderr : ""}`);
+      }
+      return result;
+    } finally { clearTimeout(timer); reader.close(); }
   })();
   const timer = setTimeout(() => rejectReady(new Error("Native preview startup timeout")), 10000);
-  try { return { ...await ready, exited: exit, close }; }
-  catch (error) { await close(); throw error; }
+  try { return { ...await ready, pid: child.pid!, exited: exit, close }; }
+  catch (error) { await close().catch(() => {}); throw error; }
   finally { clearTimeout(timer); }
 }

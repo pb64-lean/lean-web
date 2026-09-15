@@ -52,12 +52,16 @@ private def run (arguments : List String) : IO Unit := do
       | none => throw <| IO.userError "Expected numeric IP address"
   let host := if options.host.contains ':' then "[" ++ options.host ++ "]" else options.host
   let site ← Site.load ⟨directory⟩ options.site
-  let handler : Handler := fun _ _ request =>
-    pure (.ok (.full ((site.respond request).getD { status := 404 })))
+  let handler : Handler := fun _ _ request => do
+    return .ok ((← site.respond request).getD (.full {
+      status := 404
+      headers := [("content-type", "text/plain; charset=utf-8")]
+      body := "Not found\n".toUTF8
+    }))
   let interrupt ← Signal.Waiter.mk .sigint false
   let terminate ← Signal.Waiter.mk .sigterm false
-  discard <| interrupt.wait
-  discard <| terminate.wait
+  let interruptTask ← interrupt.wait
+  let terminateTask ← terminate.wait
   try
     let server ← (serve address handler {
       limits := options.site.limits
@@ -66,8 +70,8 @@ private def run (arguments : List String) : IO Unit := do
       let output ← IO.getStdout
       output.putStrLn ("http://" ++ host ++ ":" ++ toString server.address.port.toNat)
       output.flush
-      (Selectable.one #[.case interrupt.selector (fun _ => pure ()),
-        .case terminate.selector (fun _ => pure ())]).block
+      (Selectable.one #[.case (taskSelector interruptTask) (fun _ => pure ()),
+        .case (taskSelector terminateTask) (fun _ => pure ())]).block
     finally server.stopAndWait.block
   finally
     interrupt.stop
