@@ -33,7 +33,7 @@ async function pixels(page: Page, box: {x: number; y: number; width: number; hei
 
 test("generated Stop view has exact pixels and click targets in the restricted Chromium profile", async () => {
   const server = await serveFiles(new URL("../../", import.meta.url), {
-    csp: "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'",
+    csp: "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'",
   });
   const browser = await tools.chromium.launch({ headless: true, args: ["--disable-gpu", "--force-color-profile=srgb"] });
   const result = { browser: browser.version(), platform: platform(), kernel: release(), arch: arch(),
@@ -46,8 +46,10 @@ test("generated Stop view has exact pixels and click targets in the restricted C
         const page = await context.newPage();
         const errors: string[] = [];
         page.on("pageerror", error => errors.push(error.message));
+        page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
         await page.goto(server.url + "/integration/VisualFixture/");
         await page.locator("button").waitFor();
+        assert.equal(await page.locator("[style]").count(), 0);
         await page.evaluate(pattern => {
           if (pattern) document.getElementById("below")!.style.background = "repeating-linear-gradient(45deg,red 0px,red 4px,blue 4px,blue 8px)";
         }, pattern);

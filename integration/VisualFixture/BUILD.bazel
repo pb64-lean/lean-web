@@ -1,13 +1,20 @@
 load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
 load("@rules_lean//lean:defs.bzl", "lean_library")
-load("//bazel/lean_web:defs.bzl", "browser_test", "lean_js_module")
+load("//bazel/lean_web:defs.bzl", "browser_test", "lean_js_module", "lean_stylesheet")
 
 lean_library(
     name = "Program",
     visibility = ["//:__pkg__"],
     srcs = ["Program.lean"],
     strip_module_prefix = "integration",
-    deps = ["//lean/Web/IR/Visual"],
+    deps = ["//lean/Web/IR/Visual", "//lean/Web/Css:Model"],
+)
+
+lean_stylesheet(
+    name = "styles",
+    imports = ["VisualFixture.Program"],
+    declaration = "Web.Integration.VisualFixture.styles",
+    deps = [":Program"],
 )
 
 lean_js_module(
@@ -28,6 +35,7 @@ browser_test(
         "main.mjs",
         ":browser_test_ts",
         ":program",
+        ":styles",
         "//runtime:browser",
         "//runtime/Test:browser.mjs",
     ],

@@ -6,7 +6,7 @@ lean_library(
     name = "Visual",
     srcs = ["Model.lean", "ModelTheorems.lean"],
     strip_module_prefix = "lean/Web",
-    deps = ["//lean/Web/IR"],
+    deps = ["//lean/Web/IR", "//lean/Web/Css:Model"],
 )
 
 lean_test(
