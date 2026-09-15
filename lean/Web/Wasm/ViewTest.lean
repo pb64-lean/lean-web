@@ -6,6 +6,7 @@ namespace Web.Wasm.Test
 inductive Msg where
   | pressed
   | edited (value : String)
+  | immediate (value : String)
   deriving BEq, Repr
 
 private def attr (name value : String) : Html.Attribute := .text ⟨none, name⟩ (some value)
@@ -40,6 +41,36 @@ private def controlInput :=
   "\"checked\":false,\"selectedValues\":[],\"selection\":null,\"composition\":\"inactive\"," ++
   "\"capabilities\":{\"draft\":\"text\",\"selection\":\"utf16\"}}," ++
   "\"inputType\":\"insertText\",\"data\":\"r\"}}"
+
+private def immediateRule : Html.Immediate.Rule Msg :=
+  .make (.writeClipboard
+    (Html.Immediate.Text.literal "clip:" ++ Html.Immediate.Text.field .trusted))
+    (fun result => some (.immediate <| match result with
+      | .ok _ => "ok"
+      | .error (.browser .denied) => "denied"
+      | .error _ => "other")) .trusted
+
+private def immediateView : Html Msg :=
+  .element ⟨.html, "button"⟩ [] [] [{
+    eventType := .click
+    handle := fun _ => none
+    immediate := .rules [
+      { predicate := ⟨[.equals .trusted "false"]⟩
+        operation := .openWindow "/untrusted"
+        success := fun _ => none
+        failure := fun _ _ => none },
+      immediateRule
+    ]
+  }] [.text "Copy"]
+
+private def immediateInput (outcome : String) :=
+  "{\"kind\":\"immediate\",\"binding\":\"root:event:0\",\"payload\":{" ++
+  "\"rule\":\"1\",\"event\":{" ++
+  "\"facts\":{\"trusted\":true,\"cancelable\":true,\"bubbles\":true}," ++
+  "\"modifiers\":{\"altKey\":false,\"controlKey\":false,\"metaKey\":false,\"shiftKey\":false}," ++
+  "\"button\":\"0\",\"key\":\"\",\"code\":\"\",\"repeating\":false,\"composing\":false," ++
+  "\"value\":\"\",\"inputType\":\"\",\"data\":null,\"compositionData\":\"\",\"selection\":null}," ++
+  "\"outcome\":" ++ outcome ++ "}}"
 
 inductive ButtonState where
   | ready
@@ -95,6 +126,26 @@ def run : IO Unit := do
     "Compiled click handler changed its message"
   ensure ((← IO.ofExcept (dispatchBindingHandlers handlers controlInput)) == [.edited "After"])
     "Compiled control handler changed its editing snapshot"
+  let immediateEncoded ← IO.ofExcept (encodeViewText immediateView)
+  ensure ((immediateEncoded.splitOn "writeClipboard").length > 1 &&
+      (immediateEncoded.splitOn "trusted").length > 1)
+    "Encoded view omitted declarative immediate rules"
+  let immediateHandlers := compileBindingHandlers immediateView
+  ensure ((← IO.ofExcept (dispatchBindingHandlers immediateHandlers
+      (immediateInput "{\"ok\":true,\"value\":\"\"}"))) == [.immediate "ok"])
+    "Immediate success did not reach its retained Lean callback"
+  ensure ((← IO.ofExcept (dispatchBindingHandlers immediateHandlers
+      (immediateInput "{\"ok\":false,\"error\":\"denied\",\"message\":\"blocked\"}"))) ==
+      [.immediate "denied"])
+    "Immediate failure did not reach its retained Lean callback"
+  let opaqueView : Html Msg := .element ⟨.html, "button"⟩ [] [] [{
+    eventType := .click
+    handle := fun _ => none
+    immediate := .callback fun _ => none
+  }] []
+  match encodeViewText opaqueView with
+  | .error _ => pure ()
+  | .ok _ => throw (IO.userError "Wasm encoding silently discarded an opaque immediate selector")
 
 end Web.Wasm.Test
 

@@ -52,11 +52,11 @@ def view (rootId : String) (state : Model) : Html Msg :=
   let action (name : String) (value : Action Unit Empty) : Html.EventBinding Msg := {
     eventType := .click
     handle := fun _ => some (.trigger name)
-    immediate := fun _ => some (.make value (result name)) }
+    immediate := .callback fun _ => some (.make value (result name)) }
   let custom (name : String) : Html Msg := button rootId name {
     eventType := .click
     handle := fun _ => some (.trigger name)
-    immediate := fun event => some (extension state name name event) }
+    immediate := .callback fun event => some (extension state name name event) }
   .element ⟨.html, "section"⟩ [] [] [] [
     .element ⟨.html, "output"⟩ [attr "id" (rootId ++ "-log")] [] [] [.text (String.intercalate "|" state.messages)],
     .element ⟨.html, "input"⟩ [attr "id" (rootId ++ "-target")] []

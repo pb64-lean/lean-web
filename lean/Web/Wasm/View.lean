@@ -61,13 +61,73 @@ def bindingControlAddress (path : String) : String := path ++ ":control"
 def bindingFormAddress (path : String) : String := path ++ ":form"
 def bindingChildPath (path : String) (index : Nat) : String := path ++ "/" ++ toString index
 
-private def event (path : String) (index : Nat) (binding : Html.EventBinding Msg) : Value :=
-  .object [field "binding" (.string (bindingEventAddress path index)),
+private def immediateField : Html.Immediate.EventField → String
+  | .trusted => "trusted"
+  | .cancelable => "cancelable"
+  | .bubbles => "bubbles"
+  | .altKey => "altKey"
+  | .controlKey => "controlKey"
+  | .metaKey => "metaKey"
+  | .shiftKey => "shiftKey"
+  | .button => "button"
+  | .key => "key"
+  | .code => "code"
+  | .repeating => "repeating"
+  | .composing => "composing"
+  | .value => "value"
+  | .inputType => "inputType"
+  | .data => "data"
+  | .compositionData => "compositionData"
+  | .selectionStart => "selectionStart"
+  | .selectionStop => "selectionStop"
+  | .selectionDirection => "selectionDirection"
+
+private def immediateText (source : Html.Immediate.Text) : Value :=
+  .array <| source.parts.map fun part => match part with
+    | .literal value => .object [field "kind" (.string "literal"), field "value" (.string value)]
+    | .field eventField => .object [field "kind" (.string "field"),
+        field "field" (.string (immediateField eventField))]
+
+private def immediateTest : Html.Immediate.FieldTest → Value
+  | .equals name value => .object [field "kind" (.string "equals"),
+      field "field" (.string (immediateField name)), field "value" (.string value)]
+  | .differs name value => .object [field "kind" (.string "differs"),
+      field "field" (.string (immediateField name)), field "value" (.string value)]
+  | .present name => .object [field "kind" (.string "present"),
+      field "field" (.string (immediateField name))]
+  | .absent name => .object [field "kind" (.string "absent"),
+      field "field" (.string (immediateField name))]
+
+private def immediateOperation : Html.Immediate.OperationTemplate → Value
+  | .focusCurrent preventScroll => .object [field "kind" (.string "focus"),
+      field "target" (.string "current"), field "value" (.array []),
+      field "preventScroll" (.bool preventScroll)]
+  | .focusId target preventScroll => .object [field "kind" (.string "focus"),
+      field "target" (.string "id"), field "value" (immediateText target),
+      field "preventScroll" (.bool preventScroll)]
+  | .openWindow url => .object [field "kind" (.string "openWindow"),
+      field "value" (immediateText url)]
+  | .writeClipboard text => .object [field "kind" (.string "writeClipboard"),
+      field "value" (immediateText text)]
+  | .extension name arguments => .object [field "kind" (.string "extension"),
+      field "name" (.string name), field "value" (immediateText arguments)]
+
+private def immediateRule (rule : Html.Immediate.Rule Msg) : Value :=
+  .object [field "predicate" (.array (rule.predicate.all.map immediateTest)),
+    field "operation" (immediateOperation rule.operation)]
+
+private def event (path : String) (index : Nat) (binding : Html.EventBinding Msg) :
+    Except String Value := do
+  let immediate ← match binding.immediate with
+    | .none => pure []
+    | .rules rules => pure [field "immediate" (.array (rules.map immediateRule))]
+    | .callback _ => throw "Opaque immediate event selectors cannot be encoded for WebAssembly; use declarative immediate rules"
+  return .object ([field "binding" (.string (bindingEventAddress path index)),
     field "type" (.string (eventName binding.eventType)),
     field "capture" (.bool (binding.policy.phase == .capture)),
     field "passive" (.bool binding.policy.passive),
     field "preventDefault" (.bool binding.policy.preventDefault),
-    field "propagation" (.string (propagation binding.policy.propagation))]
+    field "propagation" (.string (propagation binding.policy.propagation))] ++ immediate)
 
 private def selection (value : Option Forms.Selection) : Value :=
   match value with
@@ -111,11 +171,12 @@ private def encodeAt (path : String) : Html Msg → Except String Value
   | .element name attributes properties events children => do
       let children ← children.attach.mapIdxM fun index child =>
         encodeAt (bindingChildPath path index) child.val
+      let events ← events.attach.mapIdxM fun index binding => event path index binding.val
       return .object [field "kind" (.string "element"), field "tag" (.string name.localName),
         field "namespace" (.string (namespaceUri name.space)),
         field "attributes" (.array (attributes.map encodeAttribute)),
         field "properties" (.object (properties.map property)),
-        field "events" (.array (events.mapIdx (event path))), field "children" (.array children)]
+        field "events" (.array events), field "children" (.array children)]
   | .fragment children => do
       let children ← children.attach.mapIdxM fun index child =>
         encodeAt (bindingChildPath path index) child.val
@@ -200,9 +261,14 @@ def buttonTextAndEvent? (value : Value) : Option (String × String) := do
   let .string label ← valueField? "value" textFields | none
   return (label, binding)
 
+private def immediateEncodable : Html.Immediate.Selector Payload Msg → Prop
+  | .callback _ => False
+  | .none | .rules _ => True
+
 private theorem encodeViewValue_singleButton_valid
     (label : String) (binding : Html.EventBinding Msg)
-    (valid : (Html.element ⟨.html, "button"⟩ [] [] [binding] [.text label]).validate = []) :
+    (valid : (Html.element ⟨.html, "button"⟩ [] [] [binding] [.text label]).validate = [])
+    (encodable : immediateEncodable binding.immediate) :
     (encodeViewValue (Html.element ⟨.html, "button"⟩ [] [] [binding] [.text label])).toOption.bind
       buttonTextAndEvent? = some (label, bindingEventAddress "root" 0) := by
   have mapOk {α β : Type} (f : α → β) (value : α) :
@@ -211,8 +277,9 @@ private theorem encodeViewValue_singleButton_valid
       (Except.ok value : Except String α).toOption = some value := rfl
   have bindSome {α β : Type} (value : α) (next : α → Option β) :
       (some value).bind next = next value := rfl
-  simp [encodeViewValue, valid, encodeAt, event, field, buttonTextAndEvent?, valueField?,
-    List.mapIdxM, List.mapIdxM.go, List.attach, mapOk, toOptionOk, bindSome]
+  cases immediate : binding.immediate <;>
+    simp_all [immediateEncodable, encodeViewValue, encodeAt, event, field,
+      buttonTextAndEvent?, valueField?, List.mapIdxM, List.mapIdxM.go, List.attach]
 
 theorem encodeViewValue_singleButton
     (label : String) (binding : Html.EventBinding Msg) (encoded : Value)
@@ -222,9 +289,20 @@ theorem encodeViewValue_singleButton
   let view := Html.element ⟨.html, "button"⟩ [] [] [binding] [.text label]
   cases valid : view.validate with
   | nil =>
-      have result := encodeViewValue_singleButton_valid label binding valid
-      rw [success] at result
-      exact result
+      cases immediate : binding.immediate with
+      | none | rules =>
+          have result := encodeViewValue_singleButton_valid label binding valid (by
+            simp [immediateEncodable, immediate])
+          rw [success] at result
+          exact result
+      | callback select =>
+          unfold encodeViewValue at success
+          rw [valid] at success
+          dsimp only at success
+          simp only [LawfulMonad.pure_bind] at success
+          simp [encodeAt, event, immediate, List.mapIdxM, List.mapIdxM.go, List.attach] at success
+          change Except.error _ = Except.ok encoded at success
+          contradiction
   | cons issue rest =>
       unfold encodeViewValue at success
       rw [valid] at success

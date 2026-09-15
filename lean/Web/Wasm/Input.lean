@@ -4,8 +4,14 @@ namespace Web.Wasm
 
 open Web.Codec
 
+inductive ImmediateOutcome where
+  | success (value : String)
+  | failure (kind message : String)
+
 inductive BindingInput where
   | event (binding : String) (input : Browser.EventInput)
+  | immediate (binding : String) (rule : Nat) (input : Browser.EventInput)
+      (outcome : ImmediateOutcome)
   | control (binding : String) (input : Forms.Observation)
   | form (binding : String) (input : Forms.FormInput)
 
@@ -158,6 +164,12 @@ private def decodeForm (value : Value) : Except String Forms.FormInput := do
   | "submit" => return .submit ⟨controls, ← decodeSubmitter (← valueField "submitter" values)⟩
   | _ => throw "Unknown form input kind"
 
+private def decodeImmediateOutcome (value : Value) : Except String ImmediateOutcome := do
+  let values ← fields value
+  if ← boolField "ok" values then
+    return .success (← stringField "value" values)
+  return .failure (← stringField "error" values) (← stringField "message" values)
+
 def decodeBindingInput (text : String) : Except String BindingInput := do
   let limits : Codec.Limits := {
     maxDepth := 32
@@ -172,6 +184,11 @@ def decodeBindingInput (text : String) : Except String BindingInput := do
   let payload ← valueField "payload" values
   match ← stringField "kind" values with
   | "event" => return .event binding (← decodeEvent payload)
+  | "immediate" => do
+      let immediate ← fields payload
+      return .immediate binding (← natField "rule" immediate)
+        (← decodeEvent (← valueField "event" immediate))
+        (← decodeImmediateOutcome (← valueField "outcome" immediate))
   | "control" => return .control binding (← decodeObservation payload)
   | "form" => return .form binding (← decodeForm payload)
   | _ => throw "Unknown binding input kind"
@@ -181,6 +198,14 @@ private def ownMessages (path : String) (view : Html Msg) (input : BindingInput)
   | .element _ _ _ events _, .event address payload =>
       events.mapIdx (fun index binding =>
         if bindingEventAddress path index == address then (Browser.eventMessages binding payload).toList else []) |>.flatten
+  | .element _ _ _ events _, .immediate address rule payload outcome =>
+      events.mapIdx (fun index binding =>
+        if bindingEventAddress path index != address then [] else
+          match Browser.eventImmediateAt binding payload rule with
+          | .error _ => []
+          | .ok request => match outcome with
+            | .success value => (request.success value).toList
+            | .failure kind message => (request.failure kind message).toList) |>.flatten
   | .control binding _, .control address payload =>
       if bindingControlAddress path == address then (binding.handle (.observe payload)).toList else []
   | .form binding _, .form address payload =>
@@ -188,7 +213,7 @@ private def ownMessages (path : String) (view : Html Msg) (input : BindingInput)
   | _, _ => []
 
 def BindingInput.address : BindingInput → String
-  | .event address _ | .control address _ | .form address _ => address
+  | .event address _ | .immediate address _ _ _ | .control address _ | .form address _ => address
 
 private def addressWithin (path address : String) : Bool :=
   address == path || address.startsWith (path ++ "/") || address.startsWith (path ++ ":")
@@ -232,15 +257,21 @@ inductive BindingHandler (Msg : Type) where
   | form (address : String) (binding : Html.FormBinding Msg)
 
 private def BindingHandler.messages (handler : BindingHandler Msg)
-    (input : BindingInput) : List Msg :=
+    (input : BindingInput) : Except String (List Msg) :=
   match handler, input with
   | .event expected binding, .event actual payload =>
-      if expected == actual then (Browser.eventMessages binding payload).toList else []
+      pure <| if expected == actual then (Browser.eventMessages binding payload).toList else []
+  | .event expected binding, .immediate actual rule payload outcome => do
+      if expected != actual then return []
+      let request ← Browser.eventImmediateAt binding payload rule
+      return match outcome with
+        | .success value => (request.success value).toList
+        | .failure kind message => (request.failure kind message).toList
   | .control expected binding, .control actual payload =>
-      if expected == actual then (binding.handle (.observe payload)).toList else []
+      pure <| if expected == actual then (binding.handle (.observe payload)).toList else []
   | .form expected binding, .form actual payload =>
-      if expected == actual then (binding.handle payload).toList else []
-  | _, _ => []
+      pure <| if expected == actual then (binding.handle payload).toList else []
+  | _, _ => pure []
 
 private def bindingHandlers (path : String) (view : Html Msg) : List (BindingHandler Msg) :=
   match view with
@@ -283,7 +314,7 @@ def compileBindingHandlers (view : Html Msg) : List (BindingHandler Msg) :=
 def dispatchBindingHandlers (handlers : List (BindingHandler Msg))
     (text : String) : Except String (List Msg) := do
   let input ← decodeBindingInput text
-  return handlers.flatMap (·.messages input)
+  return (← handlers.mapM (·.messages input)).flatten
 
 theorem dispatchBindingInput_singleButton
     (binding : Html.EventBinding Msg) (children : List (Html Msg)) (input : Browser.EventInput)

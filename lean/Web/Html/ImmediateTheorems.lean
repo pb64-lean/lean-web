@@ -19,7 +19,7 @@ end Web.Html.Immediate
 
 namespace Web.Html
 
-theorem map_immediate (binding : EventBinding α) (f : α → β) (payload : binding.eventType.Payload) :
-    (binding.map f).immediate payload = (binding.immediate payload).map (Immediate.Request.map f) := rfl
+theorem map_immediate (binding : EventBinding α) (f : α → β) :
+    (binding.map f).immediate = binding.immediate.map f := rfl
 
 end Web.Html

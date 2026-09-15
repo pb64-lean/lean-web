@@ -89,9 +89,57 @@ private def eventPayload (input : EventInput) : (eventType : Html.EventType) →
 def eventMessages (binding : Html.EventBinding Msg) (input : EventInput) : Array Msg :=
   (binding.handle (eventPayload input binding.eventType)).toArray
 
+private def immediateField (input : EventInput) : Html.Immediate.EventField → Option String
+  | .trusted => some (toString input.facts.trusted)
+  | .cancelable => some (toString input.facts.cancelable)
+  | .bubbles => some (toString input.facts.bubbles)
+  | .altKey => some (toString input.modifiers.altKey)
+  | .controlKey => some (toString input.modifiers.controlKey)
+  | .metaKey => some (toString input.modifiers.metaKey)
+  | .shiftKey => some (toString input.modifiers.shiftKey)
+  | .button => some (toString input.button)
+  | .key => some input.key
+  | .code => some input.code
+  | .repeating => some (toString input.repeating)
+  | .composing => some (toString input.composing)
+  | .value => some input.value
+  | .inputType => some input.inputType
+  | .data => input.data
+  | .compositionData => some input.compositionData
+  | .selectionStart => input.selection.map (toString ·.start.value)
+  | .selectionStop => input.selection.map (toString ·.stop.value)
+  | .selectionDirection => input.selection.map fun selection => match selection.direction with
+      | .forward => "forward"
+      | .backward => "backward"
+      | .none => "none"
+
+private def firstImmediateRule (input : EventInput) :
+    List (Html.Immediate.Rule Msg) → Nat → Option (Nat × Html.Immediate.Rule Msg)
+  | [], _ => none
+  | rule :: rest, index =>
+      if rule.predicate.matches (immediateField input) then some (index, rule)
+      else firstImmediateRule input rest (index + 1)
+
+def eventImmediateRule? (binding : Html.EventBinding Msg) (input : EventInput) :
+    Option (Nat × Html.Immediate.Request Msg) :=
+  match binding.immediate with
+  | .none | .callback _ => none
+  | .rules rules => (firstImmediateRule input rules 0).map fun (index, rule) =>
+      (index, rule.request (immediateField input))
+
 def eventImmediate (binding : Html.EventBinding Msg) (input : EventInput) :
     Array (Html.Immediate.Request Msg) :=
-  (binding.immediate (eventPayload input binding.eventType)).toArray
+  match binding.immediate with
+  | .none => #[]
+  | .callback select => (select (eventPayload input binding.eventType)).toArray
+  | .rules _ => (eventImmediateRule? binding input).map Prod.snd |>.toArray
+
+def eventImmediateAt (binding : Html.EventBinding Msg) (input : EventInput) (index : Nat) :
+    Except String (Html.Immediate.Request Msg) :=
+  match eventImmediateRule? binding input with
+  | some (actual, request) =>
+      if actual == index then .ok request else .error "Immediate event rule does not match the browser selection"
+  | none => .error "Immediate event has no matching declarative rule"
 
 def immediateKind (request : Html.Immediate.Request Msg) : String :=
   match request.operation with

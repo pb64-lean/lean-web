@@ -29,11 +29,23 @@ def main : IO Unit := do
   let binding : EventBinding String := {
     eventType := .click
     handle := fun _ => some "trigger"
-    immediate := fun event => if event.facts.trusted then some request else none }
+    immediate := .callback fun event => if event.facts.trusted then some request else none }
   let mapped := binding.map ("mapped:" ++ ·)
   let payload : ClickData := { facts := { trusted := true }, button := 0 }
   ensure (mapped.handle payload == some "mapped:trigger") "Mapping lost the triggering message"
-  let some chosen := mapped.immediate payload | throw (IO.userError "The action selector lost its event payload")
+  let .callback select := mapped.immediate | throw (IO.userError "Mapping changed the action selector kind")
+  let some chosen := select payload | throw (IO.userError "The action selector lost its event payload")
   ensure (chosen.success "40" == some "mapped:value:41") "Mapping lost the successful outcome"
   ensure (chosen.failure "denied" "" == some "mapped:denied") "Mapping lost the failed outcome"
-  ensure ((mapped.immediate { payload with facts := {} }).isNone) "The selector ignored the event snapshot"
+  ensure ((select { payload with facts := {} }).isNone) "The selector ignored the event snapshot"
+
+  let dynamic := Rule.make (ActionTemplate.writeClipboard
+    (Text.literal "trusted=" ++ Text.field .trusted)) (fun result => some <| match result with
+      | .ok _ => "copied"
+      | .error _ => "copy failed") .trusted
+  let dynamicRequest := dynamic.request fun
+    | .trusted => some "true"
+    | _ => none
+  ensure (dynamicRequest.operation == .writeClipboard "trusted=true")
+    "A declarative action did not preserve its event input"
+  ensure (dynamicRequest.success "" == some "copied") "A declarative action lost its typed result"
