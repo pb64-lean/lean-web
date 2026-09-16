@@ -6,6 +6,7 @@ lean_library(
     name = "Html",
     srcs = [
         "Map.lean",
+        "Layer.lean",
         "Forms.lean",
         "Immediate.lean",
         "Pattern.lean",

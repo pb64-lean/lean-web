@@ -1,6 +1,7 @@
 import Wasm.CapturedBindings
 import Wasm.Effect
 import Wasm.ViewUpdate
+import Wasm.PreparedView
 
 namespace Web.Wasm.Runtime
 
@@ -176,14 +177,14 @@ def Effects.hostSubscriptions (settings : EffectSettings effects Scope) (state :
 structure PresentedView (Snapshot Msg : Type) where
   generation : Nat
   snapshot : Snapshot
-  bindings : List (BindingHandler Msg)
-  scopes : List (String × String) := []
+  bindings : BindingIndex Msg
 
 structure Presentation (Snapshot Msg : Type) where
   bindingGeneration : Nat := 0
   acknowledgedGeneration : Nat := 0
   currentView : Option (Html Msg) := none
   currentValue : Option Codec.Value := none
+  prepared : Option (PreparedView Msg) := none
   encoded : Option String := none
   presentedViews : Array (PresentedView Snapshot Msg) := #[]
 
@@ -207,20 +208,16 @@ def Presentation.current (state : Presentation Snapshot Msg) : Except String (Ht
   | some view => pure view
   | none => throw "The current browser binding view is unavailable"
 
-def Presentation.retain (state : Presentation Snapshot Msg) (maximum : Nat)
-    (snapshot : Snapshot) (view : Html Msg) (value : Codec.Value) : Except String (Presentation Snapshot Msg) := do
+private def Presentation.retainValues (state : Presentation Snapshot Msg) (maximum : Nat)
+    (snapshot : Snapshot) (view : Html Msg) (value : Codec.Value) (bindings : BindingIndex Msg)
+    (changes : List ViewUpdate.Change) (prepared : Option (PreparedView Msg)) :
+    Except String (Presentation Snapshot Msg) := do
   if maximum == 0 then throw "The retained browser view limit must be positive"
   let generation := state.bindingGeneration + 1
-  let wire := match state.currentValue with
-    | none => value
-    | some previous => ViewUpdate.encode state.bindingGeneration (ViewUpdate.between previous value)
+  let wire := if state.currentValue.isNone then value
+    else ViewUpdate.encode state.bindingGeneration changes
   let encoded ← serializeViewValue wire
-  let entry : PresentedView Snapshot Msg := {
-    generation
-    snapshot
-    bindings := compileBindingHandlers view
-    scopes := bindingScopes value
-  }
+  let entry : PresentedView Snapshot Msg := { generation, snapshot, bindings }
   let views := state.presentedViews.push entry
   let overflow := views.size - maximum
   return {
@@ -228,9 +225,21 @@ def Presentation.retain (state : Presentation Snapshot Msg) (maximum : Nat)
     acknowledgedGeneration := state.acknowledgedGeneration
     currentView := some view
     currentValue := some value
+    prepared
     encoded := some encoded
     presentedViews := (views.toList.drop overflow).toArray
   }
+
+def Presentation.retain (state : Presentation Snapshot Msg) (maximum : Nat)
+    (snapshot : Snapshot) (view : Html Msg) (value : Codec.Value) : Except String (Presentation Snapshot Msg) :=
+  let changes := state.currentValue.map (ViewUpdate.between · value) |>.getD []
+  state.retainValues maximum snapshot view value
+    (BindingIndex.ofHandlers (compileBindingHandlers view) (bindingScopes value)) changes none
+
+def Presentation.retainPrepared (state : Presentation Snapshot Msg) (maximum : Nat)
+    (snapshot : Snapshot) (view : PreparedView Msg) (changes : List ViewUpdate.Change) :
+    Except String (Presentation Snapshot Msg) :=
+  state.retainValues maximum snapshot view.view view.value view.bindings changes (some view)
 
 structure Adoption where
   generation : Nat
@@ -274,6 +283,8 @@ structure Program (effects : EffectSig) (Scope Input State Snapshot Msg Output :
   adopt : State → Msg → Except String (Change effects Scope State Msg Output) := update
   present : State → Except String (Snapshot × Html Msg)
   viewValue : State → Html Msg → Except String Codec.Value := fun _ => encodeViewValue
+  prepare : Option (State → Option (PreparedView Msg) →
+    Except String (Snapshot × PreparedView Msg × List ViewUpdate.Change)) := none
   live : State → Scope → Bool
   resourceScopes : State → Array LeanWasm.Application.ResourceScope
   hostError : State → LeanWasm.Json.Value → String → Bool →
@@ -398,7 +409,7 @@ private def applyBinding
     (state : ProgramState effects Scope State Snapshot Msg)
     (generation : Nat) (source : String) (inactive := false) := do
   let presented ← state.presentation.presented generation
-  let messages ← dispatchBindingHandlers presented.bindings source
+  let messages ← presented.bindings.dispatch source
   let mut transition : LeanWasm.Application.Transition
       (ProgramState effects Scope State Snapshot Msg)
       (ProgramMessage effects Scope Input Msg) Output := .pure state
@@ -519,9 +530,14 @@ def retainProgramView
     {HostMessage HostOutput : Type}
     (transition : LeanWasm.Application.Transition
       (ProgramState effects Scope State Snapshot Msg) HostMessage HostOutput) := do
-  let (snapshot, view) ← settings.program.present transition.model.value
-  let presentation ← transition.model.presentation.retain
-    settings.maxRetainedViews snapshot view (← settings.program.viewValue transition.model.value view)
+  let presentation ← match settings.program.prepare with
+    | some prepare => do
+        let (snapshot, view, changes) ← prepare transition.model.value transition.model.presentation.prepared
+        transition.model.presentation.retainPrepared settings.maxRetainedViews snapshot view changes
+    | none => do
+        let (snapshot, view) ← settings.program.present transition.model.value
+        transition.model.presentation.retain settings.maxRetainedViews snapshot view
+          (← settings.program.viewValue transition.model.value view)
   return { transition with model := { transition.model with presentation } }
 
 private def control
@@ -539,10 +555,10 @@ private def control
       let presented ← state.presentation.presented generation
       let .string binding ← messageField fields "binding" | throw "A captured binding must be text"
       let .bool once ← messageField fields "once" | throw "A captured binding lifetime must be boolean"
-      let some (_, scope) := presented.scopes.find? (·.1 == binding)
+      let some (scope, handler) := presented.bindings.find? binding
         | throw "The captured binding owner is unavailable"
       let captures ← state.captures.capture settings.maxCapturedBindings (← natural "token")
-        scope presented.bindings binding once
+        scope [handler] binding once
       let captures := retainCaptures settings state.value captures
       return ({state with captures}, .null)
   | .string "releaseCapture" =>
@@ -576,7 +592,7 @@ def programTransitionDescription
   query := fun state value => do
     let selection ← decodeImmediateSelection value.encode
     let presented ← state.presentation.presented selection.generation
-    let operation ← selectImmediateBinding presented.bindings selection
+    let operation ← presented.bindings.selectImmediate selection
     let source ← serializeViewValue operation
     LeanWasm.Json.Parser.parse source
   resourceScopes := fun state => settings.program.resourceScopes state.value ++

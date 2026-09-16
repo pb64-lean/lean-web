@@ -66,6 +66,7 @@ lean_lib Web where
     .one `Html.Raw,
     .one `Html.RawTheorems,
     .one `Html.Map,
+    .one `Html.Layer,
     .one `Html.Model,
     .one `Html.ModelTheorems,
     .one `Html.Security,
@@ -127,6 +128,8 @@ lean_lib Web where
     .one `Wasm.ViewUpdate,
     .one `Wasm.Input,
     .one `Wasm.CapturedBindings,
+    .one `Wasm.BindingIndex,
+    .one `Wasm.PreparedView,
     .one `Wasm.Effect,
     .one `Wasm.Component,
     .one `Wasm.Runtime,
@@ -354,7 +357,7 @@ lean_lib IntegrationFixture where
     `VisualFixture.Program, `SourceMapFixture.Program, `ImmediateFixture.Program, `RemoteFixture.Program, `OptimizedFixture.Program,
     `DevFixture.Program, `DevFixture.Provider, `DevFixture.State, `DevFixture.StateProvider, `SystemInputFixture.Program, `BenchmarkFixture.Program, `HydrationFixture.Program, `HydrationFixture.Provider, `RenderFixture.Program, `RenderFixture.Provider,
     `NativeServerFixture.Program, `FullStackFixture.Program, `RawHtmlFixture.Program,
-    `WasmComputationFixture.Work, `WasmComputationFixture.Main,
+    `WasmComputationFixture.Work, `WasmComputationFixture.Main, `WasmIncrementalFixture.Main,
     `WasmEditableFixture.Main, `WasmEditableFixture.Page,
     `WasmResourcesFixture.Main, `WasmResourcesFixture.Page,
     `WasmFilesFixture.Main, `WasmFilesFixture.Page,
@@ -373,7 +376,7 @@ lean_lib IntegrationFixture where
     .one `VisualFixture.Program, .one `ImmediateFixture.Program, .one `RemoteFixture.Program, .one `OptimizedFixture.Program,
     .one `DevFixture.Program, .one `DevFixture.Provider, .one `DevFixture.State, .one `DevFixture.StateProvider, .one `SystemInputFixture.Program, .one `BenchmarkFixture.Program, .one `HydrationFixture.Program, .one `HydrationFixture.Provider, .one `RenderFixture.Program, .one `RenderFixture.Provider,
     .one `NativeServerFixture.Program, .one `FullStackFixture.Program, .one `RawHtmlFixture.Program,
-    .one `WasmComputationFixture.Work, .one `WasmComputationFixture.Main,
+    .one `WasmComputationFixture.Work, .one `WasmComputationFixture.Main, .one `WasmIncrementalFixture.Main,
     .one `WasmEditableFixture.Main, .one `WasmEditableFixture.Page,
     .one `WasmResourcesFixture.Main, .one `WasmResourcesFixture.Page,
     .one `WasmFilesFixture.Main, .one `WasmFilesFixture.Page,
@@ -541,3 +544,11 @@ lean_exe render_stream_fixture where
 lean_exe wasm_view_update_test where
   srcDir := "lean/Web"
   root := `Wasm.ViewUpdateTest
+
+lean_exe prepared_view_test where
+  srcDir := "lean/Web"
+  root := `Wasm.PreparedViewTest
+
+lean_exe prepared_tree_test where
+  srcDir := "lean/Web"
+  root := `Wasm.PreparedTreeTest

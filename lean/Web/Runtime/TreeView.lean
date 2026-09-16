@@ -145,11 +145,34 @@ decreasing_by
       simp_all only [Prod.mk.sizeOf_spec]
       omega
 
+private def TreeView.validationHtml : TreeView family kind → Html Unit
+  | .html content => content.map fun _ => ()
+  | .child _ => .text ""
+  | .fragment children => .fragment (children.map TreeView.validationHtml)
+  | .located source content => .located source content.validationHtml
+  | .keyed identity children => .keyed identity (children.map fun entry => (entry.1, entry.2.validationHtml))
+  | .element name attributes properties events children =>
+      .element name attributes properties (events.map (fun event => event.map fun _ => ()))
+        (children.map TreeView.validationHtml)
+  | .form binding attributes children =>
+      .form { identity := binding.identity, mode := binding.mode, handle := fun _ => none }
+        (.element ⟨.html, "form"⟩ attributes [] [] (children.map TreeView.validationHtml))
+termination_by view => sizeOf view
+decreasing_by
+  all_goals
+    first
+    | decreasing_tactic
+    | simp_wf
+      have bound := List.sizeOf_lt_of_mem (by assumption)
+      cases entry
+      simp_all only [Prod.mk.sizeOf_spec]
+      omega
+
 def TreeView.render (owner : InstanceRef) (view : TreeView family kind)
     (children : List (TreeNode family)) : Except TreeError (Html (TreeMessage family)) := do
   let (rendered, rest) ← view.resolve owner children
   unless rest.isEmpty do throw .childShape
-  let errors := rendered.validate
+  let errors := view.validationHtml.validate
   unless errors.isEmpty do throw (.invalidHtml owner errors)
   pure rendered
 

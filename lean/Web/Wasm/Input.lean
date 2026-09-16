@@ -257,7 +257,7 @@ inductive BindingHandler (Msg : Type) where
   | form (address : String) (binding : Html.FormBinding Msg)
   | foreign (address : String) (handle : Codec.Value → Except Codec.Error (Option Msg))
 
-private def BindingHandler.messages (handler : BindingHandler Msg)
+def BindingHandler.messages (handler : BindingHandler Msg)
     (input : BindingInput) : Except String (List Msg) :=
   match handler, input with
   | .event expected binding, .event actual payload =>

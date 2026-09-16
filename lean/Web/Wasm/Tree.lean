@@ -13,7 +13,7 @@ abbrev Message (family : TreeFamily) (effects : EffectSig) (Input : Type)
     (_root : family.Kind) :=
   Wasm.Runtime.ProgramMessage effects InstanceRef Input (TreeInput family)
 
-abbrev State (family : TreeFamily) (effects : EffectSig) (Input : Type)
+abbrev State (family : TreeFamily) (effects : EffectSig) (_Input : Type)
     (root : family.Kind) :=
   Wasm.Runtime.ProgramState effects InstanceRef (TreeRuntime family effects)
     (Snapshot family root) (TreeInput family)
@@ -168,9 +168,17 @@ private partial def addOwners (owners : Ownership) (owner : InstanceRef) : Codec
         owners.child? owner ⟨slot, componentType, key⟩
       else none
       let current := child.getD owner
-      let fields := fields.map fun (name, value) => (name, addOwners owners current value)
+      let keyed := textField fields "kind" == some "keyed"
+      let fields := fields.map fun (name, value) => (name, match name, value with
+        | "children", .array children => .array (children.map fun child =>
+            if keyed then match child with
+              | .object fields => .object (fields.map fun (name, value) =>
+                  (name, if name == "view" then addOwners owners current value else value))
+              | other => other
+            else addOwners owners current child)
+        | "view", value | "whenTrue", value | "whenFalse", value => addOwners owners current value
+        | _, value => value)
       .object (if component then ("owner", ownerValue current) :: fields else fields)
-  | .array values => .array (values.map (addOwners owners owner))
   | value => value
 
 def viewValue (runtime : TreeRuntime family effects) (view : Html Msg) : Except String Codec.Value := do
@@ -197,6 +205,12 @@ decreasing_by
   have bound := List.sizeOf_lt_of_mem (by assumption)
   omega
 
+private def prepare (root : family.Kind) (runtime : TreeRuntime family effects)
+    (previous : Option (PreparedView (TreeInput family))) := do
+  let snapshot ← rootState root runtime.tree
+  let (view, changes) ← PreparedView.prepareTree runtime previous
+  return (snapshot, view, changes)
+
 def program (settings : Settings family effects Input root) :
     Wasm.Runtime.Program effects InstanceRef Input (TreeRuntime family effects)
       (Snapshot family root)
@@ -210,6 +224,7 @@ def program (settings : Settings family effects Input root) :
   adopt := receiveInactive settings
   present := present root
   viewValue := viewValue
+  prepare := some (prepare root)
   live := fun runtime owner => runtime.owners.isLive owner
   resourceScopes := fun runtime => resourceScopes runtime.tree
   hostError := hostError settings

@@ -22,7 +22,8 @@ private def check (value : Bool) (message : String) : IO Unit :=
 def main : IO Unit := do
   let first ← IO.ofExcept <| ({} : Runtime.Presentation Nat Nat).retain 2 7 (view 7) (← IO.ofExcept (encodeViewValue (view 7)))
   let presented ← IO.ofExcept (first.presented 1)
-  let captured ← IO.ofExcept <| ({} : CapturedBindings Nat).capture 1 1 "child:1" presented.bindings "root:event:0" true
+  let some (_, handler) := presented.bindings.find? "root:event:0" | throw (IO.userError "Missing binding")
+  let captured ← IO.ofExcept <| ({} : CapturedBindings Nat).capture 1 1 "child:1" [handler] "root:event:0" true
   let mut state := first
   for index in [:64] do
     state ← IO.ofExcept (state.retain 2 index (view index) (← IO.ofExcept (encodeViewValue (view index))))
@@ -35,8 +36,8 @@ def main : IO Unit := do
   let removed := captured.retain (fun scope => scope != "child:1")
   let (_, late) ← IO.ofExcept (removed.dispatch 1 outcome)
   check (late.isEmpty && removed.entries.isEmpty) "Removed owner delivered a stale completion"
-  check (!(captured.capture 1 2 "child:1" presented.bindings "root:event:0" true).isOk) "Capture limit was exceeded"
-  check (!(consumed.capture 1 1 "child:2" presented.bindings "root:event:0" true).isOk) "An old token was reused after remount"
+  check (!(captured.capture 1 2 "child:1" [handler] "root:event:0" true).isOk) "Capture limit was exceeded"
+  check (!(consumed.capture 1 1 "child:2" [handler] "root:event:0" true).isOk) "An old token was reused after remount"
   let mut defaultHistory := first
   for index in [:64] do
     defaultHistory ← IO.ofExcept (defaultHistory.retain 1025 index (view index) (← IO.ofExcept (encodeViewValue (view index))))

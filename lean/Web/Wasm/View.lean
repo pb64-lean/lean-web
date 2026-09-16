@@ -1,4 +1,5 @@
 import Browser.Browser
+import Html.Layer
 import Codec.Model
 import Forms.Codec
 
@@ -151,35 +152,32 @@ private def appendField (value : Value) (entry : String × Value) : Except Strin
   | .object fields => .ok (.object (fields ++ [entry]))
   | _ => .error "A semantic control or form must wrap an element"
 
-private def encodeAt (path : String) : Html Msg → Except String Value
+def encodeViewLayer (path : String) (encodedChildren : List Value) : Html Msg → Except String Value
   | .text value => .ok (.object [field "kind" (.string "text"), field "value" (.string value)])
-  | .element name attributes properties events children => do
-      let children ← children.attach.mapIdxM fun index child =>
-        encodeAt (bindingChildPath path index) child.val
+  | .element name attributes properties events _ => do
+      let children := encodedChildren
       let events ← events.attach.mapIdxM fun index binding => event path index binding.val
       return .object [field "kind" (.string "element"), field "tag" (.string name.localName),
         field "namespace" (.string (namespaceUri name.space)),
         field "attributes" (.array (attributes.map encodeAttribute)),
         field "properties" (.object (properties.map property)),
         field "events" (.array events), field "children" (.array children)]
-  | .fragment children => do
-      let children ← children.attach.mapIdxM fun index child =>
-        encodeAt (bindingChildPath path index) child.val
+  | .fragment _ => do
+      let children := encodedChildren
       return .object [field "kind" (.string "fragment"), field "children" (.array children)]
-  | .conditional identity condition whenTrue whenFalse => do
-      let content ← encodeAt (bindingChildPath path 0) (if condition then whenTrue else whenFalse)
+  | .conditional identity condition _ _ => do
+      let content := encodedChildren.headD .null
       let empty := Value.object [field "kind" (.string "fragment"), field "children" (.array [])]
       return .object [field "kind" (.string "conditional"), field "identity" (.string identity),
         field "condition" (.bool condition), field "whenTrue" (if condition then content else empty),
         field "whenFalse" (if condition then empty else content)]
   | .keyed identity children => do
-      let children ← children.attach.mapIdxM fun index child => do
-        let view ← encodeAt (bindingChildPath path index) child.val.2
-        return .object [field "key" (.string child.val.1), field "view" view]
+      let children := (children.zip encodedChildren).map fun (child, view) =>
+        .object [field "key" (.string child.1), field "view" view]
       return .object [field "kind" (.string "keyed"), field "identity" (.string identity),
         field "children" (.array children)]
-  | .component boundary content => do
-      let content ← encodeAt (bindingChildPath path 0) content
+  | .component boundary _ => do
+      let content := encodedChildren.headD .null
       return .object [field "kind" (.string "component"), field "slot" (.string boundary.slot),
         field "componentType" (.string boundary.componentType), field "key" (.string boundary.key),
         field "view" content]
@@ -202,14 +200,14 @@ private def encodeAt (path : String) : Html Msg → Except String Value
           | .reject => "reject" | .placeholder => "placeholder" | .render => "render")),
         field "raw" (.object [field "mode" (.string mode), field "value" (.string input),
           field "sanitizer" (.string sanitizer)])])
-  | .located source content => do
-      let content ← encodeAt (bindingChildPath path 0) content
+  | .located source _ => do
+      let content := encodedChildren.headD .null
       return .object [field "kind" (.string "located"),
         field "source" (.object [field "file" (.string source.file),
           field "line" (.number (toString source.line)), field "column" (.number (toString source.column))]),
         field "view" content]
-  | .control binding content => do
-      let content ← encodeAt (bindingChildPath path 0) content
+  | .control binding _ => do
+      let content := encodedChildren.headD .null
       appendField content <| field "control" (.object [field "binding" (.string (bindingControlAddress path)),
         field "identity" (.string binding.identity), field "surface" binding.surface.toValue,
         field "snapshot" (snapshot binding.state.snapshot),
@@ -218,12 +216,45 @@ private def encodeAt (path : String) : Html Msg → Except String Value
         field "externalRevision" (.string (toString binding.state.externalRevision)),
         field "composition" (.string (if binding.policy.composition == .replace then "replace" else "defer")),
         field "reconciliation" (.string (if binding.policy.reconciliation == .external then "external" else "user"))])
-  | .form binding content => do
-      let content ← encodeAt (bindingChildPath path 0) content
+  | .form binding _ => do
+      let content := encodedChildren.headD .null
       appendField content <| field "form" (.object [field "binding" (.string (bindingFormAddress path)),
         field "identity" (.string binding.identity),
         field "descendants" (.bool binding.descendants),
         field "mode" (.string (if binding.mode == .intercept then "intercept" else "native"))])
+
+private def encodeAt (path : String) : Html Msg → Except String Value
+  | .text value => encodeViewLayer (Msg := Msg) path [] (.text value)
+  | .element name attributes properties events children => do
+      let encoded ← children.attach.mapIdxM fun index child =>
+        encodeAt (bindingChildPath path index) child.val
+      encodeViewLayer (Msg := Msg) path encoded (.element name attributes properties events [])
+  | .fragment children => do
+      let encoded ← children.attach.mapIdxM fun index child =>
+        encodeAt (bindingChildPath path index) child.val
+      encodeViewLayer (Msg := Msg) path encoded (.fragment [])
+  | .conditional identity condition whenTrue whenFalse => do
+      let content ← encodeAt (bindingChildPath path 0) (if condition then whenTrue else whenFalse)
+      encodeViewLayer (Msg := Msg) path [content] (.conditional identity condition (.text "") (.text ""))
+  | .keyed identity children => do
+      let encoded ← children.attach.mapIdxM fun index child =>
+        encodeAt (bindingChildPath path index) child.val.2
+      encodeViewLayer (Msg := Msg) path encoded (.keyed identity children)
+  | .component boundary content => do
+      let content ← encodeAt (bindingChildPath path 0) content
+      encodeViewLayer (Msg := Msg) path [content] (.component boundary (.text ""))
+  | .foreign boundary binding => encodeViewLayer (Msg := Msg) path [] (.foreign boundary binding)
+  | .raw boundary => encodeViewLayer (Msg := Msg) path [] (.raw boundary)
+  | .located source content => do
+      let content ← encodeAt (bindingChildPath path 0) content
+      encodeViewLayer (Msg := Msg) path [content] (.located source (.text ""))
+  | .control binding content => do
+      let content ← encodeAt (bindingChildPath path 0) content
+      encodeViewLayer (Msg := Msg) path [content] (.control binding (.text ""))
+  | .form binding content => do
+      let content ← encodeAt (bindingChildPath path 0) content
+      encodeViewLayer (Msg := Msg) path [content] (.form binding (.text ""))
+
 termination_by view => sizeOf view
 decreasing_by
   all_goals
@@ -263,7 +294,7 @@ private theorem encodeViewValue_singleButton_valid
   have bindSome {α β : Type} (value : α) (next : α → Option β) :
       (some value).bind next = next value := rfl
   cases immediate : binding.immediate <;>
-    simp_all [encodeViewValue, encodeAt, event, field,
+    simp_all [encodeViewValue, encodeAt, encodeViewLayer, event, field,
       buttonTextAndEvent?, valueField?, List.mapIdxM, List.mapIdxM.go, List.attach]
 
 theorem encodeViewValue_singleButton

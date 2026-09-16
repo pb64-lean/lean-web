@@ -6,6 +6,8 @@ lean_library(
     name = "Wasm",
     srcs = [
         "Input.lean",
+        "BindingIndex.lean",
+        "PreparedView.lean",
         "CapturedBindings.lean",
         "Effect.lean",
         "Browser.lean",
@@ -94,6 +96,22 @@ lean_test(
 lean_test(
     name = "captured_bindings_test",
     srcs = ["CapturedBindingsTest.lean"],
+    strip_module_prefix = "lean/Web",
+    deps = [":Wasm"],
+)
+
+lean_test(
+    name = "prepared_view_test",
+    size = "small",
+    srcs = ["PreparedViewTest.lean"],
+    strip_module_prefix = "lean/Web",
+    deps = [":Wasm"],
+)
+
+lean_test(
+    name = "prepared_tree_test",
+    size = "small",
+    srcs = ["PreparedTreeTest.lean"],
     strip_module_prefix = "lean/Web",
     deps = [":Wasm"],
 )

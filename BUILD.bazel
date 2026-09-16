@@ -103,6 +103,7 @@ lean_lsp_server(
         "//integration/WasmRouteFixture:Page",
         "//integration/WasmComputationFixture:Work",
         "//integration/WasmComputationFixture:Main",
+        "//integration/WasmIncrementalFixture:Main",
         "//integration/WasmEditableFixture:Main",
         "//integration/WasmEditableFixture:Page",
         "//integration/WasmResourcesFixture:Main",

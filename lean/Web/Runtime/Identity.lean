@@ -32,7 +32,13 @@ structure Scope where
   resources : List ResourceRef := []
   parent : Option InstanceRef := none
   children : Std.ExtTreeMap (String × String) Nat := {}
+  private viewVersion : Nat := 0
+  private viewDirty : Bool := false
   deriving BEq, ReflBEq, LawfulBEq, DecidableEq, Repr
+
+def Scope.renderVersion (scope : Scope) : Nat := scope.viewVersion
+
+def Scope.needsRender (scope : Scope) : Bool := scope.viewDirty
 
 inductive OwnershipError where
   | inactiveOwner (owner : InstanceRef)
@@ -58,6 +64,19 @@ def scopes (state : Ownership) : List Scope := state.byGeneration.values.reverse
 def scope? (state : Ownership) (owner : InstanceRef) : Option Scope := do
   let scope ← state.byGeneration[owner.generation]?
   if scope.reference == owner then some scope else none
+
+def rendered (state : Ownership) (owner : InstanceRef) : Ownership :=
+  match state.scope? owner with
+  | none => state
+  | some scope => { state with
+      byGeneration := state.byGeneration.insert owner.generation
+        { scope with viewVersion := scope.viewVersion + 1, viewDirty := false } }
+
+def deferRender (state : Ownership) (owner : InstanceRef) : Ownership :=
+  match state.scope? owner with
+  | none => state
+  | some scope => { state with
+      byGeneration := state.byGeneration.insert owner.generation { scope with viewDirty := true } }
 
 def isLive (state : Ownership) (owner : InstanceRef) : Bool :=
   (state.scope? owner).isSome

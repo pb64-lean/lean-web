@@ -27,6 +27,8 @@ def ChildPlacement.matches (parentRef : InstanceRef)
   node.reference.path == parentRef.path ++ [placement.identity] &&
     decide (node.kind = placement.kind)
 
+mutual
+
 private def prepareTreeNodeWith (program : TreeProgram family effects) (activateNew : Bool)
     (budget : Nat)
     (owners : Ownership) (kind : family.Kind) (reference : InstanceRef)
@@ -70,8 +72,9 @@ private def prepareTreeNodeWith (program : TreeProgram family effects) (activate
                 let retained : ComponentState (family.Props childKind) (family.State childKind) :=
                   same ▸ childCurrent
                 if program.reuse childKind retained.props placement.props then
-                  pure ⟨owners, .node childKind childRef ⟨placement.props, retained.state⟩
-                    (same ▸ childPresentation) descendants cached childEmit, {}⟩
+                  refreshTreeNodeWith program activateNew budget owners
+                    (.node childKind childRef ⟨placement.props, retained.state⟩
+                      (same ▸ childPresentation) descendants cached childEmit)
                 else
                   let next := component.receive retained.props placement.props retained.state
                   prepareTreeNodeWith program activateNew budget owners childKind childRef
@@ -86,6 +89,7 @@ private def prepareTreeNodeWith (program : TreeProgram family effects) (activate
           pure (prepared.owners, prepared.tree :: children, accumulateChanges changes prepared.changes)
       let children := children.reverse
       let rendered ← presentation.render reference children
+      let owners := owners.rendered reference
       pure ⟨owners, .node kind reference current presentation children rendered emit, reverseChanges changes⟩
     match prepare current plan outputs with
     | .ok result => pure result
@@ -95,7 +99,37 @@ private def prepareTreeNodeWith (program : TreeProgram family effects) (activate
       | none => throw error
       | some recovered => prepare ⟨current.props, recovered.state⟩ recovered.plan recovered.outputs
 
-termination_by budget
+termination_by (budget, 0)
+
+private def refreshTreeNodeWith (program : TreeProgram family effects) (activateNew : Bool)
+    (budget : Nat) (owners : Ownership) (node : TreeNode family) :
+    Except TreeError (TreePrepared family effects) := do
+  unless (owners.scope? node.reference).any (·.needsRender) do
+    return ⟨owners, node, {}⟩
+  match budget with
+  | 0 => throw .depthLimit
+  | budget + 1 =>
+    match node with
+    | .node kind reference current presentation children _ emit =>
+      let refreshed : Except TreeError (TreePrepared family effects) := do
+        let (owners, reversed, changes) ← children.foldlM
+          (init := (owners, [], ({} : TreeChanges family effects)))
+          fun (owners, reversed, changes) child => do
+            let next ← refreshTreeNodeWith program activateNew budget owners child
+            pure (next.owners, next.tree :: reversed, accumulateChanges changes next.changes)
+        let children := reversed.reverse
+        let rendered ← presentation.render reference children
+        return ⟨owners.rendered reference,
+          .node kind reference current presentation children rendered emit, reverseChanges changes⟩
+      match refreshed with
+      | .ok next => return next
+      | .error error =>
+        let some recovered := program.recover kind current.props current.state error | throw error
+        prepareTreeNodeWith program activateNew (budget + 1) owners kind reference
+          ⟨current.props, recovered.state⟩ children recovered.plan recovered.outputs emit false
+termination_by (budget, 1)
+
+end
 
 def prepareTreeNode (program : TreeProgram family effects) (budget : Nat)
     (owners : Ownership) (kind : family.Kind) (reference : InstanceRef)
@@ -150,6 +184,7 @@ private def prepareTreeInputWith (program : TreeProgram family effects) (activat
           unless found do throw (.missingOwner input.target)
           let children := children.reverse
           let rendered ← if renderAncestors then presentation.render reference children else pure cached
+          let owners := if renderAncestors then owners.rendered reference else owners.deferRender reference
           pure ⟨owners, .node kind reference current presentation children rendered emit, reverseChanges changes⟩
         match prepare with
         | .ok prepared => pure prepared
@@ -189,6 +224,7 @@ def prepareTreeRecovery (program : TreeProgram family effects) (activateNew : Bo
           unless found do throw (.missingOwner target)
           let children := reversed.reverse
           let rendered ← presentation.render reference children
+          let owners := owners.rendered reference
           pure ⟨owners, .node kind reference current presentation children rendered emit, reverseChanges changes⟩
         match attempt with
         | .ok next => pure next
@@ -247,6 +283,7 @@ def prepareTreeActivation (program : TreeProgram family effects) (budget : Nat)
             pure (prepared.owners, prepared.tree :: reversed, accumulateChanges changes prepared.changes)
         let children := reversed.reverse
         let rendered ← presentation.render reference children
+        let owners := owners.rendered reference
         pure ⟨owners, .node kind reference current presentation children rendered emit, reverseChanges changes⟩
       match prepare with
       | .ok prepared => pure prepared

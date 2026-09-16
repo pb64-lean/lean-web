@@ -1,0 +1,69 @@
+load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
+load("@rules_lean//lean:defs.bzl", "lean_library")
+load("//bazel/lean_web:defs.bzl", "browser_test", "lean_document", "wasm_application")
+
+lean_library(
+    name = "Main",
+    srcs = ["Main.lean"],
+    strip_module_prefix = "integration",
+    deps = ["//lean/Web/Render", "//lean/Web/Syntax", "//lean/Web/Wasm"],
+    visibility = ["//:__pkg__"],
+)
+
+lean_document(
+    name = "page",
+    imports = ["WasmIncrementalFixture.Main"],
+    declaration = "Web.WasmIncrementalFixture.page",
+    deps = [":Main"],
+)
+
+wasm_application(
+    name = "dist",
+    imports = ["WasmIncrementalFixture.Main"],
+    declaration = "Web.WasmIncrementalFixture.settings",
+    deps = [":Main"],
+    template = ":page",
+    testonly = True,
+)
+
+wasm_application(
+    name = "dist_main",
+    execution = "main",
+    imports = ["WasmIncrementalFixture.Main"],
+    declaration = "Web.WasmIncrementalFixture.settings",
+    deps = [":Main"],
+    template = ":page",
+    testonly = True,
+)
+
+wasm_application(
+    name = "reference",
+    imports = ["WasmIncrementalFixture.Main"],
+    declaration = "Web.WasmIncrementalFixture.reference",
+    deps = [":Main"],
+    template = ":page",
+    testonly = True,
+)
+
+ts_project(
+    name = "browser_test_ts",
+    testonly = True,
+    srcs = ["browser.test.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [
+        "//:node_modules/@types/node",
+        "//:node_modules/playwright-core",
+        "//runtime/Test:browser",
+        "//runtime/Test:preview",
+    ],
+)
+
+browser_test(
+    name = "browser_test",
+    size = "large",
+    src = "browser.test.mjs",
+    data = [":browser_test_ts", ":dist", ":dist_main", "//runtime/Test:browser", "//runtime/Test:preview"],
+)
