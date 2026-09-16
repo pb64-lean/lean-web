@@ -491,6 +491,7 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
   const drafts = new Map<number, Draft>();
   const resetGroups = new Map<HTMLFormElement, ResetGroup>();
   const outputResets = new Map<Entry, Event>();
+  let sparseStructureChanged = false;
   const formEntries = new Set<Entry>();
   const pendingOrders = new Set<Entry>();
   const prepared = new WeakSet<object>();
@@ -1044,6 +1045,7 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
         kind: "text", node: node as RenderNode, disposed: false, defaults: Object.create(null), cleanups: [],
         view: normalize({ kind: "text", value: node.textContent ?? "" }, adapters, [...entry.view.path, index], entry.view.source),
       } as unknown as Entry));
+      sparseStructureChanged = true;
       checkedStructure = null;
     }
   }
@@ -1797,7 +1799,8 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
     try {
       if (current) checkAttached(current, host);
       else host.replaceChildren();
-      current = cleanupGroup(() => value.patch ? applySparse(current, value.patch, host, null) : patch(current, value.view, host, null));
+      current = cleanupGroup(() => value.patch && !sparseStructureChanged ? applySparse(current, value.patch, host, null) : patch(current, value.view, host, null));
+      sparseStructureChanged = false;
       nested(current, syncReset);
       version++;
       reportBoundaryErrors();

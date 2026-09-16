@@ -470,8 +470,17 @@ export async function runDomTests() {
     equal(resets.length, 1, "A cancelled reset is not delivered");
     form.reset();
     await tick();
-    r.commit(r.prepare(view("after deferred reset")));
-    equal(output.textContent, "after deferred reset", "An associated output outside the form can render after reset");
+    r.commit(r.prepare({kind: "patch", patch: {kind: "element", children: [
+      {kind: "keep"}, {kind: "element", children: [{kind: "element", children: [text("after deferred reset")]}]},
+    ]}}));
+    equal(output.textContent, "after deferred reset", "An associated output outside the form can apply a sparse update after reset");
+    equal(output.querySelector("strong")?.textContent, "after deferred reset", "A sparse update restores the semantic child structure");
+    const retained = r.prepare({kind: "patch", patch: {kind: "keep"}});
+    form.reset();
+    r.commit(retained);
+    equal(output.textContent, "after deferred reset", "An unchanged sparse view survives reset between preparation and commit");
+    equal(output.querySelector("strong")?.textContent, "after deferred reset", "An unchanged sparse view restores its child structure");
+    await tick();
 
     output.replaceChildren(document.createTextNode("external"));
     let error: unknown;
