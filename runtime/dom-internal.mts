@@ -84,6 +84,7 @@ export interface Entry {
   refreshDraft?: () => boolean;
   resetGroup?: ResetGroup | null;
   controlSerial?: bigint;
+  observedControl?: {serial: bigint; snapshot: ControlSnapshot};
   controlMounted?: boolean;
   pendingOrder?: string[] | null;
   rawPending?: boolean;

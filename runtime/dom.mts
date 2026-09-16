@@ -816,10 +816,12 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
     const composition = kind === "compositionEnd" || kind === "reset" || kind === "blur" ? "inactive"
       : kind === "compositionStart" || event.isComposing || entry.draft?.composing ? "active"
       : kind === "edit" ? "inactive" : binding.snapshot.composition;
-    return freeze({ serial: entry.controlSerial, kind, snapshot: snapshotControl(entry.node, composition, {
+    const observation = freeze({ serial: entry.controlSerial, kind, snapshot: snapshotControl(entry.node, composition, {
       retainFile: options.retainFile ? file => options.retainFile!(file, entry.view.owner ?? context?.root ?? undefined) : undefined,
     }),
       inputType: event.inputType ?? "", data: event.data ?? event.clipboardData?.getData("text/plain") ?? null });
+    entry.observedControl = observation;
+    return observation;
   }
 
   function controlForm(entry: Entry): HTMLFormElement | null {
@@ -910,34 +912,53 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
     const snapshot = control.snapshot;
     const previousSnapshot = entry.view.control?.snapshot;
     const replacement = !entry.controlMounted || (control.externalRevision ?? 0n) > (entry.view.control?.externalRevision ?? 0n);
+    const observed = entry.observedControl;
+    // Selection events can arrive after a frame acknowledges the captured draft.
+    const acknowledgesDraft = !replacement && observed?.serial === control.serial &&
+      snapshot.value === observed.snapshot.value;
     const node = entry.node;
     const preserve = entry.controlMounted && snapshot.composition !== "inactive";
+    let contentChanged = false;
     if (!preserve && editable(control)) {
       if ((replacement || snapshot.value !== previousSnapshot?.value) && editableValue(node) !== snapshot.value) {
         if (control.surface?.kind === "rich") {
           const prepared = rawValues.get(view);
           if (!prepared) throw new DomError("raw-html-preparation", "Editable markup was not prepared", view.path, view.source);
-          if (node.innerHTML !== prepared.text) node.innerHTML = prepared.value as string;
-        } else node.textContent = snapshot.value;
+          if (node.innerHTML !== prepared.text) {
+            node.innerHTML = prepared.value as string;
+            contentChanged = true;
+          }
+        } else {
+          node.textContent = snapshot.value;
+          contentChanged = true;
+        }
       }
-      if (replacement || JSON.stringify(snapshot.domSelection) !== JSON.stringify(previousSnapshot?.domSelection)) {
+      if ((contentChanged || replacement || JSON.stringify(snapshot.domSelection) !== JSON.stringify(previousSnapshot?.domSelection)) &&
+          !(!contentChanged && acknowledgesDraft && JSON.stringify(snapshot.domSelection) === JSON.stringify(observed?.snapshot.domSelection))) {
         restoreDomSelection(node, snapshot.domSelection);
       }
     } else if (!preserve) {
       if (snapshot.kind === "files" && replacement && snapshot.files?.length === 0 && node.files?.length) node.value = "";
-      if (snapshot.kind === "text" && (replacement || snapshot.value !== previousSnapshot?.value) && node.value !== snapshot.value) node.value = snapshot.value;
+      if (snapshot.kind === "text" && (replacement || snapshot.value !== previousSnapshot?.value) && node.value !== snapshot.value) {
+        node.value = snapshot.value;
+        contentChanged = true;
+      }
       if (snapshot.kind === "checked" && (replacement || snapshot.checked !== previousSnapshot?.checked) && node.checked !== snapshot.checked) node.checked = snapshot.checked;
       const optionsChanged = replacement || !previousSnapshot || snapshot.selectedValues.length !== previousSnapshot.selectedValues.length || snapshot.selectedValues.some((value, index) => value !== previousSnapshot.selectedValues[index]);
       if (snapshot.kind === "options" && optionsChanged) selectValues(node as unknown as HTMLSelectElement, snapshot.selectedValues);
       const current = selection(node);
       const previous = entry.view.control?.snapshot.selection;
-      const selectionRequested = replacement || snapshot.selection?.start !== previous?.start ||
+      const selectionRequested = contentChanged || replacement || snapshot.selection?.start !== previous?.start ||
         snapshot.selection?.stop !== previous?.stop || snapshot.selection?.direction !== previous?.direction;
-      if (selectionRequested && snapshot.selection && current && (snapshot.selection.start !== current.start || snapshot.selection.stop !== current.stop || snapshot.selection.direction !== current.direction)) {
+      const reportedSelection = observed?.snapshot.selection;
+      const acknowledgesSelection = !contentChanged && acknowledgesDraft && snapshot.selection?.start === reportedSelection?.start &&
+        snapshot.selection?.stop === reportedSelection?.stop && snapshot.selection?.direction === reportedSelection?.direction;
+      if (selectionRequested && !acknowledgesSelection && snapshot.selection && current && (snapshot.selection.start !== current.start || snapshot.selection.stop !== current.stop || snapshot.selection.direction !== current.direction)) {
         node.setSelectionRange(snapshot.selection.start, snapshot.selection.stop, snapshot.selection.direction);
       }
     }
     entry.controlMounted = true;
+    if (observed && control.serial >= observed.serial) entry.observedControl = undefined;
     if (entry.draft) {
       entry.draft.composing = snapshot.composition !== "inactive";
       entry.draft.revision = control.revision;
@@ -1728,6 +1749,9 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
     }
     setupDraft(entry);
     if (entry.hydrationSnapshot) {
+      if (entry.view.control && hydrationOptions.drafts !== "replace") {
+        entry.observedControl = {serial: entry.view.control.serial + 1n, snapshot: entry.hydrationSnapshot};
+      }
       syncControlDefaults(entry, entry.view);
       if (hydrationOptions.drafts !== "replace") restoreControl(entry.node, entry.hydrationSnapshot);
       if (entry.draft) entry.draft.composing = entry.hydrationSnapshot.composition !== "inactive";

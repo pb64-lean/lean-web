@@ -1,5 +1,6 @@
 import { canMoveBefore, controlCapabilities, createEarlyFormTracker, createRenderer, DomError, snapshotControl } from "./dom.mjs";
 import { createScheduler } from "./scheduler.mjs";
+import { hydrationMarker } from "./hydration-dom.mjs";
 
 type MovingElement = HTMLElement & {moveBefore?: (node: Node, child: Node | null) => void};
 type Renderer = ReturnType<typeof createRenderer>;
@@ -272,16 +273,27 @@ export async function runDomTests() {
     const observed = observations.at(-1)!;
     equal(observed.snapshot.kind, "markup", "Rich contents are copied as markup data");
     assert(Object.isFrozen(observed.snapshot.domSelection!.anchor.path), "Selection paths are immutable");
+    document.getSelection()!.setBaseAndExtent(inserted.firstChild!, 2, inserted.firstChild!, 5);
     r.commit(r.prepare(element("div", [], {control: binding(initial)})));
     equal(node.lastChild, inserted, "A stale frame preserves native children");
     r.commit(r.prepare(element("div", [], {control: binding(observed.snapshot, observed.serial)})));
     equal(sanitized, 1, "Observed browser markup does not pass through an injection sink");
     equal(node.lastChild, inserted, "Acknowledged markup preserves native children");
+    equal(document.getSelection()!.anchorOffset, 2, "An acknowledgement preserves a newer native selection before its event");
+    equal(document.getSelection()!.focusOffset, 5, "An acknowledgement preserves the newer selection end");
     r.commit(r.prepare({kind: "patch", patch: {kind: "control", binding: binding({
       ...observed.snapshot, value: "replacement", domSelection: null,
     }, observed.serial, 1n), patch: {kind: "keep"}}}));
     equal(node.innerHTML, "<strong>replacement</strong>", "Sparse replacement prepares the new source");
     equal(sanitized, 2, "Explicit replacement uses its sanitizer");
+    const formatted = {...observed.snapshot, value: node.innerHTML, domSelection: {
+      anchor: {path: [0, 0], offset: 1}, focus: {path: [0, 0], offset: 4},
+    }};
+    r.commit(r.prepare(element("div", [], {control: binding(formatted, observed.serial, 1n)})));
+    r.commit(r.prepare(element("div", [], {control: binding({...formatted, value: "formatted text"}, observed.serial, 1n)})));
+    equal(node.innerHTML, "<strong>formatted text</strong>", "Formatted markup replaces the contents");
+    equal(document.getSelection()!.anchorOffset, 1, "Formatting restores the unchanged requested selection");
+    equal(document.getSelection()!.focusOffset, 4, "Formatting restores its requested endpoint");
   });
 
   await test("rich observation matching follows component identities across movement", (host, renderer) => {
@@ -416,6 +428,61 @@ export async function runDomTests() {
     equal(input.selectionStart, 1, "A current explicit selection applies");
     equal(input.selectionEnd, 4, "A current explicit selection end applies");
   });
+
+  for (const hydrated of [false, true]) {
+    await test(`${hydrated ? "hydrated" : "mounted"} controls preserve selections awaiting browser events`, (host, renderer) => {
+      const observations: Observation[] = [];
+      const r = renderer();
+      const view = (snapshot?: Snapshot, serial = 0n, externalRevision = 0n) => element("input", [], {
+        control: control("draft", "server A", value => observations.push(value), {
+          ...(snapshot ? {snapshot} : {}), serial, externalRevision,
+        }),
+      });
+      let observed: Observation;
+      if (hydrated) {
+        host.innerHTML = '<input value="server A">';
+        host.prepend(document.createComment(hydrationMarker("control", ["draft"])));
+        const input = host.firstElementChild as HTMLInputElement;
+        input.setSelectionRange(0, 0);
+        const initial = view();
+        const token = r.preflightHydration(initial, {drafts: "adopt"});
+        observed = {kind: "hydrateAdopt", serial: 1n, snapshot: token.controls[0].snapshot};
+        r.commitHydration(r.prepareHydration(token, initial));
+      } else {
+        r.commit(r.prepare(view()));
+        const input = host.firstElementChild as HTMLInputElement;
+        input.setSelectionRange(0, 0);
+        input.dispatchEvent(new Event("select"));
+        observed = observations.at(-1)!;
+      }
+      const input = host.firstElementChild as HTMLInputElement;
+      input.focus();
+      input.setSelectionRange(0, input.value.length);
+      const initialSelection = observed.snapshot.selection!;
+      r.commit(r.prepare(view({...observed.snapshot, selection: {
+        direction: initialSelection.direction, stop: initialSelection.stop, start: initialSelection.start,
+      }}, observed.serial)));
+      equal(input.selectionStart, 0, "An acknowledgement retains the selection start");
+      equal(input.selectionEnd, 8, "An acknowledgement cannot collapse a selection awaiting its event");
+      const selection = {start: 1, stop: 4, direction: "forward" as const};
+      r.commit(r.prepare(view({...observed.snapshot, selection}, observed.serial)));
+      equal(input.selectionStart, 1, "A subsequent application selection applies");
+      r.commit(r.prepare(view(observed.snapshot, observed.serial)));
+      equal(input.selectionEnd, 0, "An old observation does not suppress subsequent application selections");
+      input.setSelectionRange(0, 8);
+      input.dispatchEvent(new Event("select"));
+      observed = observations.at(-1)!;
+      r.commit(r.prepare(view({...observed.snapshot, value: "formatted text"}, observed.serial)));
+      equal(input.value, "formatted text", "Application formatting applies");
+      equal(input.selectionEnd, 8, "Formatting restores the requested selection after assigning the value");
+      r.commit(r.prepare(view({...observed.snapshot, value: "more formatted text"}, observed.serial)));
+      equal(input.selectionEnd, 8, "Further formatting preserves an unchanged requested selection");
+      input.setSelectionRange(2, 6);
+      r.commit(r.prepare(view({...observed.snapshot, value: "replacement"}, observed.serial, 1n)));
+      equal(input.selectionStart, 0, "An explicit replacement restores its selection start");
+      equal(input.selectionEnd, 8, "An explicit replacement restores its selection end");
+    });
+  }
 
   await test("semantic form reset delivers one batch after its default action", async (host, renderer) => {
     const deliveries: FormObservation[] = [];
