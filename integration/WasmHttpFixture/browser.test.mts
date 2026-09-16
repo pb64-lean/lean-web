@@ -100,8 +100,37 @@ for (const engine of ["chromium", "firefox", "webkit"] as const) {
       await run("auth-timeout", /^timeout$/);
       await run("limit", /^limit$/);
       await run("redirect", /^filtered:0$/);
-      await run("upload", engine === "chromium" ? /^upload:200:abcdef$/ : /^policy:streaming fetch request bodies are unavailable/);
-      if (engine === "chromium") assert.equal(uploaded, "abcdef");
+      const nativeUpload = await page.evaluate(async () => {
+        let streams = false;
+        const request = new Request(new URL("/api/upload", location.href), {
+          method: "POST",
+          body: new ReadableStream<Uint8Array>({start(controller) {
+            controller.enqueue(new TextEncoder().encode("abcdef"));
+            controller.close();
+          }}),
+          get duplex() { streams = true; return "half"; },
+        } as RequestInit & {duplex: "half"});
+        if (!streams) return {kind: "unavailable" as const};
+        try {
+          const response = await fetch(request);
+          return {kind: "response" as const, status: response.status, body: await response.text()};
+        } catch (error) {
+          if (!(error instanceof TypeError)) throw error;
+          return {kind: "network" as const};
+        }
+      });
+      if (nativeUpload.kind === "response") {
+        assert.deepEqual(nativeUpload, {kind: "response", status: 200, body: "abcdef"});
+        assert.equal(uploaded, "abcdef");
+      } else assert.equal(uploaded, "");
+      uploaded = "";
+      await run("upload", nativeUpload.kind === "response" ? /^upload:200:abcdef$/
+        : nativeUpload.kind === "unavailable" ? /^policy:streaming fetch request bodies are unavailable/
+        : /^network:fetch failed for /);
+      if (nativeUpload.kind === "network") {
+        assert.equal(await page.locator("#result").textContent(), `network:fetch failed for ${url}/api/upload`);
+      }
+      assert.equal(uploaded, nativeUpload.kind === "response" ? "abcdef" : "");
       await run("stream", /^stream:200:abcdefghij:closed$/);
       assert.deepEqual(errors, []);
       await page.close();

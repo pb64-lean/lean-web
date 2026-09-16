@@ -27,8 +27,8 @@ importers:
         specifier: 8.18.1
         version: 8.18.1
       playwright-core:
-        specifier: 1.61.1
-        version: 1.61.1
+        specifier: 1.63.0
+        version: 1.63.0
       typescript:
         specifier: 5.9.3
         version: 5.9.3
@@ -50,9 +50,9 @@ packages:
   focus-trap@8.2.2:
     resolution: {integrity: sha512-qV0g8hRYBqgACcFOH3f9wXc4zPKhr/0z9RI2a6ZijZ72EeBi4g8oBy8zAWuUR1TsMpOzwpUMFvjdasrC41Joug==}
 
-  playwright-core@1.61.1:
-    resolution: {integrity: sha512-h7Qlt6m4REp25qvIdvbDtVmD4LqVXfpRxhORv9L0jzETM05p4fuPJ3dKyuSXQxDSbXnmS79HAgi9589lGSpLkg==}
-    engines: {node: '>=18'}
+  playwright-core@1.63.0:
+    resolution: {integrity: sha512-rYCsBF/M5HjUch52bbtVONEFjv6Xu8sm8h72dNlR5bzIE1fvC/bxgspzkjSfU+MweEMmPM8KJebG6nnyxo5mCg==}
+    engines: {node: '>=20'}
     hasBin: true
 
   tabbable@6.5.0:
@@ -94,7 +94,7 @@ snapshots:
     dependencies:
       tabbable: 6.5.0(patch_hash=3cd3d8e663f4f328c96547bcb2b7fbf3391cd2d6f4220b356d720c49c24caedf)
 
-  playwright-core@1.61.1: {}
+  playwright-core@1.63.0: {}
 
   tabbable@6.5.0(patch_hash=3cd3d8e663f4f328c96547bcb2b7fbf3391cd2d6f4220b356d720c49c24caedf): {}
 

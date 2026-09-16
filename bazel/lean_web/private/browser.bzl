@@ -26,8 +26,8 @@ def _browser_repository_impl(ctx):
             fail("Pinned browser build failed: " + result.stderr)
         paths.append(result.stdout.strip().split("\n")[-1])
     package = json.decode(ctx.read(paths[0] + "/package.json"))
-    if package["version"] != "1.61.1":
-        fail("Expected Playwright 1.61.1, received " + package["version"])
+    if package["version"] != "1.63.0":
+        fail("Expected Playwright 1.63.0, received " + package["version"])
     ctx.file("tools.json", json.encode({
         "driver": paths[0] + "/index.mjs",
         "browsers": paths[1],

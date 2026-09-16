@@ -21,7 +21,9 @@ export async function browserTools() {
   const configuration = JSON.parse(await readFile(process.env.LEAN_WEB_BROWSER_TOOLS!, "utf8")) as BrowserConfiguration;
   process.env.PLAYWRIGHT_BROWSERS_PATH = configuration.browsers;
   process.env.PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS = "1";
-  process.env.PLAYWRIGHT_HOST_PLATFORM_OVERRIDE = "ubuntu-24.04";
+  if (process.platform === "linux") {
+    process.env.PLAYWRIGHT_HOST_PLATFORM_OVERRIDE = `ubuntu24.04-${process.arch === "arm64" ? "arm64" : "x64"}`;
+  }
   if (configuration.mesa) {
     process.env.LIBGL_ALWAYS_SOFTWARE = "1";
     process.env.__EGL_VENDOR_LIBRARY_FILENAMES = configuration.mesa + "/share/glvnd/egl_vendor.d/50_mesa.json";
