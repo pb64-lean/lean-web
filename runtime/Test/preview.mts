@@ -12,7 +12,7 @@ interface Exit {
 
 export async function serveStatic(directory: string | URL, { args = [] }: { args?: string[] } = {}) {
   const path = directory instanceof URL ? fileURLToPath(directory) : directory;
-  const child = spawn(binary, [path, "0", ...args], { stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(binary, [path, "0", "--max-response-bytes", "16777216", ...args], { stdio: ["ignore", "pipe", "pipe"] });
   let errors = "";
   let stopping = false;
   let unexpectedExit: Error | undefined;

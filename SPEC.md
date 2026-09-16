@@ -226,8 +226,8 @@ external implementations, and exceptional control flow. Compiler compatibility
 must be tested before changing the Lean pin. An internal upstream compiler API
 must not be presented as a stable public extension interface.
 
-The pinned [LCNF driver](https://github.com/leanprover/lean4/blob/24bef91f9a20a45f074729e869461d374687de1c/src/Lean/Compiler/LCNF/Main.lean)
-and [IR definitions](https://github.com/leanprover/lean4/blob/24bef91f9a20a45f074729e869461d374687de1c/src/Lean/Compiler/IR/Basic.lean)
+The pinned [LCNF driver](https://github.com/leanprover/lean4/blob/293d5d0c0c3f3dded4688b3ccd6a33939ac5102b/src/Lean/Compiler/LCNF/Main.lean)
+and [IR definitions](https://github.com/leanprover/lean4/blob/293d5d0c0c3f3dded4688b3ccd6a33939ac5102b/src/Lean/Compiler/IR/Basic.lean)
 are the compatibility references. The target profile must be an input to
 platform-sensitive constant folding, IR layout, and cache keys. Precompiled IR
 must have compatible target metadata. Incompatible host choices require
@@ -283,7 +283,7 @@ The backend must preserve normal results and supported effect ordering. Lean's
 pinned implementation; the backend must preserve that behavior and its relevant
 compiler annotations. A panic diagnostic must not disappear into an ordinary
 silent result. Fatal exceptions and resource failures are separate outcomes.
-See [the pinned primitive definition](https://github.com/leanprover/lean4/blob/24bef91f9a20a45f074729e869461d374687de1c/src/Init/Prelude.lean#L3672-L3689).
+See [the pinned primitive definition](https://github.com/leanprover/lean4/blob/293d5d0c0c3f3dded4688b3ccd6a33939ac5102b/src/Init/Prelude.lean#L3696-L3723).
 The runtime must classify failures by phase and source definition where possible.
 JavaScript exceptions from foreign calls must pass through the declared FFI error
 mapping rather than escape into unrelated updates.
@@ -923,8 +923,8 @@ The native preset compiles Lean request handlers through the existing C/native
 path. It runs a compiled executable, not an elaboration service. The initial HTTP
 adapter should use the pinned toolchain's `Std.Http`, which contains an HTTP/1.1
 server, asynchronous handling, and streaming bodies at
-[the Bazel Lean revision](https://github.com/leanprover/lean4/blob/24bef91f9a20a45f074729e869461d374687de1c/src/Std/Http.lean)
-and [Lean 4.31.0](https://github.com/leanprover/lean4/blob/v4.31.0/src/Std/Http.lean).
+[the Bazel Lean revision](https://github.com/leanprover/lean4/blob/293d5d0c0c3f3dded4688b3ccd6a33939ac5102b/src/Std/Http.lean)
+and [Lean 4.34.0](https://github.com/leanprover/lean4/blob/v4.34.0/src/Std/Http.lean).
 Routing, session integration, authorization, rendering, and application effects
 remain framework/application responsibilities.
 
@@ -1203,13 +1203,9 @@ declared Bazel outputs.
 
 ### 16.2 Toolchain and dependency management
 
-The baseline pins `rules_lean` at `945812c9b672f4eda9ac9ea87c2129d7a6842ce6` and
-Bazel's Lean at `24bef91f9a20a45f074729e869461d374687de1c`; `lean-toolchain`
-requests Lean release 4.31.0. The effective Lake/Lean executable's version and
-revision must be checked: an executable launched without toolchain selection may
-ignore that file. The requested release and Bazel revision must not be assumed
-identical. Backend output is authoritative only for the exact Bazel compiler
-revision it supports. Lake compatibility must be tested; successful editor
+Bazel and Lake must use the compiler revision supported by the backend. The
+selected executable's version and revision must be checked; a command launched
+without toolchain selection may ignore `lean-toolchain`. Successful editor
 elaboration alone does not establish backend compatibility.
 
 Lean, JavaScript, browser automation, asset tools, and WASM toolchains must have

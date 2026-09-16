@@ -8,7 +8,7 @@ namespace Web.Compiler.Pinned
 
 open Lean IR
 
-def supportedRevision : String := "24bef91f9a20a45f074729e869461d374687de1c"
+def supportedRevision : String := "293d5d0c0c3f3dded4688b3ccd6a33939ac5102b"
 
 def javascriptProfile (target : TargetDomain) : TargetProfile :=
   ⟨supportedRevision, 64, 1, target⟩

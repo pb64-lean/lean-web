@@ -1,0 +1,59 @@
+load("@aspect_rules_js//js:defs.bzl", "js_test")
+load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
+load("@rules_lean//lean:defs.bzl", "lean_binary")
+load("//bazel/lean_web:defs.bzl", "browser_test")
+
+lean_binary(
+    name = "server",
+    visibility = ["//:__pkg__"],
+    srcs = ["Main.lean"],
+    strip_module_prefix = "integration",
+    deps = ["//lean/Web/Server/Native:WebSocket"],
+)
+
+ts_project(
+    name = "server_test_support_ts",
+    testonly = True,
+    srcs = ["server-test-support.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = ["//:node_modules/@types/node"],
+)
+
+ts_project(
+    name = "http_test_ts",
+    testonly = True,
+    srcs = ["http.test.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [":server_test_support_ts", "//:node_modules/@types/node"],
+)
+
+js_test(
+    name = "http_test",
+    size = "medium",
+    entry_point = "http.test.mjs",
+    data = [":http_test_ts", ":server"],
+)
+
+ts_project(
+    name = "browser_test_ts",
+    testonly = True,
+    srcs = ["browser.test.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [":server_test_support_ts", "//:node_modules/@types/node", "//runtime/Test:browser"],
+)
+
+browser_test(
+    name = "browser_test",
+    size = "medium",
+    src = "browser.test.mjs",
+    data = [":browser_test_ts", ":server", "//runtime/Test:browser"],
+)

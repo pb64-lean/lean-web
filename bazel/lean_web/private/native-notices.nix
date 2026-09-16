@@ -3,6 +3,7 @@ let
   pkgs = import (builtins.toPath nixpkgsPath) {};
   packages = {
     lean = { package = pkgs.lean4_upstream_std; files = [ "LICENSE" "LICENSES" ]; };
+    openssl = { package = pkgs.openssl; files = [ "LICENSE.txt" ]; };
     libuv = { package = pkgs.libuv; files = [ "LICENSE" "LICENSE-extra" "LICENSE-docs" ]; };
     glibc = { package = pkgs.glibc; files = [ "COPYING" "COPYING.LIB" "LICENSES" ]; };
     gmp = { package = pkgs.gmp; files = [ "COPYING" "COPYINGv2" "COPYINGv3" "COPYING.LESSERv3" ]; };

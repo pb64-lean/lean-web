@@ -97,7 +97,8 @@ test("the public Wasm application rules produce a site served by native Lean", a
     assert.deepEqual(Object.keys(manifest.workers), ["application"]);
   }
 
-  const preview = spawn(process.env.DOWNSTREAM_WASM_PREVIEW!, [process.env.DOWNSTREAM_WASM_SITE!, "0"], {
+  const preview = spawn(process.env.DOWNSTREAM_WASM_PREVIEW!, [process.env.DOWNSTREAM_WASM_SITE!, "0",
+    "--max-response-bytes", "16777216"], {
     stdio: ["ignore", "pipe", "pipe"],
   });
   let output = "", errors = "";

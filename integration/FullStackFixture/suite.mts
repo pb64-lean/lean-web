@@ -145,7 +145,8 @@ for (const engine of ["chromium", "firefox", "webkit"] as const) {
         await pause(10);
       }
       assert.equal(waiting, true);
-      assert.deepEqual(await server.close(), { code: 0, signal: null });
+      assert.deepEqual(await server.close(), { code: 0, signal: null },
+        JSON.stringify({lines: server.lines, stderr: server.error()}));
       const final = server.lines.at(-1)!;
       assert.equal(final.opened, final.closed, "shutdown releases every request scope, including the waiting typed request");
       assert.equal(final.waiting, 1);

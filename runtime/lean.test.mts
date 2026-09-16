@@ -217,7 +217,7 @@ test("raw byte positions follow pinned string defaults and extraction", () => {
   assert.equal(rt.lean_string_utf8_prev(value, 0n), 0n);
   assert.equal(rt.lean_string_utf8_extract(value, 1n, 3n), "😀b");
   assert.equal(rt.lean_string_utf8_extract(value, 2n, 5n), "");
-  assert.equal(rt.lean_string_utf8_extract(value, 1n << 80n, 2n << 80n), value);
+  assert.equal(rt.lean_string_utf8_extract(value, 1n << 80n, 2n << 80n), "");
   assert.equal(rt.lean_string_utf8_set(value, 1n, 0x20ac), "a€b");
   assert.equal(rt.lean_string_utf8_set(value, 2n, 0x20ac), value);
   assert.equal(rt.lean_string_is_valid_pos(value, 6n), 1);
@@ -313,4 +313,12 @@ test("byte-array slices preserve aliases, clamp source ranges, and retain destin
   assert.deepEqual([...rt.lean_byte_array_copy_slice(source, 0n, source, 1n, 3n, 1)], [1, 1, 2, 3]);
   assert.deepEqual([...source], [1, 2, 3, 4]);
   assert.deepEqual([...destination], [9, 8, 7, 6, 5]);
+});
+
+test("string ordering compares Unicode scalars and embedded NUL bytes", () => {
+  const values = ["", "a", "a\0", "a\0b", "é", "é", "\ue000", "𐀀", "🦀", "😀"];
+  for (const left of values) for (const right of values) {
+    const order = Buffer.compare(Buffer.from(left), Buffer.from(right));
+    assert.equal(rt.lean_string_compare(left, right), order < 0 ? 0 : order > 0 ? 2 : 1);
+  }
 });

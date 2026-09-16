@@ -29,6 +29,10 @@ lean_js_module(
     imports = ["StringFixture.Program"],
     runtime_module = "../../runtime/lean.mjs",
     exports = {
+        "extractRaw": "Web.Integration.StringFixture.extractRaw",
+        "extractChecked": "Web.Integration.StringFixture.extractChecked",
+        "rawExtractionResults": "Web.Integration.StringFixture.rawExtractionResults",
+        "checkedExtractionResults": "Web.Integration.StringFixture.checkedExtractionResults",
         "hashText": "Web.Integration.StringFixture.hashText",
         "hashResults": "Web.Integration.StringFixture.hashResults",
         "copyBytes": "Web.Integration.StringFixture.copyBytes",

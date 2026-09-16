@@ -23,6 +23,13 @@ lean_test(
     deps = [":Native"],
 )
 
+lean_library(
+    name = "WebSocket",
+    srcs = ["WebSocket.lean"],
+    strip_module_prefix = "lean/Web",
+    deps = [":Native", "@ws_lean//:ws_lean"],
+)
+
 lean_test(
     name = "scope_test",
     size = "small",

@@ -145,18 +145,17 @@ private def payloadText (source : Source) (payload : LeanWasm.Application.EventP
   | .webSocket .. => LeanWasm.Application.Codec.rawJson.decode payload.source
   | _ => LeanWasm.Application.Codec.rawJson.decodePayload payload.source payload.attachments
 
-def Source.decode (source : Source) (payload : LeanWasm.Application.EventPayload) : Except String source.Result := do
-  let sourceText ← payloadText source payload
-  let value ← Lean.Json.parse sourceText
+private def decodeValue (source : Source) (sourceText : String) (value : Lean.Json)
+    (attachments : Option (Array ByteArray)) : Except String source.Result :=
   match source with
   | .event .. => Snapshot.decode sourceText
-  | .mediaQuery _ => return { «matches» := ← (← field value "matches").getBool?, media := ← (← field value "media").getStr? }
-  | .resize .. => return {
+  | .mediaQuery _ => do return { «matches» := ← (← field value "matches").getBool?, media := ← (← field value "media").getStr? }
+  | .resize .. => do return {
       contentRect := ← rectangle (← field value "contentRect"),
       contentBoxSize := ← boxSizes (← field value "contentBoxSize"),
       borderBoxSize := ← boxSizes (← field value "borderBoxSize"),
       devicePixelContentBoxSize := ← boxSizes (← field value "devicePixelContentBoxSize") }
-  | .intersection .. =>
+  | .intersection .. => do
     let bounds ← field value "rootBounds"
     return {
       time := ← number (← field value "time"), isIntersecting := ← (← field value "isIntersecting").getBool?,
@@ -164,8 +163,12 @@ def Source.decode (source : Source) (payload : LeanWasm.Application.EventPayload
       boundingClientRect := ← rectangle (← field value "boundingClientRect"),
       intersectionRect := ← rectangle (← field value "intersectionRect"),
       rootBounds := ← if bounds == .null then pure none else some <$> rectangle bounds }
-  | .webSocket .. => webSocketEvent value payload.attachments
+  | .webSocket .. => webSocketEvent value attachments
   | .extension .. => pure sourceText
+
+def Source.decode (source : Source) (payload : LeanWasm.Application.EventPayload) : Except String source.Result := do
+  let sourceText ← payloadText source payload
+  decodeValue source sourceText (← Lean.Json.parse sourceText) payload.attachments
 
 def interpreter : EffectInterpreter effects where
   task _ := throw "Browser events are subscription sources"

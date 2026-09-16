@@ -69,4 +69,25 @@ def sliceResults : List Nat := [
   slicedPredicates "abc" "xyz" 0 3 99 10,
   slicedPredicates "abc" "xyz" 99 10 0 3]
 
+@[noinline]
+def extractRaw (text : String) (start stop : Nat) : String :=
+  String.Pos.Raw.extract text ⟨start⟩ ⟨stop⟩
+
+@[noinline]
+def extractChecked (text : String) (start stop : Nat) : String :=
+  match text.pos? ⟨start⟩, text.pos? ⟨stop⟩ with
+  | some first, some last => text.extract first last
+  | _, _ => "<invalid>"
+
+def extractionInputs : List (String × Nat × Nat) :=
+  ["", "a", "a🦀éz", "a\x00b"].flatMap fun text =>
+    let positions := List.range (text.utf8ByteSize + 2) ++ [2 ^ 80, 2 ^ 81]
+    positions.flatMap fun start => positions.map fun stop => (text, start, stop)
+
+def rawExtractionResults : List String :=
+  extractionInputs.map fun (text, start, stop) => extractRaw text start stop
+
+def checkedExtractionResults : List String :=
+  extractionInputs.map fun (text, start, stop) => extractChecked text start stop
+
 end Web.Integration.StringFixture

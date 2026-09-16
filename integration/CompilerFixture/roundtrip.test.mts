@@ -103,7 +103,7 @@ for (const [target, generated] of [["browser", browser], ["worker", worker]] as 
 test("generated modules retain their selected target profiles", () => {
   for (const [target, generated] of [["browser", browser], ["worker", worker]] as const) {
     assert.deepEqual(generated.__leanWebProfile, {
-      target, leanRevision: "24bef91f9a20a45f074729e869461d374687de1c", wordBits: 64, runtimeAbi: 1,
+      target, leanRevision: "293d5d0c0c3f3dded4688b3ccd6a33939ac5102b", wordBits: 64, runtimeAbi: 1,
     });
     assert.ok(Object.isFrozen(generated.__leanWebProfile));
   }

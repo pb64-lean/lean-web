@@ -5,7 +5,6 @@ import type { LeanClosure, LeanList } from "./values.mjs";
 const encoder = new TextEncoder();
 const strictDecoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const lossyDecoder = new TextDecoder("utf-8", { ignoreBOM: true });
-const maxSmallNat = (1n << 63n) - 1n;
 const bool = (value: boolean) => value ? 1 : 0;
 
 // Lean's pinned 64-bit runtime hashes UTF-8 bytes with MurmurHash64A and seed 11.
@@ -159,6 +158,7 @@ export function lean_string_lt(left: string, right: string) {
 }
 
 export const lean_string_dec_lt = lean_string_lt;
+export const lean_string_compare = (left: string, right: string) => left === right ? 1 : lean_string_lt(left, right) ? 0 : 2;
 
 export function lean_string_posof(value: string, code: number) {
   const offsets = positions(value);
@@ -226,14 +226,14 @@ export function lean_string_utf8_prev(value: string, byte: bigint) {
 export const lean_string_utf8_at_end = (value: string, byte: bigint) => bool(byte >= lean_string_utf8_byte_size(value));
 
 export function lean_string_utf8_extract(value: string, start: bigint, stop: bigint) {
-  // The pinned 64-bit Lean primitive returns its input for indices outside the small-Nat range.
-  if (start > maxSmallNat || stop > maxSmallNat) return value;
   if (start >= stop) return "";
   const first = atByte(value, start);
   if (first === undefined || first.code === null) return "";
   const last = atByte(value, stop);
   return value.slice(Number(first.utf16), last === undefined ? value.length : Number(last.utf16));
 }
+
+export const lean_string_utf8_extract_fast = lean_string_utf8_extract;
 
 export function lean_string_utf8_set(value: string, byte: bigint, code: number) {
   const position = atByte(value, byte);

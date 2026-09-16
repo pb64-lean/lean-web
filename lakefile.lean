@@ -5,6 +5,7 @@ package «lean-web» where
   version := v!"0.1.0"
   description := "Web library for Lean 4"
   license := "Apache-2.0"
+  extraDepTargets := #[`prepareTls]
 
 require «http-lean» from git "https://github.com/pb64-lean/http-lean.git" @
   "ef0930c6450e831770edae79796fcba2fd427822"
@@ -13,6 +14,18 @@ require «http2-lean» from git "https://github.com/pb64-lean/http2-lean.git" @
 require «lean-process» from "../lean-process"
 require «lean-wasm» from "../lean-wasm"
 require «ws-lean» from "../ws-lean"
+
+target prepareTls pkg : Unit := do
+  let some tls ← findPackageByName? `«tls13-lean» | error "Missing tls13-lean dependency"
+  Job.async do
+    let patch := (pkg.dir / "third_party/tls13-lean.patch").toString
+    let apply (args : Array String) := IO.Process.output {
+      cmd := "git", args := #["apply"] ++ args ++ #[patch], cwd := some tls.dir }
+    if (← apply #["--reverse", "--check"]).exitCode == 0 then return
+    let checked ← apply #["--check"]
+    unless checked.exitCode == 0 do error s!"Cannot prepare tls13-lean: {checked.stderr}"
+    let applied ← apply #[]
+    unless applied.exitCode == 0 do error s!"Cannot prepare tls13-lean: {applied.stderr}"
 
 @[default_target]
 lean_lib Web where
@@ -163,6 +176,7 @@ lean_lib Web where
     .one `Server.Native.Handler,
     .one `Server.Native.Server,
     .one `Server.Native.DocumentStream,
+    .one `Server.Native.WebSocket,
     .one `Server.Native.Render,
     .one `Server.Native.Endpoint,
     .one `Server.Native.Static,
@@ -443,6 +457,10 @@ lean_exe native_server_fixture where
   srcDir := "integration"
   root := `NativeServerFixture.Main
 
+lean_exe native_websocket_fixture where
+  srcDir := "integration"
+  root := `NativeWebSocketFixture.Main
+
 lean_exe keyed_test where
   srcDir := "lean/Web"
   root := `IR.KeyedTest
@@ -541,6 +559,10 @@ lean_exe workspace_server_test where
 lean_exe render_stream_fixture where
   srcDir := "integration"
   root := `RenderFixture.StreamServer
+
+lean_exe wasm_stream_fixture where
+  srcDir := "integration"
+  root := `WasmStreamFixture.Server
 
 lean_exe wasm_view_update_test where
   srcDir := "lean/Web"

@@ -76,6 +76,7 @@ lean_lsp_server(
         "//integration/HydrationFixture:native",
         "//integration/ImmediateFixture:Program",
         "//integration/NativeServerFixture:server",
+        "//integration/NativeWebSocketFixture:server",
         "//integration/OptimizedFixture:native",
         "//integration/PolicyFixture:Provider",
         "//integration/RawHtmlFixture:native",

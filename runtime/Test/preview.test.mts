@@ -9,15 +9,15 @@ import { serveStatic } from "./preview.mjs";
 
 const content = "<!doctype html><title>Preview lifecycle</title>";
 
-async function site() {
+async function site(html = content) {
   const directory = await mkdtemp(join(tmpdir(), "lean-web-preview-"));
   await mkdir(join(directory, "public"));
   await mkdir(join(directory, "manifests"));
-  await writeFile(join(directory, "public/index.html"), content);
+  await writeFile(join(directory, "public/index.html"), html);
   await writeFile(join(directory, "manifests/assets.json"), JSON.stringify({
     entry: null, css: [], lazyChunks: [], workers: {},
-    assets: [{path: "index.html", sha256: createHash("sha256").update(content).digest("hex"),
-      bytes: Buffer.byteLength(content), immutable: false}],
+    assets: [{path: "index.html", sha256: createHash("sha256").update(html).digest("hex"),
+      bytes: Buffer.byteLength(html), immutable: false}],
   }));
   await writeFile(join(directory, "manifests/routes.json"), JSON.stringify({
     mode: "spa", fallback: "index.html", exclude: [], methods: ["GET", "HEAD"], accepts: "text/html",
@@ -54,4 +54,19 @@ test("native preview handles interrupt and reports unexpected process terminatio
     else assert.equal(result.signal, signal);
     await assert.rejects(server.close(), /Native preview exited (0|SIGKILL)/);
   }
+});
+
+
+test("native test preview serves large bundles and preserves explicit response limits", {timeout: 10000}, async t => {
+  const html = content + " ".repeat(9 * 1024 * 1024);
+  const directory = await site(html);
+  t.after(() => rm(directory, {recursive: true, force: true}));
+  const server = await serveStatic(directory);
+  try {
+    const response = await fetch(server.url + "/", {headers: {connection: "close"}});
+    assert.equal(response.status, 200);
+    assert.equal(await response.text(), html);
+  } finally { await server.close(); }
+  await assert.rejects(serveStatic(directory, {args: ["--max-response-bytes", "8388608"]}),
+    /WEB_SITE_ASSET_LIMIT/);
 });

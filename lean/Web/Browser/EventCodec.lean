@@ -53,7 +53,7 @@ private def decimal (value : Codec.Value) : Except String Float := do
   let source := if negative then source.drop 1 |>.toString else source
   let parts := (source.replace "E" "e").splitOn "e"
   let mantissa := parts.head!
-  let exponent ← match parts[1]? with
+  let exponent : Int ← match parts[1]? with
     | none => pure (0 : Int)
     | some value => do
       let value := if value.startsWith "+" then value.drop 1 |>.toString else value
@@ -61,7 +61,7 @@ private def decimal (value : Codec.Value) : Except String Float := do
   unless -512 ≤ exponent && exponent ≤ 512 do throw "An event number exponent is out of range"
   let fractional := ((mantissa.splitOn ".")[1]?.getD "").length
   let digits ← require (mantissa.replace "." "").toNat? "An event number has an invalid mantissa"
-  let exponent := exponent - fractional
+  let exponent := exponent - (fractional : Int)
   let result := Float.ofScientific digits (exponent < 0) exponent.natAbs
   unless result.isFinite do throw "An event number must be finite"
   pure (if negative then -result else result)

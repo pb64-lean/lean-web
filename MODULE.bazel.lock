@@ -457,8 +457,8 @@
     },
     "@@lean-wasm+//bazel/lean_wasm:extensions.bzl%lean_wasm": {
       "general": {
-        "bzlTransitiveDigest": "nqLQU+ufZravKB8n/lYrd9LkCArXzOAczAD9ofJ110M=",
-        "usagesDigest": "dG62UJEOBjyf6dgAiuf68XJLhO1uz5M3j999mQYel3w=",
+        "bzlTransitiveDigest": "9hqIh2QZ7kPaXADauef8XiU2hAaXFas4hOaxjdeF4OI=",
+        "usagesDigest": "pmm1ro/y7YRG8OXyXMFMbu1eXbLb2kV/cI2/p2B4LGE=",
         "recordedFileInputs": {},
         "recordedDirentsInputs": {},
         "envVariables": {},
@@ -477,7 +477,10 @@
                 "@@lean-wasm+//bazel/lean_wasm:patches/0007-emscripten-async-timers.patch",
                 "@@lean-wasm+//bazel/lean_wasm:patches/0008-byte-array-copy-bool-abi.patch",
                 "@@lean-wasm+//bazel/lean_wasm:patches/0009-emscripten-native-io-errors.patch",
-                "@@lean-wasm+//bazel/lean_wasm:patches/0010-http-duplex.patch"
+                "@@lean-wasm+//bazel/lean_wasm:patches/0010-http-duplex.patch",
+                "@@lean-wasm+//bazel/lean_wasm:patches/0011-http-upgrade.patch",
+                "@@lean-wasm+//bazel/lean_wasm:patches/0012-signal-selector.patch",
+                "@@lean-wasm+//bazel/lean_wasm:patches/0013-emscripten-compact-libraries.patch"
               ],
               "host_lean": "@@rules_lean++lean+lean4_toolchain//:bin/lean",
               "profile": "single_threaded"
@@ -681,8 +684,8 @@
     },
     "@@rules_lean+//lean:extensions.bzl%lean": {
       "general": {
-        "bzlTransitiveDigest": "7UKvpXNwEkQm7rCDj+dn1qidNnYKF4A5ONZ2CfbrHWM=",
-        "usagesDigest": "fTUUKqHlof3YsgE027I2brJJFgP7NYn9OiooRniEEmA=",
+        "bzlTransitiveDigest": "yUE386sf/IF42kbW5L/PrxxyfmPnZ7dLeSJAzaE1+kw=",
+        "usagesDigest": "MpSzEfy9i3naMRvCjMpyOmP4c6kp8IwvOumvvUuBKy8=",
         "recordedFileInputs": {},
         "recordedDirentsInputs": {},
         "envVariables": {},
@@ -693,7 +696,9 @@
               "nix_file": "@@rules_lean+//:nixpkgs.nix",
               "nix_file_deps": [
                 "@@rules_lean+//:nixpkgs.json",
-                "@@rules_lean+//:patches/0001-http-duplex.patch"
+                "@@rules_lean+//:patches/0001-http-duplex.patch",
+                "@@rules_lean+//:patches/0002-http-upgrade.patch",
+                "@@rules_lean+//:patches/0003-signal-selector.patch"
               ],
               "attr": "lean4_upstream_std"
             }

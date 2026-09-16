@@ -16,7 +16,7 @@ theorem non_success_rejected (endpoint : Endpoint Request Response ApplicationEr
   · simp
   · simp only [Endpoint.decodeApplicationResponse, unsuccessful, Bool.false_eq_true, ↓reduceIte]
     split
-    · simp only [bind, Except.bind, pure, Except.pure]
+    · simp only [bind, Except.bind]
       split <;> simp_all
       split <;> simp_all
     · simp

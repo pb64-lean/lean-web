@@ -5,6 +5,8 @@ namespace Web.Server.Native
 
 open Std Async
 
+abbrev Upgrade := Options → Http.Server.UpgradeHandler MonitoredTransport
+
 private structure RunningState where
   accepting : Bool := true
   connections : Nat := 0
@@ -69,14 +71,14 @@ private def shutdownClient (client : TCP.Socket.Client) : IO Unit := do
   try discard <| client.native.shutdown catch _ => pure ()
 
 private def serveClient (server : RunningServer) (client : TCP.Socket.Client)
-    (options : Options) (handler : ApplicationHandler) : Async Unit := do
+    (options : Options) (handler : ApplicationHandler) (upgrade : Upgrade) : Async Unit := do
   let connection ← server.context.fork
   let transport ← MonitoredTransport.new client connection options.readAheadChunks
   let requests ← RequestGroup.new
   background (transport.monitor options.receiveBytes)
   try
     Http.Server.serveConnection transport { options, handler, requests : NativeHandler }
-      (httpConfig options) |>.runIn connection
+      (httpConfig options) .empty (upgrade options) |>.runIn connection
   catch error => reportFailure options error
   finally
     let reason ← connection.getCancellationReason
@@ -91,7 +93,7 @@ private def serveClient (server : RunningServer) (client : TCP.Socket.Client)
     server.finishedPart false
 
 private def acceptLoop (server : RunningServer) (listener : TCP.Socket.Server)
-    (options : Options) (handler : ApplicationHandler) : Async Unit := do
+    (options : Options) (handler : ApplicationHandler) (upgrade : Upgrade) : Async Unit := do
   try
     while !(← server.context.isCancelled) do
       let accepted ← Selectable.one #[
@@ -103,7 +105,7 @@ private def acceptLoop (server : RunningServer) (listener : TCP.Socket.Server)
         if state.connections ≥ options.maxConnections then return false
         set { state with connections := state.connections + 1 }
         return true
-      if allowed then background (serveClient server client options handler)
+      if allowed then background (serveClient server client options handler upgrade)
       else shutdownClient client
   catch error =>
     reportFailure options error
@@ -112,7 +114,7 @@ private def acceptLoop (server : RunningServer) (listener : TCP.Socket.Server)
     try listener.native.cancelAccept finally server.finishedPart true
 
 private def serveWith (address : Net.SocketAddress) (handler : ApplicationHandler)
-    (options : Options) : Async RunningServer := do
+    (options : Options) (upgrade : Upgrade) : Async RunningServer := do
   match options.validate with
   | .error _ => throw <| IO.userError "WEB_SERVER_CONFIGURATION"
   | .ok () => pure ()
@@ -125,14 +127,15 @@ private def serveWith (address : Net.SocketAddress) (handler : ApplicationHandle
     context := ← CancellationContext.new
     state := ← Mutex.new {}
     finished := ← IO.Promise.new }
-  background (acceptLoop server listener options handler)
+  background (acceptLoop server listener options handler upgrade)
   return server
 
-def serve (address : Net.SocketAddress) (handler : Handler) (options : Options) : Async RunningServer :=
-  serveWith address (.buffered handler) options
+def serve (address : Net.SocketAddress) (handler : Handler) (options : Options)
+    (upgrade : Upgrade := fun _ _ => none) : Async RunningServer :=
+  serveWith address (.buffered handler) options upgrade
 
 def serveStreaming (address : Net.SocketAddress) (handler : StreamingHandler)
-    (options : Options) : Async RunningServer :=
-  serveWith address (.streaming handler) options
+    (options : Options) (upgrade : Upgrade := fun _ _ => none) : Async RunningServer :=
+  serveWith address (.streaming handler) options upgrade
 
 end Web.Server.Native

@@ -211,10 +211,10 @@ private def cancellationReason (scope : Scope) : IO (Option CloseReason) := do
     | some (.custom "peer-disconnected") => .disconnected
     | _ => .cancelled)
 
-private def requestMetadata (request : Http.Request Http.Body.Stream) (limits : Limits) : Except Failure Web.Server.Request :=
-  ({ method := toString request.line.method
-     target := toString request.line.uri
-     headers := request.line.headers.toList.map fun (name, value) => (toString name, toString value)
+def requestMetadata (head : Http.Request.Head) (limits : Limits := {}) : Except Failure Web.Server.Request :=
+  ({ method := toString head.method
+     target := toString head.uri
+     headers := head.headers.toList.map fun (name, value) => (toString name, toString value)
      body := .empty } : RawRequest).validate limits
 
 private def readRequest (scope : Scope) (request : Http.Request Http.Body.Stream) (limits : Limits) : Async (Except Failure Web.Server.Request) := do
@@ -229,7 +229,7 @@ private def readRequest (scope : Scope) (request : Http.Request Http.Body.Stream
     | .ok bytes => pure bytes
     | .error .limit => return .error .requestLimit
     | .error (.receive failure) => return .error failure
-  return (requestMetadata request limits).map fun metadata => { metadata with body := bytes }
+  return (requestMetadata request.line limits).map fun metadata => { metadata with body := bytes }
 
 private inductive Phase where
   | waiting | sending | expired
@@ -247,7 +247,7 @@ private def deadline (scope : Scope) (connection : CancellationContext) (phase :
     scope.close .timeout
     if sending && (← scope.reason) == some .timeout then connection.cancel .deadline
 
-private def authorize (options : Options) (scope : Scope)
+def Options.authorize (options : Options) (scope : Scope)
     (request : Web.Server.Request) : Async (Except Failure Authority) := do
   scope.check
   let authenticated ← options.authenticate scope request
@@ -308,14 +308,14 @@ private def process (options : Options) (handler : ApplicationHandler) (scope : 
   | .buffered handler => do
     let parsed ← readRequest scope request options.limits
     let .ok request := parsed | return parsed.map fun _ => Reply.full {}
-    let authorized ← authorize options scope request
+    let authorized ← options.authorize scope request
     let .ok authority := authorized | return authorized.map fun _ => Reply.full {}
     scope.check
     handler scope authority request
   | .streaming handler => do
-    let parsed := requestMetadata request options.limits
+    let parsed := requestMetadata request.line options.limits
     let .ok metadata := parsed | return parsed.map fun _ => Reply.full {}
-    let authorized ← authorize options scope metadata
+    let authorized ← options.authorize scope metadata
     let .ok authority := authorized | return authorized.map fun _ => Reply.full {}
     scope.check
     let body ← LimitedRequestBody.create scope (Http.Body.Any.ofBody request.body)

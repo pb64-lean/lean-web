@@ -10,5 +10,9 @@ def main (arguments : List String) : IO Unit := do
         ("hashes", Lean.toJson Web.Integration.StringFixture.hashResults),
         ("copies", Lean.toJson (Web.Integration.StringFixture.copyResults.map (·.map UInt8.toNat))),
         ("bytes", Lean.toJson Web.Integration.StringFixture.byteResults),
-        ("slices", Lean.toJson Web.Integration.StringFixture.sliceResults)]).compress
+        ("slices", Lean.toJson Web.Integration.StringFixture.sliceResults),
+        ("extractionInputs", Lean.toJson (Web.Integration.StringFixture.extractionInputs.map fun (text, start, stop) =>
+          [text, toString start, toString stop])),
+        ("rawExtractions", Lean.toJson Web.Integration.StringFixture.rawExtractionResults),
+        ("checkedExtractions", Lean.toJson Web.Integration.StringFixture.checkedExtractionResults)]).compress
   | _ => throw (IO.userError "expected the native result output path")

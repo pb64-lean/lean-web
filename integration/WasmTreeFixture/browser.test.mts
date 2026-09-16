@@ -13,7 +13,7 @@ async function content(page: Page, selector: string, text: string) {
 for (const engine of ["chromium", "firefox", "webkit"] as const) {
   for (const directory of ["dist", "dist_main"] as const) {
     test(`${engine} ${directory}: foreign failures reach the nearest Lean boundary`, { timeout: 90000 }, async t => {
-      const server = await serveStatic(new URL(directory, import.meta.url), {args: ["--max-response-bytes", "16777216"]});
+      const server = await serveStatic(new URL(directory, import.meta.url));
       t.after(() => server.close());
       const browser = await tools[engine].launch({ headless: true });
       t.after(() => browser.close());
@@ -42,7 +42,7 @@ for (const engine of ["chromium", "firefox", "webkit"] as const) {
       assert.deepEqual(errors, []);
     });
     test(`${engine} ${directory}: hydrates independent children and adopts their drafts before activation`, { timeout: 90000 }, async t => {
-      const server = await serveStatic(new URL(directory, import.meta.url), {args: ["--max-response-bytes", "16777216"]});
+      const server = await serveStatic(new URL(directory, import.meta.url));
       t.after(() => server.close());
       const browser = await tools[engine].launch({ headless: true });
       t.after(() => browser.close());
@@ -90,7 +90,7 @@ for (const engine of ["chromium", "firefox", "webkit"] as const) {
       assert.deepEqual(errors, []);
     });
     test(`${engine} ${directory}: owned child controls submit, reorder, reset, and remount`, { timeout: 90000 }, async t => {
-      const server = await serveStatic(new URL(directory, import.meta.url), {args: ["--max-response-bytes", "16777216"]});
+      const server = await serveStatic(new URL(directory, import.meta.url));
       t.after(() => server.close());
       const browser = await tools[engine].launch({ headless: true });
       t.after(() => browser.close());

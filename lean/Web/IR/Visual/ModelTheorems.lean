@@ -55,7 +55,7 @@ theorem render_outside (v : Viewport) (display : DisplayList Msg) (bounds : Rect
       intro contained old
       have skip : ¬ (fill.rect.Contains p ∧ fill.clip.Contains p) :=
         fun ⟨rect, clip⟩ => outside (contained fill (by simp) rect clip)
-      simp only [List.foldl_cons, paintAt, if_neg skip]
+      simp only [List.foldl_cons, paintAt, ite_eq_right skip]
       exact ih (fun next member => contained next (by simp [member])) old
   have hit : ∀ hits : List (HitRegion Msg),
       (∀ hit ∈ hits, hit.rect.Contains p → hit.clip.Contains p → bounds.Contains p) →
@@ -67,7 +67,7 @@ theorem render_outside (v : Viewport) (display : DisplayList Msg) (bounds : Rect
       intro contained old
       have skip : ¬ (region.rect.Contains p ∧ region.clip.Contains p) :=
         fun ⟨rect, clip⟩ => outside (contained region (by simp) rect clip)
-      simp only [List.foldl_cons, hitAt, if_neg skip]
+      simp only [List.foldl_cons, hitAt, ite_eq_right skip]
       exact ih (fun next member => contained next (by simp [member])) old
   simp only [render]
   simp [paint display.fills (fun fill member => within.1 fill member p),

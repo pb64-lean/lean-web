@@ -266,7 +266,8 @@ exec "$artifact/${loader}" --inhibit-cache --library-path "$artifact/runtime" "$
     const root = value.original.split("/")[3];
     const name = value.original.startsWith(runtime.roots[0] + "/") ? "lean" :
       root.includes("-glibc-") ? "glibc" : root.includes("-gcc-") ? "gcc" :
-      root.includes("-libuv-") ? "libuv" : root.includes("-gmp-") ? "gmp" : null;
+      root.includes("-libuv-") ? "libuv" : root.includes("-gmp-") ? "gmp" :
+      root.includes("-openssl-") ? "openssl" : null;
     if (!name) fail("missing runtime license classification: " + value.original);
     used.add(name);
   }

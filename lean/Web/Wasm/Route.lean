@@ -19,10 +19,10 @@ def interpreter : EffectInterpreter Web.Route.navigationEffects where
       call := .extension extensionName (← Web.Route.Protocol.encode operation)
       complete := complete operation
     }
-  subscription operation := do
-    match operation with
-    | .changes => return {
-        source := .extension extensionName (← Web.Route.Protocol.encode operation)
+  subscription
+    | .changes => do
+      return {
+        source := .extension extensionName (← Web.Route.Protocol.encode .changes)
         decode := fun
           | .error error => pure (.error error.message)
           | .ok payload => do
