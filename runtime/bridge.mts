@@ -64,6 +64,7 @@ export interface BridgeApi extends EffectApi {
   htmlComponentType(...args: unknown[]): string;
   htmlComponentKey(...args: unknown[]): string;
   htmlAdapter(...args: unknown[]): string;
+  htmlForeignHydration?(...args: unknown[]): "adopt" | "replace";
   foreignProps(...args: unknown[]): unknown;
   foreignHasHandler(...args: unknown[]): unknown;
   foreignResult(...args: unknown[]): unknown;
@@ -287,7 +288,7 @@ export function createBridge(api: BridgeApi, routing: BridgeRouting = {}) {
       }
       case "foreign": return { kind, owner: target, identity: api.htmlIdentity(view), adapter: api.htmlAdapter(view),
         tag: api.htmlTag(view), namespace: api.htmlNamespace(view), attributes: attributes(view), properties: properties(view),
-        props: fromValue(api.foreignProps(view)),
+        props: fromValue(api.foreignProps(view)), foreignHydration: api.htmlForeignHydration?.(view) ?? "adopt",
         ...(api.foreignHasHandler(view) ? { handler(value: unknown) {
           const result = api.foreignResult(view, toValue(value));
           const errors = api.foreignResultError(result);

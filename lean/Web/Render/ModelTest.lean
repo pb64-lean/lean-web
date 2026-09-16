@@ -356,7 +356,7 @@ private def streamingDocuments : IO Unit := do
   let loaded := Document.BodyItem.html (staticElement "main" [.text "Loaded 🦊"])
   let page : Document.Stream (StateM (Array String × Bool)) := {
     title := "Stream"
-    body := [pure (.ok shell), do
+    body := .sequence [pure (.ok shell), do
       let (chunks, _) ← get
       set (chunks, chunks.any (·.contains "Shell"))
       return .ok loaded] }
@@ -375,10 +375,48 @@ private def streamingDocuments : IO Unit := do
   ensure (!invalidResult.isOk && parts.isEmpty && !started)
     "Invalid document head emitted output or started deferred work"
   let failed : Document.Stream (StateM (Array String × Bool)) := {
-    page with body := [pure (.ok shell), pure (.error ⟨"data-unavailable", [], none⟩)] }
+    page with body := .sequence [pure (.ok shell), pure (.error ⟨"data-unavailable", [], none⟩)] }
   let (failure, (parts, _)) := (failed.writeTo emit).run (#[], false)
   ensure (!failure.isOk && (String.join parts.toList).contains "Shell" &&
     !(String.join parts.toList).contains "</body>") "Late rendering failure produced a complete document"
+
+private def foreignContent : IO Unit := do
+  let view : Html Unit := .foreign {identity := "widget", adapter := "widget", host := ⟨.html, "div"⟩}
+    (.typed Codec.string Codec.unit "<&>" (fun _ => none))
+  let fallback ← success (html view {foreignHtml := fun _ props => do
+    let text ← (Codec.string.decode props).mapError (fun _ => "invalid props")
+    return some (.element ⟨.html, "span"⟩ [] [] [] [.text text])})
+  ensure (fallback.endsWith "<div><span>&lt;&amp;&gt;</span></div>")
+    "Foreign server content did not preserve typed props and text escaping"
+  let empty ← success (html view)
+  ensure (empty.endsWith "<div></div>") "Default foreign server content must remain empty"
+  match html view {foreignHtml := fun _ _ => .error "private loader detail"} with
+  | .error error => ensure (error.code == "foreign-server-content") "Foreign resolver failure lost its diagnostic"
+  | .ok _ => throw <| IO.userError "Foreign resolver failure was accepted"
+  match html view {foreignHtml := fun _ _ => .ok (some (.element ⟨.html, "script"⟩ [] [] [] [.text "alert(1)"]))} with
+  | .error _ => pure ()
+  | .ok _ => throw <| IO.userError "Foreign server content bypassed HTML validation"
+
+private def contentContainers : IO Unit := do
+  let context : Context := {parent := ⟨.html, "table"⟩, ancestors := ["body", "html"]}
+  match Document.Content.containerParts ⟨.html, "tbody"⟩ [] [] {} context with
+  | .ok (opening, closing, child) => ensure (opening == "<tbody>" && closing == "</tbody>" &&
+      child.parent.localName == "tbody") "Stream container lost its table context"
+  | .error error => throw <| IO.userError error.code
+  for name in ["script", "template", "textarea", "input"] do
+    match Document.Content.containerParts ⟨.html, name⟩ [] [] {} {} with
+    | .error _ => pure ()
+    | .ok _ => throw <| IO.userError ("Unsupported stream container accepted: " ++ name)
+  match Document.Content.containerParts ⟨.html, "select"⟩ [] [.value "choice"] {} {} with
+  | .error _ => pure ()
+  | .ok _ => throw <| IO.userError "A select container must not synthesize options before its children"
+  let page : Document.Stream (StateM (Array String)) := {
+    title := "Content"
+    body := .deferred "content" (.html (.text "Placeholder"))
+      (.pure (.tag "section" [] [.html (.text "Final")])) (fun _ => .html (.text "Failure"))}
+  let (result, parts) := (page.writeTo (fun part => modify (·.push part))).run #[]
+  ensure (result.isOk && (String.join parts.toList).contains "<section>Final</section>" &&
+    !(String.join parts.toList).contains "Placeholder") "Sequential content fallback did not resolve a pure task"
 
 def main : IO Unit := do
   serialization
@@ -388,3 +426,5 @@ def main : IO Unit := do
   startupModes
   documents
   streamingDocuments
+  foreignContent
+  contentContainers

@@ -280,9 +280,14 @@ structure ComponentBoundary where
   key : String
   deriving DecidableEq, Repr
 
+inductive ForeignHydration where
+  | adopt | replace
+  deriving DecidableEq, Repr
+
 structure ForeignBoundary where
   identity : String
   adapter : String
+  hydration : ForeignHydration := .adopt
   host : ElementName
   attributes : List Attribute := []
   properties : List Property := []

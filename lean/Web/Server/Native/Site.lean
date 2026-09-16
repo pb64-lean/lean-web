@@ -1,5 +1,6 @@
 import Server.Native.Static
 import Codec.Model
+import Render.Page
 
 namespace Web.Server.Native
 
@@ -29,6 +30,7 @@ structure Site where
   private exclusions : List String
   private methods : List String
   entry : Option String
+  bootstrap : Option String
   css : List String
   lazyChunks : List String
   workers : List (String × String)
@@ -163,9 +165,12 @@ def load (directory : System.FilePath) (options : SiteOptions := {}) : IO Site :
   let publicRoot ← IO.FS.realPath (root / "public")
   unless publicRoot == root / "public" && (← publicRoot.isDir) do
     throw <| IO.userError "WEB_SITE_PUBLIC_PATH"
-  let assetFields ← checked "ASSETS" <| Codec.objectFields ["entry", "css", "lazyChunks", "workers", "assets"]
+  let assetFields ← checked "ASSETS" <| Codec.objectFields ["entry", "bootstrap", "css", "lazyChunks", "workers", "assets"]
     (← readManifest root "assets.json" options.manifest)
   let entry ← checked "ENTRY" <| Codec.requiredField "entry" nullableString assetFields
+  let bootstrap ← match assetFields.find? (·.1 == "bootstrap") with
+    | none => pure none
+    | some (_, value) => checked "BOOTSTRAP" (nullableString.decode value)
   let css ← checked "CSS" <| Codec.requiredField "css" (Codec.list Codec.string) assetFields
   let lazyChunks ← checked "CHUNKS" <| Codec.requiredField "lazyChunks" (Codec.list Codec.string) assetFields
   let assets ← checked "ASSETS" <| Codec.requiredField "assets" (Codec.list assetCodec) assetFields
@@ -183,9 +188,9 @@ def load (directory : System.FilePath) (options : SiteOptions := {}) : IO Site :
     unless asset.bytes ≤ options.limits.responseBytes && total ≤ options.totalBytes do
       throw <| IO.userError "WEB_SITE_ASSET_LIMIT"
     names := asset.path :: names
-  for path in entry.toList ++ css ++ lazyChunks do
+  for path in entry.toList ++ bootstrap.toList ++ css ++ lazyChunks do
     unless names.contains path do throw <| IO.userError "WEB_SITE_ASSET_REFERENCE"
-  unless css.all (·.endsWith ".css") && (entry.toList ++ lazyChunks).all (fun path =>
+  unless css.all (·.endsWith ".css") && (entry.toList ++ bootstrap.toList ++ lazyChunks).all (fun path =>
       path.endsWith ".mjs" || path.endsWith ".js") do throw <| IO.userError "WEB_SITE_ASSET_TYPE"
   unless workers.length ≤ options.maxAssets && workers.all (fun (_, path) => assets.any fun asset =>
       assetRoute asset.path == path && (asset.path.endsWith ".mjs" || asset.path.endsWith ".js")) do
@@ -225,7 +230,13 @@ def load (directory : System.FilePath) (options : SiteOptions := {}) : IO Site :
   let files ← PublicFiles.load publicRoot (assets.map fun asset =>
     { route := assetRoute asset.path, file := ⟨asset.path⟩, contentType := contentType asset.path,
       etag := some asset.sha256, bytes := some asset.bytes }) options.limits options.totalBytes
-  return ⟨files, assets, pages, mode == "spa", exclusions, methods, entry, css, lazyChunks, workers⟩
+  return ⟨files, assets, pages, mode == "spa", exclusions, methods, entry, bootstrap, css, lazyChunks, workers⟩
+
+def streamingHead (site : Site) : List Web.Render.Document.HeadItem :=
+  (site.css.map fun path => .stylesheet (assetRoute path)) ++
+    (match site.bootstrap with
+    | some path => [.classicScript {source := assetRoute path}]
+    | none => site.entry.toList.map fun path => .moduleScript {source := assetRoute path, asynchronous := true})
 
 private def cached (reply : Reply) (immutable : Bool) : Reply :=
   { reply with response := { reply.response with

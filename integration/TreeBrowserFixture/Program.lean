@@ -180,8 +180,9 @@ def editor : Component effects EditorProps EditorState EditorMsg EditorOutput (T
       .element ⟨.html, "output"⟩ [attr "id" (identity "result")] [] [] [.text state.result],
       .element ⟨.html, "output"⟩ [attr "id" (identity "receives")] [] [] [.text (toString state.receives)],
       .element ⟨.html, "output"⟩ [attr "id" (identity "widget-value")] [] [] [.text state.widget],
-      .foreign ⟨"widget", "widget", ⟨.html, "aside"⟩,
-        [attr "id" (identity "widget"), attr "data-key" props.key], []⟩])
+      .foreign {
+        identity := "widget", adapter := "widget", host := ⟨.html, "aside"⟩
+        attributes := [attr "id" (identity "widget"), attr "data-key" props.key]}])
 
 def program : TreeProgram family effects where
   component

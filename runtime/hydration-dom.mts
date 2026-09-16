@@ -115,7 +115,7 @@ export function verifyHydration(host: Element | DocumentFragment, view: ViewData
       cursor.node = node.nextSibling;
       inspected.push([node, parent, null]);
       if (view.kind === "foreign") {
-        if (!options.deferResources && node.childNodes.length && typeof view.implementation.hydrate !== "function") failure("foreign-handoff", view);
+        if (!options.deferResources && view.foreignHydration !== "replace" && node.childNodes.length && typeof view.implementation.hydrate !== "function") failure("foreign-handoff", view);
         return entry;
       }
       if (view.kind === "raw") {

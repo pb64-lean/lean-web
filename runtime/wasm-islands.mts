@@ -25,6 +25,13 @@ export function startWasmIslands<App extends IslandApplication>(document: Docume
     if (disposed) return;
     for (const [host] of hosts) if (!host.isConnected) hosts.delete(host);
     for (const host of document.querySelectorAll(selector)) {
+      if (document.body?.hasAttribute("data-web-stream") && host.hasAttribute("data-web-root")) {
+        const envelope = host.nextSibling;
+        const ready = envelope?.nextSibling;
+        if (!(envelope instanceof document.defaultView!.HTMLScriptElement) ||
+            envelope.getAttribute("data-web-envelope") !== host.id || ready?.nodeType !== 8 ||
+            (ready as Comment).data !== "web:hydrated:ready") continue;
+      }
       if (!hosts.has(host)) try { register(host); } catch (error) { report(error); }
     }
   };

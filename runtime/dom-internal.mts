@@ -29,6 +29,7 @@ export interface ViewData {
   componentType: string;
   adapter: string;
   implementation: ForeignAdapter;
+  foreignHydration?: "adopt" | "replace";
   props: unknown;
   handler?: ForeignHandler;
   raw: ReturnType<typeof rawSource>;

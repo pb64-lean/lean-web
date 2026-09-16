@@ -2,6 +2,7 @@ import type { EventFileHandle } from "./event-snapshot.mjs";
 import { createRenderer } from "./dom.mjs";
 import { createRouter } from "./router.mjs";
 import type { WasmNavigation } from "./wasm-route.mjs";
+export { startDocumentStream } from "./document-stream.mjs";
 export { startWasmIslands } from "./wasm-islands.mjs";
 export { createWasmResources } from "./wasm-resources.mjs";
 export { createWasmNavigation } from "./wasm-route.mjs";

@@ -60,9 +60,10 @@ def branches : Html String := .fragment [
   .conditional "choice" true (.text "selected") (.text "inactive"),
   .keyed "rows" [("a", .text "first"), ("b", .text "second")],
   .component ⟨"body", "Editor", "one"⟩ (.text "component"),
-  .foreign ⟨"chart", "plot", ⟨.svg, "svg"⟩,
-    [.text ⟨some "http://www.w3.org/1999/xlink", "xlink:href"⟩ (some "#data")],
-    [.customText "label" "series", .customBoolean "visible" true, .customInteger "count" 3]⟩
+  .foreign {
+    identity := "chart", adapter := "plot", host := ⟨.svg, "svg"⟩
+    attributes := [.text ⟨some "http://www.w3.org/1999/xlink", "xlink:href"⟩ (some "#data")],
+    properties := [.customText "label" "series", .customBoolean "visible" true, .customInteger "count" 3]}
     (.typed (Codec.pair Codec.string (Codec.list Codec.bool)) Codec.string
       ("series", [true, false]) (fun value => some ("selected:" ++ value)))]
 

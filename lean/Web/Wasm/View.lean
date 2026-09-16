@@ -183,7 +183,8 @@ def encodeViewLayer (path : String) (encodedChildren : List Value) : Html Msg â†
         field "view" content]
   | .foreign boundary binding =>
       .ok (.object [field "kind" (.string "foreign"), field "identity" (.string boundary.identity),
-        field "adapter" (.string boundary.adapter), field "tag" (.string boundary.host.localName),
+        field "adapter" (.string boundary.adapter),
+        field "foreignHydration" (.string (match boundary.hydration with | .adopt => "adopt" | .replace => "replace")), field "tag" (.string boundary.host.localName),
         field "namespace" (.string (namespaceUri boundary.host.space)),
         field "attributes" (.array (boundary.attributes.map encodeAttribute)),
         field "properties" (.object (boundary.properties.map property)),

@@ -236,6 +236,21 @@ inductive BodyItem where
       (attributes : List Html.Attribute := [])
   | entry
 
+inductive Content (m : Type → Type) (effects : EffectSig := .empty) where
+  | item (value : BodyItem)
+  | group (children : List (Content m effects))
+  | element (name : Html.ElementName) (attributes : List Html.Attribute)
+      (properties : List Html.Property) (children : List (Content m effects))
+  | sequence (items : List (m (Except Diagnostic BodyItem)))
+  | deferred (key : String) (placeholder : Content m effects)
+      (load : Web.Task effects (Content m effects)) (failed : Diagnostic → Content m effects)
+  | failure (error : Diagnostic)
+
+def Content.html (view : Html Empty) : Content m effects := .item (.html view)
+
+def Content.tag (name : String) (attributes : List Html.Attribute) (children : List (Content m effects)) :
+    Content m effects := .element ⟨.html, name⟩ attributes [] children
+
 end Document
 
 structure DocumentHead where
@@ -427,10 +442,10 @@ private def renderHead (options : Options) : HeadItem → Except Diagnostic Stri
 private def checked [Monad m] [MonadExceptOf Diagnostic m] (value : Except Diagnostic α) : m α :=
   match value with | .ok value => pure value | .error error => throw error
 
-private def writeBody [Monad m] [MonadExceptOf Diagnostic m] (options : Options)
-    (entryScript : ScriptOptions) (emit : String → m Unit) : BodyItem → m Unit
+def BodyItem.writeTo [Monad m] [MonadExceptOf Diagnostic m] (options : Options)
+    (entryScript : ScriptOptions) (emit : String → m Unit) (context : Context) : BodyItem → m Unit
   | .html content => do
-      let content ← checked <| staticHtmlChunks content options { parent := ⟨.html, "body"⟩, ancestors := ["html"] }
+      let content ← checked <| staticHtmlChunks content options context
       content.writeTo emit
   | .mount root => do
       if root.element.space != .html || root.id.isEmpty ||
@@ -439,7 +454,7 @@ private def writeBody [Monad m] [MonadExceptOf Diagnostic m] (options : Options)
         throw (issue "document-mount")
       let content ← checked <| staticHtmlChunks (.element root.element
         (.text ⟨none, "id"⟩ (some root.id) :: root.attributes) [] [] root.children)
-        options { parent := ⟨.html, "body"⟩, ancestors := ["html"] }
+        options context
       content.writeTo emit
   | .moduleScript script => do emit (← checked (renderModuleScript script))
   | .classicScript script => do emit (← checked (renderClassicScript script))
@@ -449,15 +464,20 @@ private def writeBody [Monad m] [MonadExceptOf Diagnostic m] (options : Options)
             ["id", "data-web-root", "data-web-build", "data-web-abi", "data-web-protocol",
              "data-web-schema", "data-web-template", "data-web-view"].contains name.localName) then
         throw (issue "document-hydration-attributes")
-      let extra ← checked <| staticAttributes ⟨.html, "div"⟩ attributes
-      let content ← checked <| htmlChunks view options
+      let _ ← checked <| staticHtmlChunks (Msg := Empty) (.element ⟨.html, "div"⟩ [] [] [] []) options context
+      let extra ← checked <| staticAttributes ⟨.html, "div"⟩ attributes context
+      let content ← checked <| htmlChunks view options {
+        parent := ⟨.html, "div"⟩
+        ancestors := context.parent.localName :: context.ancestors
+        path := context.path
+      }
       let data ← checked <| match Codec.serialize envelope {} true with
         | .ok value => pure value
         | .error _ => throw (issue "document-hydration")
       emit ("<div" ++ rootAttributes identity ++ extra ++ ">")
       content.writeTo emit
       emit ("</div><script type=\"application/json\" data-web-envelope=\"" ++
-        escapeAttribute identity.root ++ "\">" ++ data ++ "</script>")
+        escapeAttribute identity.root ++ "\">" ++ data ++ "</script><!--web:hydrated:ready-->")
   | .entry => do
       let attributes ← checked <| renderScriptOptions entryScript
       emit ("<script type=\"module\" src=\"" ++ entrySlot ++ "\"" ++ attributes ++ "></script>")
@@ -482,21 +502,25 @@ def staticPage (title : String) (content : List (Html Empty))
   body := content.map BodyItem.html
 }
 
-structure Stream (m : Type → Type) extends DocumentHead where
-  body : List (m (Except Diagnostic BodyItem))
+structure Stream (m : Type → Type) (effects : EffectSig := .empty) extends DocumentHead where
+  body : Content m effects
+  interpreter : Option ((op : effects.Operation) → m (effects.Outcome op)) := none
 
 def defer [Monad m] (page : Web.Render.Document) : Stream m :=
-  { toDocumentHead := page.toDocumentHead, body := page.body.map (fun item => pure (.ok item)) }
+  { toDocumentHead := page.toDocumentHead, body := .sequence (page.body.map (fun item => pure (.ok item))) }
 
-structure Prepared (m : Type → Type) where
-  private opening : String
-  private body : List (m (Except Diagnostic BodyItem))
-  private options : Options
-  private entryScript : ScriptOptions
+structure Prepared (m : Type → Type) (effects : EffectSig := .empty) where
+  opening : String
+  body : Content m effects
+  options : Options
+  entryScript : ScriptOptions
+  interpreter : Option ((op : effects.Operation) → m (effects.Outcome op)) := none
   private template : Bool
 
-private def prepareCore (page : DocumentHead) (body : List (m (Except Diagnostic BodyItem)))
-    (options : Options) (template : Bool) : Except Diagnostic (Prepared m) := do
+private def prepareCore (page : DocumentHead) (body : Content m effects)
+    (options : Options) (template : Bool)
+    (interpreter : Option ((op : effects.Operation) → m (effects.Outcome op)) := none) :
+    Except Diagnostic (Prepared m effects) := do
   if !validLanguage page.language then throw (issue "document-language")
   if page.title.isEmpty || !noNull page.title then throw (issue "document-title")
   if (page.head.filter fun item => match item with | .base _ => true | _ => false).length > 1 then
@@ -516,12 +540,69 @@ private def prepareCore (page : DocumentHead) (body : List (m (Except Diagnostic
   if opening.utf8ByteSize > options.maxBytes then throw (issue "byte-limit")
   if !template && (opening.contains stylesSlot || opening.contains entrySlot) then
     throw (issue "document-reserved-slot")
-  return ⟨opening, body, options, page.entryScript, template⟩
+  return ⟨opening, body, options, page.entryScript, interpreter, template⟩
 
-def Stream.prepare (page : Stream m) (options : Options := {}) : Except Diagnostic (Prepared m) :=
-  prepareCore page.toDocumentHead page.body options false
+def Stream.prepare (page : Stream m effects) (options : Options := {}) : Except Diagnostic (Prepared m effects) :=
+  prepareCore page.toDocumentHead page.body options false page.interpreter
 
-def Prepared.writeTo [Monad m] (page : Prepared m) (emit : String → m Unit) : m (Except Diagnostic Unit) :=
+def Content.containerParts (name : Html.ElementName) (attributes : List Html.Attribute)
+    (properties : List Html.Property) (options : Options) (context : Context) :
+    Except Diagnostic (String × String × Context) := do
+  if name.space == .html && (voidElements.contains name.localName || textElements.contains name.localName ||
+      ["script", "plaintext", "template"].contains name.localName) then
+    throw ⟨"document-stream-container", context.path, context.source⟩
+  if name.space == .html && name.localName == "select" && properties.any (fun property =>
+      match property with | .value _ => true | _ => false) then
+    throw ⟨"document-stream-container", context.path, context.source⟩
+  let empty ← staticHtml (Msg := Empty) (.element name attributes properties [] []) options context
+  let closing := "</" ++ name.localName ++ ">"
+  unless empty.endsWith closing do throw ⟨"document-stream-container", context.path, context.source⟩
+  let opening := (empty.dropEnd closing.length).toString ++
+    (if name.space == .html && name.localName == "pre" then "\n" else "")
+  return (opening, closing, {
+    parent := name, ancestors := context.parent.localName :: context.ancestors,
+    path := context.path, source := context.source })
+
+def Content.runTask [Monad m] [MonadExceptOf Diagnostic m]
+    (interpreter : Option ((op : effects.Operation) → m (effects.Outcome op)))
+    (fuel : Nat) (task : Web.Task effects α) : m α := do
+  match task with
+  | .pure value => return value
+  | .request op next =>
+      match fuel with
+      | 0 => throw (issue "document-stream-operations")
+      | fuel + 1 =>
+          let some interpret := interpreter | throw (issue "document-stream-interpreter")
+          Content.runTask interpreter fuel (next (← interpret op))
+
+private def writeContent [Monad m] [MonadExceptOf Diagnostic m] (options : Options)
+    (entryScript : ScriptOptions) (template : Bool) (emit : String → m Unit)
+    (interpreter : Option ((op : effects.Operation) → m (effects.Outcome op))) (fuel : Nat) (context : Context) (content : Content m effects) : m Unit := do
+  match fuel with
+  | 0 => throw ⟨"depth-limit", context.path, context.source⟩
+  | fuel + 1 =>
+      match content with
+      | .failure error => throw error
+      | .item item =>
+          if !template then
+            match item with | .entry => throw (issue "document-unresolved-slot") | _ => pure ()
+          item.writeTo options entryScript emit context
+      | .sequence items =>
+          for pending in items do
+            let item ← checked (← pending)
+            writeContent options entryScript template emit interpreter fuel context (.item item)
+      | .group children =>
+          for child in children do writeContent options entryScript template emit interpreter fuel context child
+      | .element name attributes properties children =>
+          let (opening, closing, childContext) ← checked <| Content.containerParts name attributes properties options context
+          emit opening
+          for child in children do writeContent options entryScript template emit interpreter fuel childContext child
+          emit closing
+      | .deferred _ _ load failed =>
+          let content ← try Content.runTask interpreter options.maxDepth load catch error => pure (failed error)
+          writeContent options entryScript template emit interpreter fuel context content
+
+def Prepared.writeTo [Monad m] (page : Prepared m effects) (emit : String → m Unit) : m (Except Diagnostic Unit) :=
   ExceptT.run <| StateT.run' (s := 0) do
     let write : String → StateT Nat (ExceptT Diagnostic m) Unit := fun part => do
       let bytes := (← get) + part.utf8ByteSize
@@ -531,21 +612,30 @@ def Prepared.writeTo [Monad m] (page : Prepared m) (emit : String → m Unit) : 
       set bytes
       liftM (emit part)
     write page.opening
-    for pending in page.body do
-      let item ← checked (← liftM pending)
-      if !page.template then
-        match item with | .entry => throw (issue "document-unresolved-slot") | _ => pure ()
-      writeBody page.options page.entryScript write item
+    let rec liftContent (fuel : Nat) (content : Content m effects) : Content (StateT Nat (ExceptT Diagnostic m)) effects :=
+      match fuel with
+      | 0 => .failure (issue "depth-limit")
+      | fuel + 1 => match content with
+        | .item item => .item item
+        | .failure error => .failure error
+        | .group children => .group (children.map (liftContent fuel))
+        | .element name attributes properties children => .element name attributes properties (children.map (liftContent fuel))
+        | .sequence items => .sequence (items.map fun item => liftM item)
+        | .deferred key placeholder load failed => .deferred key (liftContent fuel placeholder)
+          (load.bind fun content => .pure (liftContent fuel content)) (fun error => liftContent fuel (failed error))
+    writeContent page.options page.entryScript page.template write
+      (page.interpreter.map fun handle op => liftM (handle op)) page.options.maxDepth
+      { parent := ⟨.html, "body"⟩, ancestors := ["html"] } (liftContent page.options.maxDepth page.body)
     write "</body></html>\n"
 
-def Stream.writeTo [Monad m] (page : Stream m) (emit : String → m Unit) (options : Options := {}) :
+def Stream.writeTo [Monad m] (page : Stream m effects) (emit : String → m Unit) (options : Options := {}) :
     m (Except Diagnostic Unit) := do
   match page.prepare options with
   | .error error => return .error error
   | .ok prepared => prepared.writeTo emit
 
 private def renderDocument (page : Web.Render.Document) (options : Options) : Except Diagnostic String := do
-  let prepared ← prepareCore page.toDocumentHead (m := StateM (Array String)) (page.body.map (fun item => pure (.ok item))) options true
+  let prepared ← prepareCore page.toDocumentHead (m := StateM (Array String)) (effects := .empty) (.sequence (page.body.map (fun item => pure (.ok item)))) options true
   let (result, parts) := (prepared.writeTo (fun part => modify (·.push part))).run #[]
   result.map fun _ => String.join parts.toList
 

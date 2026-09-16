@@ -135,6 +135,17 @@ for (const asset of configuration.publicAssets) {
   await copyFile(asset.from, destination);
 }
 const entry = outputPath(entryPath);
+const bootstrapSource = `(() => {
+  const source = document.currentScript.src;
+  import(new URL(${JSON.stringify("./" + entry.slice("assets/".length))}, source).href).catch(error => {setTimeout(() => {throw error;}, 0);});
+})();
+`;
+const bootstrap = "assets/bootstrap." + createHash("sha256").update(bootstrapSource).digest("hex").slice(0, 16) + ".js";
+if (occupied.has(bootstrap)) throw new Error("Conflicting browser bootstrap asset");
+occupied.add(bootstrap);
+publicPaths.push(bootstrap);
+immutable.add(bootstrap);
+await writeFile(join(publicDir, bootstrap), bootstrapSource);
 const css = entryMetadata.cssBundle ? [outputPath(entryMetadata.cssBundle)] : [];
 const lazyChunks = [...new Set(outputs.flatMap(([, value]) => (value.imports ?? [])
   .filter(imported => imported.kind === "dynamic-import" && !imported.external)
@@ -157,7 +168,7 @@ for (const file of ["index.html", ...publicPaths].sort()) {
     immutable: immutable.has(file) });
 }
 const json = (file: string, value: unknown) => writeFile(join(manifestDir, file), JSON.stringify(value, null, 2) + "\n");
-await json("assets.json", { entry, css, lazyChunks, workers, assets });
+await json("assets.json", { entry, bootstrap, css, lazyChunks, workers, assets });
 await json("routes.json", { mode: "spa", fallback: "index.html", exclude: ["/assets/", "/api/"],
   methods: ["GET", "HEAD"], accepts: "text/html" });
 await json("build.json", { ...profile, hydrationSchemas: hydrationSchemas(configuration.hydrationSchemas), workers,

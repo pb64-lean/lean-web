@@ -73,7 +73,7 @@ def render (selected : Selected) : IR.View Msg :=
           [{ eventType := .input, handle := fun event => some (.search event.value) }] [],
         output "result" result]
     else if mode == "widget" then
-      [.foreign ⟨"editor", "editor", ⟨.html, "section"⟩, [attr "data-value" widget], []⟩,
+      [.foreign {identity := "editor", adapter := "editor", host := ⟨.html, "section"⟩, attributes := [attr "data-value" widget]},
         output "widget-value" widget]
     else [element "button" [attr "id" "increment", attr "type" "button"] []
         [{ eventType := .click, handle := fun _ => some .increment }] [.text "Increment"],

@@ -50,7 +50,7 @@ private def handler (site : Site) (ready : IO.Promise Unit) (counts : IO.Ref (Na
     let page : Render.Document.Stream ContextAsync := {
       title := if path == "/invalid-head" then "" else "Streaming Lean page"
       head := site.css.map fun source => .stylesheet ("/" ++ source)
-      body := [pure (.ok shell), settings.deferred Web.Integration.RenderFixture.component load] ++
+      body := .sequence <| [pure (.ok shell), settings.deferred Web.Integration.RenderFixture.component load] ++
         (site.entry.toList.map fun source => pure (.ok (.moduleScript { source := "/" ++ source }))) }
     return ← Reply.document scope page
   return .ok ((← site.respond request).getD (.full {

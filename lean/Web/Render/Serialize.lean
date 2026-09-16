@@ -271,6 +271,7 @@ def Markup.writeTo [Monad m] (value : Markup) (emit : String → m Unit) : m Uni
   value.chunks.forM emit
 
 private def render (resolveRaw : Html.Raw.Boundary → Except String (Html Empty))
+    (resolveForeign : Html.ForeignBoundary → Codec.Value → Except String (Option (Html Empty)))
     (fuel : Nat) (context : Context) (view : Html Msg) (static : Bool) : Except Diagnostic Markup := do
   let fuel + 1 := fuel | throw (issue context "depth-limit")
   let wrap (kind : String) (values : List String) (content : Markup) :=
@@ -305,28 +306,30 @@ private def render (resolveRaw : Html.Raw.Boundary → Except String (Html Empty
           else pure (Markup.text ((if name.localName == "textarea" && value.startsWith "\n" then "\n" else "") ++ escapeText value))
         else do
           let childContext := { context with parent := name, ancestors := name.localName :: context.ancestors }
-          let parts ← children.mapIdxM fun index child => render resolveRaw fuel { childContext with path := context.path ++ [toString index] } child static
+          let parts ← children.mapIdxM fun index child => render resolveRaw resolveForeign fuel { childContext with path := context.path ++ [toString index] } child static
           pure (Markup.concat parts)
       let initialLF := if static && htmlSpace name && name.localName == "pre" && content.startsWithLF
         then "\n" else ""
       return Markup.concat [Markup.text (opening ++ initialLF), content, Markup.text ("</" ++ name.localName ++ ">")]
   | .fragment children =>
-      let parts ← children.mapIdxM fun index child => render resolveRaw fuel { context with path := context.path ++ [toString index] } child static
+      let parts ← children.mapIdxM fun index child => render resolveRaw resolveForeign fuel { context with path := context.path ++ [toString index] } child static
       return wrap "fragment" [] (Markup.concat parts)
   | .conditional identity condition left right =>
-      let content ← render resolveRaw fuel { context with path := context.path ++ [identity] } (if condition then left else right) static
+      let content ← render resolveRaw resolveForeign fuel { context with path := context.path ++ [identity] } (if condition then left else right) static
       return wrap "conditional" [identity, if condition then "true" else "false"] content
   | .keyed identity children =>
       if (Html.firstDuplicate (children.map Prod.fst)).isSome then throw (issue context "duplicate-key")
       let parts ← children.mapM fun (key, child) => do
-        let content ← render resolveRaw fuel { context with path := context.path ++ [identity, key] } child static
+        let content ← render resolveRaw resolveForeign fuel { context with path := context.path ++ [identity, key] } child static
         return wrap "key" [key] content
       return wrap "keyed" [identity] (Markup.concat parts)
   | .component boundary content =>
-      let content ← render resolveRaw fuel { context with path := context.path ++ [boundary.slot, boundary.key] } content static
+      let content ← render resolveRaw resolveForeign fuel { context with path := context.path ++ [boundary.slot, boundary.key] } content static
       return wrap "component" [boundary.slot, boundary.componentType, boundary.key] content
-  | .foreign boundary _ =>
-      let content ← render (Msg := Msg) resolveRaw fuel context (.element boundary.host boundary.attributes boundary.properties [] []) static
+  | .foreign boundary binding =>
+      let server ← (resolveForeign boundary binding.props).mapError fun _ => issue context "foreign-server-content"
+      let children := server.toList.map (fun content => content.map Empty.elim)
+      let content ← render (Msg := Msg) resolveRaw resolveForeign fuel context (.element boundary.host boundary.attributes boundary.properties [] children) true
       return Markup.concat [Markup.text (if static then "" else comment (marker "foreign" [boundary.identity, boundary.adapter])), content]
   | .raw boundary =>
       unless boundary.valid do throw (issue context "raw-html-boundary")
@@ -335,10 +338,10 @@ private def render (resolveRaw : Html.Raw.Boundary → Except String (Html Empty
         let content ← (resolveRaw boundary).mapError fun _ => issue context "raw-html-server-content"
         pure [content]
       else pure []
-      let content ← render resolveRaw fuel context (.element boundary.host boundary.attributes [] [] children) true
+      let content ← render resolveRaw resolveForeign fuel context (.element boundary.host boundary.attributes [] [] children) true
       return Markup.concat [Markup.text (if static then "" else comment (marker "raw" [boundary.identity])), content]
   | .located source content =>
-      let content ← render resolveRaw fuel { context with source := some source } content static
+      let content ← render resolveRaw resolveForeign fuel { context with source := some source } content static
       return wrap "located" [] content
   | .control binding content =>
       let .element name attributes values events children := content | throw (issue context "control-element")
@@ -363,7 +366,7 @@ private def render (resolveRaw : Html.Raw.Boundary → Except String (Html Empty
             | .text name _ | .boolean name _ => name.localName.toLower == "contenteditable") then
           throw (issue context "editable-owned-content")
         let attributes := Html.Attribute.text ⟨none, "contenteditable"⟩ (some mode) :: attributes
-        let rendered ← render resolveRaw fuel context (.element name attributes [] events children) true
+        let rendered ← render resolveRaw resolveForeign fuel context (.element name attributes [] events children) true
         return Markup.concat [Markup.text (if static then "" else comment (marker "control" [binding.identity])), rendered]
       let values := values.filter fun value => match value with
         | .value _ | .checked _ | .selected _ => false
@@ -386,22 +389,22 @@ private def render (resolveRaw : Html.Raw.Boundary → Except String (Html Empty
               throw (issue context "control-draft-kind")
             unless files.isEmpty do throw (issue context "file-control-server-selection")
             pure (values, children)
-      let rendered ← render resolveRaw fuel context (.element name attributes values events children) static
+      let rendered ← render resolveRaw resolveForeign fuel context (.element name attributes values events children) static
       return Markup.concat [Markup.text (if static then "" else comment (marker "control" [binding.identity])), rendered]
   | .form binding content =>
       let .element name _ _ _ _ := content | throw (issue context "form-element")
       if !htmlSpace name || name.localName != "form" then throw (issue context "form-element")
-      let rendered ← render resolveRaw fuel context content static
+      let rendered ← render resolveRaw resolveForeign fuel context content static
       return Markup.concat [Markup.text (if static then "" else comment (marker "form" [binding.identity])), rendered]
 termination_by fuel
 
 def htmlChunks (view : Html Msg) (options : Options := {}) (context : Context := {}) : Except Diagnostic Markup := do
-  let result ← render options.rawHtml options.maxDepth { context with ancestors := context.parent.localName :: context.ancestors } view false
+  let result ← render options.rawHtml options.foreignHtml options.maxDepth { context with ancestors := context.parent.localName :: context.ancestors } view false
   if result.byteSize > options.maxBytes then throw ⟨"byte-limit", context.path, context.source⟩
   return result
 
 def staticHtmlChunks (view : Html Msg) (options : Options := {}) (context : Context := {}) : Except Diagnostic Markup := do
-  let result ← render options.rawHtml options.maxDepth { context with ancestors := context.parent.localName :: context.ancestors } view true
+  let result ← render options.rawHtml options.foreignHtml options.maxDepth { context with ancestors := context.parent.localName :: context.ancestors } view true
   if result.byteSize > options.maxBytes then throw ⟨"byte-limit", context.path, context.source⟩
   return result
 

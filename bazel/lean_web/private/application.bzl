@@ -161,7 +161,7 @@ loaded = await connectLeanApplicationWorker(
     if ctx.attr.execution == "worker":
         styles += '\nimport { workers } from "lean-web:workers";'
     source = """import configuration from %s;
-import { startWasmBrowserApplication, combineWasmRendererOptions, prepareWasmHydration, createWasmNavigation, createWasmResources, startWasmIslands } from %s;
+import { startWasmBrowserApplication, combineWasmRendererOptions, prepareWasmHydration, createWasmNavigation, createWasmResources, startWasmIslands, startDocumentStream } from %s;
 import { BrowserEffectProvider, combineBrowserHostModules, createWasmComputation, ResourceScope, encodeJsonPacket, decodeJsonPacket, %s } from %s;
 %s
 %s
@@ -202,6 +202,15 @@ return application;
 }
 export function mount(host = document.querySelector(configuration.host), signal) {
   return prepareMount(host).mount(signal);
+}
+if (document.body?.hasAttribute("data-web-stream")) startDocumentStream(document);
+else if (!document.body) {
+  const observer = new MutationObserver(() => {
+    if (!document.body) return;
+    observer.disconnect();
+    if (document.body.hasAttribute("data-web-stream")) startDocumentStream(document);
+  });
+  observer.observe(document.documentElement, {childList: true});
 }
 export const application = configuration.islands === null
   ? await mount()

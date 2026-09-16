@@ -98,6 +98,7 @@ lean_lsp_server(
         "//integration/WasmEventReadsFixture:Main",
         "//integration/WasmEventReadsFixture:Page",
         "//integration/WasmIslandsFixture:Main",
+        "//integration/WasmStreamFixture:Main",
         "//integration/WasmIslandsFixture:Page",
         "//integration/WasmRouteFixture:Main",
         "//integration/WasmRouteFixture:Page",

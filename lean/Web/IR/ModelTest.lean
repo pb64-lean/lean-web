@@ -17,7 +17,7 @@ private def page (state : String × Bool) : Html String :=
         .conditional "choice" state.2 (.text state.1) (.text "empty"),
         .keyed "rows" [("second", .text "2"), ("first", .text "1")],
         .component ⟨"footer", "Footer", "single"⟩ (.text ":footer"),
-        .foreign ⟨"chart", "chart-module", ⟨.html, "div"⟩, [], []⟩]
+        .foreign {identity := "chart", adapter := "chart-module", host := ⟨.html, "div"⟩}]
 
 private def resultText (view : View String) : String := view.interpret.textContent
 

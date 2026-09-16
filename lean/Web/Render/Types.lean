@@ -12,6 +12,8 @@ structure Diagnostic where
 structure Options where
   maxDepth : Nat := 128
   maxBytes : Nat := 8388608
+  foreignHtml : Html.ForeignBoundary → Codec.Value → Except String (Option (Html Empty)) :=
+    fun _ _ => .ok none
   rawHtml : Html.Raw.Boundary → Except String (Html Empty) :=
     fun _ => .error "A server HTML fragment parser is not configured"
 

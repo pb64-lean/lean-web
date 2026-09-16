@@ -157,6 +157,7 @@ ts_project(
         "wasm-view-patch.mts",
         "wasm-application.mts",
         "wasm-islands.mts",
+        "document-stream.mts",
         "wasm-route.mts",
         "wasm-resources.mts",
         "wasm-hydration.mts",

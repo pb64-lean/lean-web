@@ -138,7 +138,7 @@ export type HostView =
   | (BaseView & { kind: "conditional"; identity: string; condition: boolean; whenTrue: HostView; whenFalse: HostView })
   | (BaseView & { kind: "keyed"; identity: string; children: readonly { key: string; view: HostView }[] })
   | (BaseView & { kind: "component"; slot: string; componentType: string; key: string; view: HostView })
-  | (ElementFields & { kind: "foreign"; identity: string; adapter: string; props?: unknown; handler?: ForeignHandler })
+  | (ElementFields & { kind: "foreign"; identity: string; adapter: string; foreignHydration?: "adopt" | "replace"; props?: unknown; handler?: ForeignHandler })
   | (ElementFields & { kind: "raw"; identity: string; raw: RawSource; server?: "reject" | "placeholder" | "render" })
   | (BaseView & { kind: "located"; view: HostView });
 export interface ForeignContext {

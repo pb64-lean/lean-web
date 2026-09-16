@@ -36,6 +36,7 @@ export interface StaticAsset {
 
 export interface AssetManifest {
   entry: string | null;
+  bootstrap?: string | null;
   css: string[];
   lazyChunks: string[];
   workers?: { [name: string]: string };
@@ -178,6 +179,7 @@ export async function buildPages(configuration: BuildPagesConfiguration): Promis
     assets.push({ path: file, sha256: hash(bytes), bytes: bytes.length, immutable });
   };
   let entry: string | null = null;
+  let bootstrap: string | null = null;
   let css: string[] = [];
   let lazyChunks: string[] = [];
   let workers: { [name: string]: string } = {};
@@ -191,6 +193,7 @@ export async function buildPages(configuration: BuildPagesConfiguration): Promis
     clientSchemas = hydrationSchemas(build.hydrationSchemas);
     if (!Array.isArray(manifest.assets) || !Array.isArray(manifest.css) || !Array.isArray(manifest.lazyChunks) || typeof manifest.entry !== "string") throw new Error("Invalid client asset manifest");
     entry = relativeFile(manifest.entry);
+    if (manifest.bootstrap !== undefined && manifest.bootstrap !== null) bootstrap = relativeFile(manifest.bootstrap);
     css = manifest.css.map(relativeFile);
     lazyChunks = manifest.lazyChunks.map(relativeFile);
     if (manifest.workers !== undefined) {
@@ -209,7 +212,7 @@ export async function buildPages(configuration: BuildPagesConfiguration): Promis
       if (hash(bytes) !== asset.sha256 || bytes.length !== asset.bytes) throw new Error("Client asset content differs from its manifest");
       await writePublic(asset.path, bytes, asset.immutable);
     }
-    if (![entry, ...css, ...lazyChunks, ...Object.values(workers).map(path => path.slice(1))].every(file => occupied.has(file))) throw new Error("Client entry references an undeclared asset");
+    if (![entry, ...(bootstrap ? [bootstrap] : []), ...css, ...lazyChunks, ...Object.values(workers).map(path => path.slice(1))].every(file => occupied.has(file))) throw new Error("Client entry references an undeclared asset");
     sourceMaps = build.sourceMaps ?? [];
     if (!Array.isArray(sourceMaps)) throw new Error("Invalid client source map manifest");
     for (const map of sourceMaps) {
@@ -249,7 +252,7 @@ export async function buildPages(configuration: BuildPagesConfiguration): Promis
   }
   assets.sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
   const json = (file: string, value: unknown): Promise<void> => writeFile(join(manifestDir, file), JSON.stringify(value, null, 2) + "\n");
-  await json("assets.json", { entry, css, lazyChunks, workers, assets });
+  await json("assets.json", { entry, bootstrap, css, lazyChunks, workers, assets });
   await json("routes.json", { mode: "static", pages: pages.map(({ route, file }) => ({ path: route, file })),
     fallback: null, exclude: ["/assets/", "/api/"], methods: ["GET", "HEAD"], accepts: "text/html" });
   await json("build.json", { ...profile, mode: "static", sourceMaps, workers,

@@ -365,7 +365,9 @@ function normalize(input: unknown, adapters: ForeignAdapters, path: ViewPath = [
       const adapter = adapters instanceof Map ? adapters.get(view.adapter) : own(adapters, view.adapter) ? adapters[view.adapter] : undefined;
       if (!deferResources && (!adapter || typeof adapter.mount !== "function" || typeof adapter.dispose !== "function")) fail("unknown-adapter", `Foreign adapter ${view.adapter} must supply mount and dispose`);
       if (view.handler !== undefined && typeof view.handler !== "function") fail("invalid-foreign", "A foreign callback must be callable");
-      result = { kind, identity: identity(), adapter: view.adapter, implementation: adapter, ...element(), props: view.props,
+      const foreignHydration = view.foreignHydration ?? "adopt";
+      if (!["adopt", "replace"].includes(foreignHydration)) fail("invalid-foreign", "Unknown foreign hydration policy");
+      result = { kind, identity: identity(), adapter: view.adapter, foreignHydration, implementation: adapter, ...element(), props: view.props,
         ...(view.handler === undefined ? {} : { handler: view.handler }) };
       break;
     }
@@ -1695,10 +1697,11 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
     entry.foreignVersion = 0;
     entry.api = foreignContext(entry);
     try {
-      if (adoption && entry.node.childNodes.length && typeof view.implementation.hydrate !== "function") {
+      if (adoption && view.foreignHydration !== "replace" && entry.node.childNodes.length && typeof view.implementation.hydrate !== "function") {
         throw new HydrationError("foreign-handoff", view.path, view.source);
       }
-      entry.handle = (adoption ? view.implementation.hydrate ?? view.implementation.mount : view.implementation.mount)(entry.node, view.props, entry.api);
+      if (adoption && view.foreignHydration === "replace") entry.node.replaceChildren();
+      entry.handle = (adoption && view.foreignHydration !== "replace" ? view.implementation.hydrate ?? view.implementation.mount : view.implementation.mount)(entry.node, view.props, entry.api);
       cleanup(entry, () => view.implementation.dispose(entry.handle, entry.node));
       entry.hydrationPending = null;
     } catch (error) { failForeign(entry, error); }

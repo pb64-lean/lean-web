@@ -47,7 +47,7 @@ def view (rootId : String) (state : Model) : Html Msg :=
       .element ⟨.svg, "foreignObject"⟩ [] [] [] [element "span" [] [.text "namespaces"]]],
     .keyed "rows--🦊" [("a", element "span" [] [.text "a", .text ""]), ("b", element "span" [] [.text "b"])],
     .conditional "visible" true (element "i" [] [.text "conditional"]) (.fragment []),
-    .foreign ⟨"widget", "widget", ⟨.html, "aside"⟩, [attr "data-widget" ""], []⟩]
+    .foreign {identity := "widget", adapter := "widget", host := ⟨.html, "aside"⟩, attributes := [attr "data-widget" ""]}]
 
 def component : Component effects String Model Msg Empty (Html Msg) where
   init _ := initial

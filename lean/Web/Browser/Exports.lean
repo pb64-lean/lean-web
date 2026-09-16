@@ -37,6 +37,7 @@ def exports : Array Compiler.JavaScript.Export := #[
   ⟨``htmlComponentType, "htmlComponentType", #[]⟩,
   ⟨``htmlComponentKey, "htmlComponentKey", #[]⟩,
   ⟨``htmlAdapter, "htmlAdapter", #[]⟩,
+  ⟨``htmlForeignHydration, "htmlForeignHydration", #[]⟩,
   ⟨``foreignProps, "foreignProps", #[]⟩,
   ⟨``foreignHasHandler, "foreignHasHandler", #[]⟩,
   ⟨``foreignResult, "foreignResult", #[]⟩,

@@ -78,6 +78,10 @@ def htmlAdapter : Html Msg → String
   | .foreign boundary _ => boundary.adapter
   | _ => ""
 
+def htmlForeignHydration : Html Msg → String
+  | .foreign boundary _ => match boundary.hydration with | .adopt => "adopt" | .replace => "replace"
+  | _ => "adopt"
+
 def foreignProps : Html Msg → Codec.Value
   | .foreign _ binding => binding.props
   | _ => .null

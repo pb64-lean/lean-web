@@ -98,6 +98,10 @@ test("declared pages and client assets produce identical bytes in repeated fresh
       assert.equal(manifest.assets.find(asset => asset.path === "favicon.svg")?.immutable, false);
       if (interactive) {
         assert.ok(manifest.lazyChunks.length > 0);
+        assert.equal(typeof manifest.bootstrap, "string");
+        const bootstrap = await readFile(join(first, "public", manifest.bootstrap!), "utf8");
+        assert.ok(bootstrap.includes("import(new URL(") && bootstrap.includes(manifest.entry!.slice("assets/".length)));
+        assert.equal(manifest.assets.find(asset => asset.path === manifest.bootstrap)?.immutable, true);
         assert.ok(manifest.assets.filter(asset => asset.path.endsWith(".mjs")).every(asset => asset.immutable));
         assert.ok((await contents(first)).some(([path]) => path.startsWith("maps/")));
       }
