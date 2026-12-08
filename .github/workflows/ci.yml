@@ -30,7 +30,68 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+
+      - name: Probe local bazel-remote cache
+        id: cache
+        run: |
+          if curl -fsS --max-time 2 http://127.0.0.1:9092/status >/dev/null 2>&1; then
+            echo "flag=--remote_cache=http://127.0.0.1:9092" >> "$GITHUB_OUTPUT"
+            echo "using local bazel-remote cache"
+          else
+            echo "flag=" >> "$GITHUB_OUTPUT"
+            echo "no local bazel-remote; building without a remote cache"
+          fi
+
+      - name: Reconcile NixOS Bazel @bazel_tools digests
+        run: |
+          if bazel --version | grep -q '(@non-git)'; then
+            # NixOS-packaged Bazel patches @bazel_tools, shifting only
+            # bzlTransitiveDigest on extensions that load @bazel_tools .bzl
+            # files (e.g. aspect_rules_esbuild, rules_python). Refresh the
+            # lockfile for this run and fail if anything else changed.
+            bazel --max_idle_secs=1800 mod deps --lockfile_mode=update
+            unexpected=$(git diff --unified=0 -- MODULE.bazel.lock | grep -E '^[+-][^+-]' | grep -v '"bzlTransitiveDigest":' || true)
+            if [ -n "$unexpected" ]; then
+              echo "::error::MODULE.bazel.lock changed beyond bzlTransitiveDigest:"
+              echo "$unexpected"
+              exit 1
+            fi
+          fi
+
       - name: Build
-        run: bazel build //... --lockfile_mode=error
+        env:
+          CACHE_FLAG: ${{ steps.cache.outputs.flag }}
+        run: |
+          # shellcheck disable=SC2086
+          bazel --max_idle_secs=1800 build //... --lockfile_mode=error \
+            --color=yes --curses=no --jobs=24 --local_resources=memory=40960 \
+            $CACHE_FLAG
+
       - name: Test
-        run: bazel test //... --lockfile_mode=error --test_output=errors
+        env:
+          CACHE_FLAG: ${{ steps.cache.outputs.flag }}
+        run: |
+          # shellcheck disable=SC2086
+          bazel --max_idle_secs=1800 test //... --lockfile_mode=error \
+            --test_output=errors --keep_going --color=yes --curses=no \
+            --jobs=24 --local_resources=memory=40960 \
+            $CACHE_FLAG
+
+      - name: Collect testlogs
+        if: failure()
+        run: |
+          rm -rf "$RUNNER_TEMP/testlogs"
+          mkdir -p "$RUNNER_TEMP/testlogs"
+          logs=$(bazel info bazel-testlogs 2>/dev/null || true)
+          if [ -n "$logs" ] && [ -d "$logs" ]; then
+            cp -rL "$logs"/. "$RUNNER_TEMP/testlogs/" || true
+          fi
+
+      - name: Upload testlogs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bazel-testlogs-${{ matrix.workspace == '.' && 'root' || 'downstream' }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/testlogs
+          if-no-files-found: ignore
+          retention-days: 7
