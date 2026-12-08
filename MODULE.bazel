@@ -28,17 +28,19 @@ http_file(
 )
 
 bazel_dep(name = "http-lean", version = "0.1.0", repo_name = "http_lean")
-git_override(
+archive_override(
     module_name = "http-lean",
-    commit = "1adbafa69a643e1221eba00114f0ae693ed2ad74",
-    remote = "https://github.com/pb64-lean/http-lean.git",
+    urls = ["https://github.com/pb64-lean/http-lean/archive/1adbafa69a643e1221eba00114f0ae693ed2ad74.tar.gz"],
+    strip_prefix = "http-lean-1adbafa69a643e1221eba00114f0ae693ed2ad74",
+    integrity = "sha256-m2bEgfCbOKedAqf/c+3V+1aHwPcor++Y8pnGTFeJfQs=",
 )
 
 bazel_dep(name = "lean-process", version = "0.1.0", repo_name = "lean_process")
-git_override(
+archive_override(
     module_name = "lean-process",
-    commit = "71315d4385983270878392e6a8d1ea495ff6b12f",
-    remote = "https://github.com/pb64-lean/lean-process.git",
+    urls = ["https://github.com/pb64-lean/lean-process/archive/71315d4385983270878392e6a8d1ea495ff6b12f.tar.gz"],
+    strip_prefix = "lean-process-71315d4385983270878392e6a8d1ea495ff6b12f",
+    integrity = "sha256-Q4yjqx3RgXJwxUVNWSCn8ZXVwONPuM/Soz0Cj7x2NvY=",
 )
 
 bazel_dep(name = "ws-lean", version = "0.1.0", repo_name = "ws_lean")
@@ -50,10 +52,11 @@ archive_override(
 )
 
 bazel_dep(name = "lean-wasm", version = "0.1.0")
-git_override(
+archive_override(
     module_name = "lean-wasm",
-    commit = "c7ee59cd7094f046a0d6a7238394703e1c838c53",
-    remote = "https://github.com/pb64-lean/lean-wasm.git",
+    urls = ["https://github.com/pb64-lean/lean-wasm/archive/c7ee59cd7094f046a0d6a7238394703e1c838c53.tar.gz"],
+    strip_prefix = "lean-wasm-c7ee59cd7094f046a0d6a7238394703e1c838c53",
+    integrity = "sha256-9Qk53YpWcHGKK7XqGM/zcBzB2fWJW0RzHX/UeNSifLQ=",
 )
 
 bazel_dep(name = "http2-lean", version = "0.1.0", repo_name = "http2_lean")

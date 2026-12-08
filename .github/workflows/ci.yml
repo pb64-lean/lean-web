@@ -15,6 +15,7 @@ concurrency:
 
 jobs:
   test:
+    if: github.event_name != 'pull_request' && github.event_name != 'pull_request_target'
     name: ${{ matrix.workspace }}
     runs-on: [self-hosted, nixos, lean-hermetic]
     timeout-minutes: 240
@@ -22,67 +23,14 @@ jobs:
       fail-fast: false
       matrix:
         workspace: [".", "integration/downstream"]
+    defaults:
+      run:
+        working-directory: ${{ matrix.workspace }}
     steps:
-      - name: Refuse pull_request events
-        if: github.event_name == 'pull_request' || github.event_name == 'pull_request_target'
-        run: |
-          echo "::error::self-hosted jobs must never run on pull_request events"
-          exit 1
-
-      - name: Check dependency credential
-        env:
-          DEPENDENCY_READ_TOKEN: ${{ secrets.DEPENDENCY_READ_TOKEN }}
-        run: |
-          if [ -z "$DEPENDENCY_READ_TOKEN" ]; then
-            echo "::error::DEPENDENCY_READ_TOKEN must grant read-only access to private pb64-lean dependencies (http-lean, lean-process, lean-wasm)"
-            exit 1
-          fi
-
-      - name: Check out lean-web
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
-          path: lean-web
           persist-credentials: false
-
-      - name: Check out http-lean
-        uses: actions/checkout@v4
-        with:
-          repository: pb64-lean/http-lean
-          ref: 1adbafa69a643e1221eba00114f0ae693ed2ad74
-          token: ${{ secrets.DEPENDENCY_READ_TOKEN }}
-          path: deps/http-lean
-          persist-credentials: false
-
-      - name: Check out lean-process
-        uses: actions/checkout@v4
-        with:
-          repository: pb64-lean/lean-process
-          ref: 71315d4385983270878392e6a8d1ea495ff6b12f
-          token: ${{ secrets.DEPENDENCY_READ_TOKEN }}
-          path: deps/lean-process
-          persist-credentials: false
-
-      - name: Check out lean-wasm
-        uses: actions/checkout@v4
-        with:
-          repository: pb64-lean/lean-wasm
-          ref: c7ee59cd7094f046a0d6a7238394703e1c838c53
-          token: ${{ secrets.DEPENDENCY_READ_TOKEN }}
-          path: deps/lean-wasm
-          persist-credentials: false
-
       - name: Build
-        working-directory: lean-web/${{ matrix.workspace }}
-        run: |
-          bazel build //... --lockfile_mode=error \
-            --override_module="http-lean=$GITHUB_WORKSPACE/deps/http-lean" \
-            --override_module="lean-process=$GITHUB_WORKSPACE/deps/lean-process" \
-            --override_module="lean-wasm=$GITHUB_WORKSPACE/deps/lean-wasm"
-
+        run: bazel build //... --lockfile_mode=error
       - name: Test
-        working-directory: lean-web/${{ matrix.workspace }}
-        run: |
-          bazel test //... --lockfile_mode=error --test_output=errors \
-            --override_module="http-lean=$GITHUB_WORKSPACE/deps/http-lean" \
-            --override_module="lean-process=$GITHUB_WORKSPACE/deps/lean-process" \
-            --override_module="lean-wasm=$GITHUB_WORKSPACE/deps/lean-wasm"
+        run: bazel test //... --lockfile_mode=error --test_output=errors
