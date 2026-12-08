@@ -16,6 +16,7 @@ def supportedForeignSymbols : Array String := #[
   "lean_array_get_size",
   "lean_array_mk",
   "lean_array_pop",
+  "lean_array_propagate_mark",
   "lean_array_push",
   "lean_array_set",
   "lean_array_size",

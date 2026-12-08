@@ -25,6 +25,8 @@ export function lean_mk_empty_array_with_capacity<T>(capacity: bigint): T[] {
 export const lean_mk_array = <T,>(size: bigint, value: T): T[] => new Array(allocationSize(size)).fill(value);
 export const lean_array_mk = listToArray;
 export const lean_array_to_list = listFromArray;
+// JavaScript updates create fresh arrays, so the native linearity marker has no effect.
+export const lean_array_propagate_mark = <T extends readonly unknown[]>(_source: readonly unknown[], destination: T) => destination;
 export const lean_array_size = (value: readonly unknown[]) => BigInt(value.length);
 export const lean_array_get_size = lean_array_size;
 export const lean_array_sz = lean_array_size;

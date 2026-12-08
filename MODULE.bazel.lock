@@ -457,8 +457,8 @@
     },
     "@@lean-wasm+//bazel/lean_wasm:extensions.bzl%lean_wasm": {
       "general": {
-        "bzlTransitiveDigest": "9hqIh2QZ7kPaXADauef8XiU2hAaXFas4hOaxjdeF4OI=",
-        "usagesDigest": "pmm1ro/y7YRG8OXyXMFMbu1eXbLb2kV/cI2/p2B4LGE=",
+        "bzlTransitiveDigest": "DR6hFeE6JZnOOYNokW9XYGLFxpLTuOCiPfrN1YV4wFk=",
+        "usagesDigest": "WawtBBS+y2OdNQxbCWcaJzHSp7hU5xIItREN+8Xm01U=",
         "recordedFileInputs": {},
         "recordedDirentsInputs": {},
         "envVariables": {},
@@ -469,7 +469,6 @@
               "nix_file": "@@lean-wasm+//bazel/lean_wasm:runtime.nix",
               "nix_file_deps": [
                 "@@lean-wasm+//bazel/lean_wasm:patches/0001-emscripten-pthreads-follow-multi-thread.patch",
-                "@@lean-wasm+//bazel/lean_wasm:patches/0002-emscripten-event-loop-stub-abi.patch",
                 "@@lean-wasm+//bazel/lean_wasm:patches/0003-emscripten-os-group-stub-abi.patch",
                 "@@lean-wasm+//bazel/lean_wasm:patches/0004-emscripten-temp-path-stub-abi.patch",
                 "@@lean-wasm+//bazel/lean_wasm:patches/0005-wasm-erased-argument-abi.patch",
@@ -684,8 +683,8 @@
     },
     "@@rules_lean+//lean:extensions.bzl%lean": {
       "general": {
-        "bzlTransitiveDigest": "yUE386sf/IF42kbW5L/PrxxyfmPnZ7dLeSJAzaE1+kw=",
-        "usagesDigest": "MpSzEfy9i3naMRvCjMpyOmP4c6kp8IwvOumvvUuBKy8=",
+        "bzlTransitiveDigest": "wBGvgrtpyQNQj/b0vK6QfL6t2D8rHEpWAlVk7wgQ9h0=",
+        "usagesDigest": "5+JZstbSYlWr0/+28MG6mivjTjurLaYltkgncfFcjEs=",
         "recordedFileInputs": {},
         "recordedDirentsInputs": {},
         "envVariables": {},
@@ -693,14 +692,16 @@
           "lean4_toolchain": {
             "repoRuleId": "@@rules_lean+//lean:repositories.bzl%lean_nix_toolchain_repository",
             "attributes": {
-              "nix_file": "@@rules_lean+//:nixpkgs.nix",
+              "nix_file": "@@rules_lean+//nix:toolchain.nix",
               "nix_file_deps": [
-                "@@rules_lean+//:nixpkgs.json",
-                "@@rules_lean+//:patches/0001-http-duplex.patch",
-                "@@rules_lean+//:patches/0002-http-upgrade.patch",
-                "@@rules_lean+//:patches/0003-signal-selector.patch"
+                "@@rules_lean+//nix:default.nix",
+                "@@rules_lean+//nix:lean-overlay.nix",
+                "@@rules_lean+//nix:sources.json",
+                "@@rules_lean+//nix:patches/0001-http-duplex.patch",
+                "@@rules_lean+//nix:patches/0002-http-upgrade.patch",
+                "@@rules_lean+//nix:patches/0003-signal-selector.patch"
               ],
-              "attr": "lean4_upstream_std"
+              "attr": "lean4_upstream_std_http"
             }
           }
         },

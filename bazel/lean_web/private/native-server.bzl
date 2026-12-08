@@ -57,7 +57,7 @@ def _runtime_repository_impl(ctx):
         if len(matched) != 1:
             fail("Expected one pinned native link library: " + original)
         link_libraries.append(matched[0])
-    for label in [ctx.attr._notices, ctx.attr._nixpkgs, ctx.attr._nixpkgs_pins]:
+    for label in [ctx.attr._notices, ctx.attr._nixpkgs] + ctx.attr._nixpkgs_deps:
         ctx.watch(ctx.path(label))
     notice_result = ctx.execute([ctx.which("nix-build"), str(ctx.path(ctx.attr._notices)), "--argstr", "nixpkgsPath", str(ctx.path(ctx.attr._nixpkgs)), "--no-out-link"], timeout = 3600, quiet = True)
     if notice_result.return_code:
@@ -87,8 +87,11 @@ _runtime_repository = repository_rule(implementation = _runtime_repository_impl,
     "roots": attr.string_list(mandatory = True),
     "link_libraries": attr.string_list(mandatory = True),
     "_notices": attr.label(default = Label("//bazel/lean_web/private:native-notices.nix"), allow_single_file = True),
-    "_nixpkgs": attr.label(default = Label("@rules_lean//:nixpkgs.nix"), allow_single_file = True),
-    "_nixpkgs_pins": attr.label(default = Label("@rules_lean//:nixpkgs.json"), allow_single_file = True),
+    "_nixpkgs": attr.label(default = Label("@rules_lean//nix:default.nix"), allow_single_file = True),
+    "_nixpkgs_deps": attr.label_list(default = [
+        Label("@rules_lean//nix:lean-overlay.nix"),
+        Label("@rules_lean//nix:sources.json"),
+    ], allow_files = True),
 })
 
 def _runtime_extension_impl(ctx):

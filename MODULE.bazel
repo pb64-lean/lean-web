@@ -30,40 +30,46 @@ http_file(
 bazel_dep(name = "http-lean", version = "0.1.0", repo_name = "http_lean")
 git_override(
     module_name = "http-lean",
-    commit = "ef0930c6450e831770edae79796fcba2fd427822",
+    commit = "1adbafa69a643e1221eba00114f0ae693ed2ad74",
     remote = "https://github.com/pb64-lean/http-lean.git",
 )
 
 bazel_dep(name = "lean-process", version = "0.1.0", repo_name = "lean_process")
-local_path_override(
+git_override(
     module_name = "lean-process",
-    path = "../lean-process",
+    commit = "71315d4385983270878392e6a8d1ea495ff6b12f",
+    remote = "https://github.com/pb64-lean/lean-process.git",
 )
 
 bazel_dep(name = "ws-lean", version = "0.1.0", repo_name = "ws_lean")
-local_path_override(
+archive_override(
     module_name = "ws-lean",
-    path = "../ws-lean",
+    urls = ["https://github.com/pb64-lean/ws-lean/archive/38164126a8ce0ad2b3f1e516a0ea46e41f4e2651.tar.gz"],
+    strip_prefix = "ws-lean-38164126a8ce0ad2b3f1e516a0ea46e41f4e2651",
+    integrity = "sha256-0U5TcGsmj2vOKU12+TAj/0QoIt9b7BpEtdlr9XSOZLA=",
 )
 
 bazel_dep(name = "lean-wasm", version = "0.1.0")
-local_path_override(
+git_override(
     module_name = "lean-wasm",
-    path = "../lean-wasm",
+    commit = "c7ee59cd7094f046a0d6a7238394703e1c838c53",
+    remote = "https://github.com/pb64-lean/lean-wasm.git",
 )
 
-git_override(
+bazel_dep(name = "http2-lean", version = "0.1.0", repo_name = "http2_lean")
+archive_override(
     module_name = "http2-lean",
-    commit = "4dfaa5686ccdc3e90251d7146496a9708d2752d1",
-    remote = "https://github.com/pb64-lean/http2-lean.git",
+    urls = ["https://github.com/pb64-lean/http2-lean/archive/831cb714aaf404790294807831a8224f12087daf.tar.gz"],
+    strip_prefix = "http2-lean-831cb714aaf404790294807831a8224f12087daf",
+    integrity = "sha256-Sh8jZRaxo6kEaW9sDrPeB/BxSk0BVpQByHqXVdgLb7M=",
 )
 
-git_override(
+bazel_dep(name = "tls13-lean", version = "0.1.0", repo_name = "tls13_lean")
+archive_override(
     module_name = "tls13-lean",
-    commit = "4fa14fe068d9ea17c85294a6a27c224b2de5cddb",
-    remote = "https://github.com/pb64-lean/tls13-lean.git",
-    patches = ["//third_party:tls13-lean.patch"],
-    patch_strip = 1,
+    urls = ["https://github.com/pb64-lean/tls13-lean/archive/0afdbe38f53e5ad3c8906aaf59eb9ff47e1337c0.tar.gz"],
+    strip_prefix = "tls13-lean-0afdbe38f53e5ad3c8906aaf59eb9ff47e1337c0",
+    integrity = "sha256-nDcnQ6pBtxPVM3OBnR0D76YA1uIoQozdz+IuwItGXzk=",
 )
 
 bazel_dep(name = "rules_lean", version = "0.1.0")
@@ -76,25 +82,30 @@ bazel_dep(name = "aspect_rules_esbuild", version = "0.27.0")
 bazel_dep(name = "bazel_lib", version = "3.7.2")
 bazel_dep(name = "bazel_skylib", version = "1.8.2")
 
-local_path_override(
+archive_override(
     module_name = "rules_lean",
-    path = "../rules_lean",
+    urls = ["https://github.com/pb64-lean/rules_lean/archive/9803f8057d142ca3d652a8ba30f91cc260d05acc.tar.gz"],
+    strip_prefix = "rules_lean-9803f8057d142ca3d652a8ba30f91cc260d05acc",
+    integrity = "sha256-+mvsMahwFY5/WcxE89Gqskio6HCFi1XSWEZonNSISpo=",
 )
 
 # The root module owns toolchain selection for its builds and tests.
 lean = use_extension("@rules_lean//lean:extensions.bzl", "lean", dev_dependency = True)
 lean.nix_toolchain(
     name = "lean4",
-    attr = "lean4_upstream_std",
-    nix_file = "@rules_lean//:nixpkgs.nix",
-    nix_file_deps = ["@rules_lean//:nixpkgs.json", "@rules_lean//:patches/0001-http-duplex.patch", "@rules_lean//:patches/0002-http-upgrade.patch", "@rules_lean//:patches/0003-signal-selector.patch"],
+    attr = "lean4_upstream_std_http",
+    nix_file = "@rules_lean//nix:toolchain.nix",
+    nix_file_deps = [
+        "@rules_lean//nix:default.nix",
+        "@rules_lean//nix:lean-overlay.nix",
+        "@rules_lean//nix:sources.json",
+        "@rules_lean//nix:patches/0001-http-duplex.patch",
+        "@rules_lean//nix:patches/0002-http-upgrade.patch",
+        "@rules_lean//nix:patches/0003-signal-selector.patch",
+    ],
 )
 use_repo(lean, "lean4_toolchain")
-
-register_toolchains(
-    "@lean4_toolchain//:all",
-    dev_dependency = True,
-)
+register_toolchains("@lean4_toolchain//:all", dev_dependency = True)
 
 wasm_runtime = use_extension(
     "@lean-wasm//bazel/lean_wasm:extensions.bzl",
@@ -107,7 +118,6 @@ wasm_runtime.runtime(
     nix_file = "@lean-wasm//bazel/lean_wasm:runtime.nix",
     nix_file_deps = [
         "@lean-wasm//bazel/lean_wasm:patches/0001-emscripten-pthreads-follow-multi-thread.patch",
-        "@lean-wasm//bazel/lean_wasm:patches/0002-emscripten-event-loop-stub-abi.patch",
         "@lean-wasm//bazel/lean_wasm:patches/0003-emscripten-os-group-stub-abi.patch",
         "@lean-wasm//bazel/lean_wasm:patches/0004-emscripten-temp-path-stub-abi.patch",
         "@lean-wasm//bazel/lean_wasm:patches/0005-wasm-erased-argument-abi.patch",
@@ -167,7 +177,7 @@ native.runtime(
         "/nix/store/hh698a2nnpqr47lh52n26wi8fiah3hid-gcc-13.3.0-lib/lib/libgcc_s.so.1",
     ],
     roots = [
-        "/nix/store/fdawmc1bv6z3llrq1hfq11km99pjcand-lean4-4.34.0",
+        "/nix/store/a401c22fgslp02j90xfzg63b6as5p8j6-lean4-4.35.0",
         "/nix/store/vr7ds8vwbl2fz7pr221d5y0f8n9a5wda-glibc-2.40-218",
     ],
 )

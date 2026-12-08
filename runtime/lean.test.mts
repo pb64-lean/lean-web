@@ -268,6 +268,7 @@ test("array and byte-array updates leave captured and nested aliases unchanged",
   assert.deepEqual(changed, [[1n, 2n, 4n], [3n]]);
   assert.deepEqual(rt.lean_array_uswap(array, 0n, 1n), [[3n], [1n, 2n]]);
   assert.equal(rt.lean_array_swap(array, 0n, 99n), array);
+  assert.equal(rt.lean_array_propagate_mark(array, changed), changed);
   assert.deepEqual(rt.lean_array_mk(rt.lean_array_to_list(array)), array);
   assert.deepEqual(rt.lean_array_pop([]), []);
   const bytes = rt.lean_byte_array_mk([1, 2, 255]);

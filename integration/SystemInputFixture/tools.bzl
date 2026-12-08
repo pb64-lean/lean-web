@@ -7,7 +7,7 @@ def _system_tools_impl(ctx):
     for dependency in ctx.attr.nix_file_deps:
         ctx.watch(ctx.path(dependency))
     expression = """
-let p = import <nixpkgs> { config = {}; overlays = []; };
+let p = import <nixpkgs> {};
 in p.writeText "system-input-tools.json" (builtins.toJSON {
   xorg = "${p.xorg.xorgserver}";
   xdotool = "${p.xdotool}";
@@ -45,8 +45,11 @@ in p.writeText "system-input-tools.json" (builtins.toJSON {
 _system_tools = repository_rule(
     implementation = _system_tools_impl,
     attrs = {
-        "nix_file": attr.label(default = Label("@rules_lean//:nixpkgs.nix"), allow_single_file = True),
-        "nix_file_deps": attr.label_list(default = [Label("@rules_lean//:nixpkgs.json")], allow_files = True),
+        "nix_file": attr.label(default = Label("@rules_lean//nix:default.nix"), allow_single_file = True),
+        "nix_file_deps": attr.label_list(default = [
+            Label("@rules_lean//nix:lean-overlay.nix"),
+            Label("@rules_lean//nix:sources.json"),
+        ], allow_files = True),
     },
 )
 

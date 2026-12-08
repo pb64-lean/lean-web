@@ -15,8 +15,9 @@ framework's semantics and intended scope.
 ## Build and test
 
 The configured build environment is Linux x86-64 with Bazelisk, Nix, and a C/C++
-toolchain. Bazel is the authoritative build and supplies the Lean, JavaScript,
-and browser tooling through pinned dependencies in [MODULE.bazel](MODULE.bazel).
+toolchain. Git needs read access to the private `lean-wasm`, `http-lean`, and
+`lean-process` repositories. Bazel is the authoritative build and supplies the
+Lean, JavaScript, and browser tooling through pinned dependencies in [MODULE.bazel](MODULE.bazel).
 No separate Lean or Node installation is needed for Bazel builds.
 
 TypeScript ES module sources use `.mts`; Bazel checks them and emits `.mjs`,
@@ -75,9 +76,10 @@ This uses the Bazel toolchain and dependency environment for project sources.
 Keep host-specific Bazel settings in `.bazelrc.local`; matching IDE and CLI
 startup settings lets them share a Bazel server.
 
-Lake-based editors use [lean-toolchain](lean-toolchain). With that toolchain
-installed, run `lake build`. Lake and Bazel have separate toolchain selection
-and build outputs; a successful Lake build does not replace Bazel validation.
+Lake-based editors use the Lean version in [lean-toolchain](lean-toolchain).
+For `lake build`, use the `lake` executable from the pinned
+`rules_lean` Nix package `lean4_upstream_std_http`. The native server uses its
+HTTP and signal extensions. Lake and Bazel maintain separate build outputs.
 
 ## License
 

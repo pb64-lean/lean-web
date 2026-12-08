@@ -1,4 +1,1 @@
-exports_files([
-    "lexbor.BUILD.bazel",
-    "tls13-lean.patch",
-], visibility = ["//:__pkg__"])
+exports_files(["lexbor.BUILD.bazel"], visibility = ["//:__pkg__"])

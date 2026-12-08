@@ -226,8 +226,8 @@ external implementations, and exceptional control flow. Compiler compatibility
 must be tested before changing the Lean pin. An internal upstream compiler API
 must not be presented as a stable public extension interface.
 
-The pinned [LCNF driver](https://github.com/leanprover/lean4/blob/293d5d0c0c3f3dded4688b3ccd6a33939ac5102b/src/Lean/Compiler/LCNF/Main.lean)
-and [IR definitions](https://github.com/leanprover/lean4/blob/293d5d0c0c3f3dded4688b3ccd6a33939ac5102b/src/Lean/Compiler/IR/Basic.lean)
+The pinned [LCNF driver](https://github.com/leanprover/lean4/blob/v4.35.0/src/Lean/Compiler/LCNF/Main.lean)
+and [IR definitions](https://github.com/leanprover/lean4/blob/v4.35.0/src/Lean/Compiler/IR/Basic.lean)
 are the compatibility references. The target profile must be an input to
 platform-sensitive constant folding, IR layout, and cache keys. Precompiled IR
 must have compatible target metadata. Incompatible host choices require
@@ -283,7 +283,7 @@ The backend must preserve normal results and supported effect ordering. Lean's
 pinned implementation; the backend must preserve that behavior and its relevant
 compiler annotations. A panic diagnostic must not disappear into an ordinary
 silent result. Fatal exceptions and resource failures are separate outcomes.
-See [the pinned primitive definition](https://github.com/leanprover/lean4/blob/293d5d0c0c3f3dded4688b3ccd6a33939ac5102b/src/Init/Prelude.lean#L3696-L3723).
+See [the pinned primitive definition](https://github.com/leanprover/lean4/blob/v4.35.0/src/Init/Prelude.lean#L3853-L3864).
 The runtime must classify failures by phase and source definition where possible.
 JavaScript exceptions from foreign calls must pass through the declared FFI error
 mapping rather than escape into unrelated updates.
@@ -921,10 +921,8 @@ as an idempotency key; cancellation does not imply the server skipped the write.
 
 The native preset compiles Lean request handlers through the existing C/native
 path. It runs a compiled executable, not an elaboration service. The initial HTTP
-adapter should use the pinned toolchain's `Std.Http`, which contains an HTTP/1.1
-server, asynchronous handling, and streaming bodies at
-[the Bazel Lean revision](https://github.com/leanprover/lean4/blob/293d5d0c0c3f3dded4688b3ccd6a33939ac5102b/src/Std/Http.lean)
-and [Lean 4.34.0](https://github.com/leanprover/lean4/blob/v4.34.0/src/Std/Http.lean).
+adapter should use the pinned toolchain's HTTP/1.1 server, asynchronous handling,
+and streaming bodies from [Lean 4.35.0's `Std.Http`](https://github.com/leanprover/lean4/blob/v4.35.0/src/Std/Http.lean).
 Routing, session integration, authorization, rendering, and application effects
 remain framework/application responsibilities.
 
