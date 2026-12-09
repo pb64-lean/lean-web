@@ -61,4 +61,5 @@ import Wasm.BrowserEvents
 import Wasm.Http
 import Wasm.Route
 import Wasm.Resources
+import Wasm.Window
 import Syntax.Syntax

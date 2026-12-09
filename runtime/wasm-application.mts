@@ -6,6 +6,7 @@ export { startDocumentStream } from "./document-stream.mjs";
 export { startWasmIslands } from "./wasm-islands.mjs";
 export { createWasmResources } from "./wasm-resources.mjs";
 export { createWasmNavigation } from "./wasm-route.mjs";
+export { createWasmWindow } from "./wasm-window.mjs";
 import { createDialogManager, type DialogDescription } from "./dialogs.mjs";
 import { decodeRouteSchema, matchesRouteSchema } from "./route-schema.mjs";
 import type { RouteSchema } from "./route-schema.mjs";

@@ -160,6 +160,7 @@ ts_project(
         "document-stream.mts",
         "wasm-route.mts",
         "wasm-resources.mts",
+        "wasm-window.mts",
         "wasm-hydration.mts",
     ],
     declaration = True,
@@ -588,4 +589,22 @@ js_test(
     size = "small",
     data = [":wasm_resources_test_ts"],
     entry_point = "wasm-resources.test.mjs",
+)
+
+ts_project(
+    name = "wasm_window_test_ts",
+    testonly = True,
+    srcs = ["wasm-window.test.mts"],
+    declaration = True,
+    extends = "//:tsconfig",
+    transpiler = "tsc",
+    tsconfig = {},
+    deps = [":browser", "//:node_modules/@types/node"],
+)
+
+js_test(
+    name = "wasm_window_test",
+    size = "small",
+    data = [":wasm_window_test_ts"],
+    entry_point = "wasm-window.test.mjs",
 )

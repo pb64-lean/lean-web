@@ -23,6 +23,7 @@ lean_library(
         "Http.lean",
         "Route.lean",
         "Resources.lean",
+        "Window.lean",
         "View.lean",
         "ViewUpdate.lean",
     ],
@@ -89,6 +90,14 @@ lean_test(
     name = "resources_test",
     size = "small",
     srcs = ["ResourcesTest.lean"],
+    strip_module_prefix = "lean/Web",
+    deps = [":Wasm"],
+)
+
+lean_test(
+    name = "window_test",
+    size = "small",
+    srcs = ["WindowTest.lean"],
     strip_module_prefix = "lean/Web",
     deps = [":Wasm"],
 )

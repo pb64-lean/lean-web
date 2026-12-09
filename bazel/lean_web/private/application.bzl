@@ -113,6 +113,7 @@ export function prepareMount(host) {
   const hostScope = new ResourceScope();
   const navigation = createWasmNavigation();
   const resources = createWasmResources({encodeJsonPacket, decodeJsonPacket});
+  const windowHost = createWasmWindow();
   hostScope.defer(() => resources.dispose());
   let hydration;
   try { hydration = prepareWasmHydration(host, configuration.maxInputBytes, configuration.maxQueuedCommands, resources.hostModule.renderer); }
@@ -161,11 +162,11 @@ loaded = await connectLeanApplicationWorker(
     if ctx.attr.execution == "worker":
         styles += '\nimport { workers } from "lean-web:workers";'
     source = """import configuration from %s;
-import { startWasmBrowserApplication, combineWasmRendererOptions, prepareWasmHydration, createWasmNavigation, createWasmResources, startWasmIslands, startDocumentStream } from %s;
+import { startWasmBrowserApplication, combineWasmRendererOptions, prepareWasmHydration, createWasmNavigation, createWasmResources, createWasmWindow, startWasmIslands, startDocumentStream } from %s;
 import { BrowserEffectProvider, combineBrowserHostModules, createWasmComputation, ResourceScope, encodeJsonPacket, decodeJsonPacket, %s } from %s;
 %s
 %s
-const hostModules = [navigation.hostModule, resources.hostModule, %s];
+const hostModules = [navigation.hostModule, resources.hostModule, windowHost.hostModule, %s];
 signal?.throwIfAborted();
 %s
 const services = combineBrowserHostModules(hostModules);
@@ -513,7 +514,7 @@ def wasm_application(
     lean_wasm_binary(
         name = name + "_bundle",
         bundle_id = bundle_id,
-        capabilities = capabilities + [capability for capability in ["extension:web.navigation", "extension:web.resources"] if capability not in capabilities] + ["computation:" + name for name in computations.values()],
+        capabilities = capabilities + [capability for capability in ["extension:web.navigation", "extension:web.resources", "extension:web.window"] if capability not in capabilities] + ["computation:" + name for name in computations.values()],
         dispatch_function = dispatch_function,
         dispatch_mode = "io",
         dispatch_type = "bytes",

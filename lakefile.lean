@@ -147,6 +147,7 @@ lean_lib Web where
     .one `Wasm.Http,
     .one `Wasm.Route,
     .one `Wasm.Resources,
+    .one `Wasm.Window,
     .one `Server.Types,
     .one `Server.Model,
     .one `Server.ModelTheorems,

@@ -97,6 +97,7 @@ def volume : Property Float := ⟨"volume", .json Float⟩
 def paused : Property Bool := ⟨"paused", .json Bool⟩
 def focus : Method Unit Unit := .noArgs "focus" .unit
 def blur : Method Unit Unit := .noArgs "blur" .unit
+def click : Method Unit Unit := .noArgs "click" .unit
 def play : Method Unit Unit := .noArgs "play" .unit
 def pause : Method Unit Unit := .noArgs "pause" .unit
 def getBoundingClientRect : Method Unit Rect := .noArgs "getBoundingClientRect" (.json Rect)
