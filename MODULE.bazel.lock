@@ -149,6 +149,8 @@
     "https://bcr.bazel.build/modules/rules_license/0.0.7/MODULE.bazel": "088fbeb0b6a419005b89cf93fe62d9517c0a2b8bb56af3244af65ecfe37e7d5d",
     "https://bcr.bazel.build/modules/rules_license/1.0.0/MODULE.bazel": "a7fda60eefdf3d8c827262ba499957e4df06f659330bbe6cdbdb975b768bb65c",
     "https://bcr.bazel.build/modules/rules_license/1.0.0/source.json": "a52c89e54cc311196e478f8382df91c15f7a2bfdf4c6cd0e2675cc2ff0b56efb",
+    "https://bcr.bazel.build/modules/rules_nixpkgs_core/0.13.0/MODULE.bazel": "b826d994220017d44c8a4e55435c2c2e6b4733eaaff69fff65232e0010afcb7b",
+    "https://bcr.bazel.build/modules/rules_nixpkgs_core/0.13.0/source.json": "c542b96a9d6ab189bd1a65da43e6c7b8be5f1099876ffba35cd9d2275f82740e",
     "https://bcr.bazel.build/modules/rules_nodejs/6.2.0/MODULE.bazel": "ec27907f55eb34705adb4e8257952162a2d4c3ed0f0b3b4c3c1aad1fac7be35e",
     "https://bcr.bazel.build/modules/rules_nodejs/6.5.0/MODULE.bazel": "546d0cf79f36f9f6e080816045f97234b071c205f4542e3351bd4424282a8810",
     "https://bcr.bazel.build/modules/rules_nodejs/6.7.3/MODULE.bazel": "c22a48b2a0dbf05a9dc5f83837bbc24c226c1f6e618de3c3a610044c9f336056",
@@ -199,6 +201,110 @@
   },
   "selectedYankedVersions": {},
   "moduleExtensions": {
+    "//bazel/lean_web/private:native-cc.bzl%native_cc": {
+      "general": {
+        "bzlTransitiveDigest": "WubyPsBaYJrMHhRFT3rlTEJI09Y3jPm+d2MxVvFLU4Y=",
+        "usagesDigest": "wGIEKC5H2wDXYqQbujpqG3cNbw2DTEuRHJiQbJyEIO4=",
+        "recordedFileInputs": {},
+        "recordedDirentsInputs": {},
+        "envVariables": {},
+        "generatedRepoSpecs": {
+          "native_nixpkgs": {
+            "repoRuleId": "@@rules_nixpkgs_core+//:nixpkgs.bzl%_nixpkgs_local_repository",
+            "attributes": {
+              "unmangled_name": "native_nixpkgs",
+              "nix_file": "@@rules_lean+//nix:toolchain.nix",
+              "nix_file_deps": [
+                "@@rules_lean+//nix:default.nix",
+                "@@rules_lean+//nix:lean-overlay.nix",
+                "@@rules_lean+//nix:sources.json"
+              ],
+              "nix_file_content": ""
+            }
+          },
+          "nix_cc_info": {
+            "repoRuleId": "@@rules_nixpkgs_core+//:nixpkgs.bzl%_nixpkgs_package",
+            "attributes": {
+              "unmangled_name": "nix_cc_info",
+              "attribute_path": "",
+              "nix_file": "@@rules_nixpkgs_cc+//:cc.nix",
+              "nix_file_deps": {},
+              "nix_file_content": "",
+              "repository": "@@+native_cc+native_nixpkgs//:native_nixpkgs",
+              "repositories": {},
+              "build_file_content": "exports_files(['CC_TOOLCHAIN_INFO'])",
+              "nixopts": [
+                "--argstr",
+                "ccType",
+                "ccTypeDefault",
+                "--argstr",
+                "ccLang",
+                "c++",
+                "--argstr",
+                "ccStd",
+                "c++17"
+              ],
+              "quiet": false,
+              "fail_not_supported": true
+            }
+          },
+          "nix_cc": {
+            "repoRuleId": "@@rules_nixpkgs_cc+//:cc.bzl%_nixpkgs_cc_toolchain_config",
+            "attributes": {
+              "cc_toolchain_info": "@@+native_cc+nix_cc_info//:CC_TOOLCHAIN_INFO",
+              "fail_not_supported": true,
+              "cross_cpu": ""
+            }
+          },
+          "nix_cc_toolchains": {
+            "repoRuleId": "@@rules_nixpkgs_cc+//:cc.bzl%_nixpkgs_cc_toolchain",
+            "attributes": {
+              "cc_toolchain_config": "nix_cc",
+              "exec_constraints": [],
+              "target_constraints": [],
+              "cross_cpu": ""
+            }
+          }
+        },
+        "recordedRepoMappingEntries": [
+          [
+            "",
+            "rules_lean",
+            "rules_lean+"
+          ],
+          [
+            "",
+            "rules_nixpkgs_cc",
+            "rules_nixpkgs_cc+"
+          ],
+          [
+            "",
+            "rules_nixpkgs_core",
+            "rules_nixpkgs_core+"
+          ],
+          [
+            "rules_nixpkgs_cc+",
+            "bazel_skylib",
+            "bazel_skylib+"
+          ],
+          [
+            "rules_nixpkgs_cc+",
+            "bazel_tools",
+            "bazel_tools"
+          ],
+          [
+            "rules_nixpkgs_cc+",
+            "rules_nixpkgs_core",
+            "rules_nixpkgs_core+"
+          ],
+          [
+            "rules_nixpkgs_core+",
+            "bazel_skylib",
+            "bazel_skylib+"
+          ]
+        ]
+      }
+    },
     "@@aspect_rules_esbuild+//esbuild:extensions.bzl%esbuild": {
       "general": {
         "bzlTransitiveDigest": "LO+eWdDe/4SiolxITDfJgwP3ZuJSi1yus2wAGD+Fi6o=",
@@ -710,6 +816,40 @@
             "",
             "rules_lean",
             "rules_lean+"
+          ]
+        ]
+      }
+    },
+    "@@rules_nixpkgs_core+//extensions:repository.bzl%nix_repo": {
+      "general": {
+        "bzlTransitiveDigest": "dTTtWNdwe7E4j77oKh1mHI1qtdxfaVSGSZa1oPf2QjU=",
+        "usagesDigest": "ZjI2xoiQBaRz3qc721Gc+tXJ9FrSWkJDOJeEXWOvz4Q=",
+        "recordedFileInputs": {},
+        "recordedDirentsInputs": {},
+        "envVariables": {},
+        "generatedRepoSpecs": {
+          "nixpkgs": {
+            "repoRuleId": "@@rules_nixpkgs_core+//:nixpkgs.bzl%_nixpkgs_http_repository",
+            "attributes": {
+              "unmangled_name": "nixpkgs",
+              "url": "https://github.com/NixOS/nixpkgs/archive/refs/tags/24.05.tar.gz",
+              "strip_prefix": "nixpkgs-24.05",
+              "integrity": "",
+              "sha256": "911314b81780f26fdaf87e17174210bdbd40c86bac1795212f257cdc236a1e78"
+            }
+          }
+        },
+        "moduleExtensionMetadata": {
+          "explicitRootModuleDirectDeps": [],
+          "explicitRootModuleDirectDevDeps": [],
+          "useAllRepos": "NO",
+          "reproducible": false
+        },
+        "recordedRepoMappingEntries": [
+          [
+            "rules_nixpkgs_core+",
+            "bazel_skylib",
+            "bazel_skylib+"
           ]
         ]
       }

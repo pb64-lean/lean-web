@@ -110,6 +110,18 @@ lean.nix_toolchain(
 use_repo(lean, "lean4_toolchain")
 register_toolchains("@lean4_toolchain//:all", dev_dependency = True)
 
+bazel_dep(name = "rules_nixpkgs_core", version = "0.13.0", dev_dependency = True)
+bazel_dep(name = "rules_nixpkgs_cc", version = "0.13.0", dev_dependency = True)
+archive_override(
+    module_name = "rules_nixpkgs_cc",
+    urls = ["https://github.com/tweag/rules_nixpkgs/releases/download/v0.13.0/rules_nixpkgs-0.13.0.tar.gz"],
+    integrity = "sha256-MCcfe9OA5OIOTXEywySUbE/bwx6+C7tmOKD2GjfnQ5c=",
+    strip_prefix = "rules_nixpkgs-0.13.0/toolchains/cc",
+)
+native_cc = use_extension("//bazel/lean_web/private:native-cc.bzl", "native_cc", dev_dependency = True)
+use_repo(native_cc, "nix_cc", "nix_cc_toolchains")
+register_toolchains("@nix_cc_toolchains//:all", dev_dependency = True)
+
 wasm_runtime = use_extension(
     "@lean-wasm//bazel/lean_wasm:extensions.bzl",
     "lean_wasm",
@@ -179,10 +191,7 @@ native.runtime(
         "/nix/store/hh698a2nnpqr47lh52n26wi8fiah3hid-gcc-13.3.0-lib/lib/libstdc++.so.6",
         "/nix/store/hh698a2nnpqr47lh52n26wi8fiah3hid-gcc-13.3.0-lib/lib/libgcc_s.so.1",
     ],
-    roots = [
-        "/nix/store/a401c22fgslp02j90xfzg63b6as5p8j6-lean4-4.35.0",
-        "/nix/store/vr7ds8vwbl2fz7pr221d5y0f8n9a5wda-glibc-2.40-218",
-    ],
+    roots = ["/nix/store/a401c22fgslp02j90xfzg63b6as5p8j6-lean4-4.35.0"],
 )
 use_repo(native, "lean_web_native_runtime")
 
