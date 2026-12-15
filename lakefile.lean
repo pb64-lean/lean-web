@@ -7,15 +7,17 @@ package «lean-web» where
   license := "Apache-2.0"
 
 require «http-lean» from git "https://github.com/pb64-lean/http-lean.git" @
-  "1adbafa69a643e1221eba00114f0ae693ed2ad74"
+  "bdbbb4c4eb6d0a40f996ea0afc4e1813bb18684c"
 require «http2-lean» from git "https://github.com/pb64-lean/http2-lean.git" @
-  "831cb714aaf404790294807831a8224f12087daf"
+  "40ece1a9ab9e2ec38e7f459b2d7e68788f6231d0"
 require «lean-process» from git "https://github.com/pb64-lean/lean-process.git" @
   "71315d4385983270878392e6a8d1ea495ff6b12f"
 require «lean-wasm» from git "https://github.com/pb64-lean/lean-wasm.git" @
   "c7ee59cd7094f046a0d6a7238394703e1c838c53"
+require «tls13-lean» from git "https://github.com/pb64-lean/tls13-lean.git" @
+  "54dc3e80ea8b26ccafc7cfdb2f4f293f95299c55"
 require «ws-lean» from git "https://github.com/pb64-lean/ws-lean.git" @
-  "38164126a8ce0ad2b3f1e516a0ea46e41f4e2651"
+  "b08d6929bb1d0b0204727f71e3ff30d162266d2c"
 
 @[default_target]
 lean_lib Web where
