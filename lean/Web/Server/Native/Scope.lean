@@ -24,6 +24,8 @@ private structure ScopeState where
   reason : Option CloseReason := none
   next : Nat := 0
   resources : List Resource := []
+  -- Counts the close pass and explicit releases until their callbacks finish.
+  releasing : Nat := 0
 
 structure Scope where
   context : CancellationContext
@@ -48,42 +50,57 @@ private def report (scope : Scope) (errors : Array IO.Error) : IO Unit := do
   unless errors.isEmpty do
     try scope.onCleanupError errors catch _ => pure ()
 
-def close (scope : Scope) (reason : CloseReason := .completed) : IO Unit := do
-  let resources ← scope.state.atomically do
+private def finishRelease (scope : Scope) : IO Unit := do
+  let done ← scope.state.atomically do
     let state ← get
-    if state.reason.isSome then return none
-    set { state with reason := some reason, resources := [] }
-    return some state.resources
-  if let some resources := resources then
-    scope.context.cancel reason.cancellation
-    let mut errors := #[]
-    for resource in resources do
-      try resource.release catch error => errors := errors.push error
-    scope.report errors
-    scope.finished.resolve ()
+    set { state with releasing := state.releasing - 1 }
+    return state.reason.isSome && state.releasing == 1
+  if done then scope.finished.resolve ()
+
+def close (scope : Scope) (reason : CloseReason := .completed) : IO Unit := do
+  let first ← scope.state.atomically do
+    let state ← get
+    if state.reason.isSome then return false
+    set { state with reason := some reason, releasing := state.releasing + 1 }
+    return true
+  unless first do return
+  scope.context.cancel reason.cancellation
+  let mut errors := #[]
+  while true do
+    let next ← scope.state.atomically do
+      let state ← get
+      let resource :: rest := state.resources | return none
+      set { state with resources := rest }
+      return some resource
+    let some resource := next | break
+    try resource.release catch error => errors := errors.push error
+  scope.report errors
+  scope.finishRelease
 
 def wait (scope : Scope) : Async Unit := await scope.finished
 
 def acquire (scope : Scope) (cleanup : IO Unit) : IO (IO Unit) := do
-  let active ← Mutex.new true
-  let once : IO Unit := do
-    let acquired ← active.atomically do
-      let value ← get
-      set false
-      return value
-    if acquired then cleanup
   let id ← scope.state.atomically do
     let state ← get
-    if state.reason.isSome || (← scope.context.isCancelled) then return none
-    set { state with next := state.next + 1, resources := ⟨state.next, once⟩ :: state.resources }
+    if state.reason.isSome || (← scope.context.isCancelled) then
+      set { state with releasing := state.releasing + 1 }
+      return none
+    set { state with next := state.next + 1, resources := ⟨state.next, cleanup⟩ :: state.resources }
     return some state.next
+  let release : IO Unit := do
+    try cleanup catch error => scope.report #[error]
+    scope.finishRelease
   match id with
   | none =>
-    try once catch error => scope.report #[error]
+    release
     return pure ()
   | some id => return do
-    scope.state.atomically do modify fun state => { state with resources := state.resources.filter (·.id != id) }
-    try once catch error => scope.report #[error]
+    let claimed ← scope.state.atomically do
+      let state ← get
+      unless state.resources.any (·.id == id) do return false
+      set { state with resources := state.resources.eraseP (·.id == id), releasing := state.releasing + 1 }
+      return true
+    if claimed then release
 
 def watch (scope : Scope) : Async Unit := do
   await (← scope.context.done)
@@ -102,6 +119,7 @@ def run (scope : Scope) (action : Scope → Async α) : Async α := do
   catch error =>
     scope.close .failed
     throw error
+  finally scope.wait
 
 end Scope
 private structure GroupState where

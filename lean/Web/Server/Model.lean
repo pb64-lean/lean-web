@@ -29,6 +29,68 @@ private def headersPolicy (limits : Limits) : HttpLean.Validation.HeadersPolicy 
 def Headers.validate (headers : Headers) (limits : Limits) : Except Failure Unit :=
   (HttpLean.Validation.validateHeaders headers (headersPolicy limits)).mapError fun _ => .headers
 
+private def challengeMembers (value : String) : Option (Array String) := do
+  guard (headerValue value)
+  let mut members := #[]
+  let mut member := ""
+  let mut quoted := false
+  let mut escaped := false
+  -- Keep the quotes but discard their contents so only unquoted commas and equals signs separate fields.
+  for c in value.toList do
+    if escaped then escaped := false
+    else if c == '"' then
+      quoted := !quoted
+      member := member.push c
+    else if quoted then escaped := c == '\\'
+    else if c == ',' then
+      members := members.push member.trimAscii.toString
+      member := ""
+    else member := member.push c
+  guard (!quoted)
+  return members.push member.trimAscii.toString
+
+private def authParamName? (member : String) : Option String := do
+  let [name, value] := member.splitOn "=" | none
+  guard (token name)
+  let name := name.toLower
+  guard (value == "\"\"" || (name != "realm" && token value))
+  return name
+
+private def token68 (value : String) : Bool :=
+  let chars := value.toList
+  let body := chars.takeWhile (· != '=')
+  !body.isEmpty && body.all (fun c => c.isAlphanum || "-._~+/".contains c) &&
+    (chars.drop body.length).all (· == '=')
+
+private def validChallenges (value : String) : Bool := Id.run do
+  let some members := challengeMembers value | return false
+  let mut parameters : List String := []
+  for member in members do
+    if let some name := authParamName? member then
+      if parameters.isEmpty || parameters.contains name then return false
+      parameters := name :: parameters
+      continue
+    let scheme := (member.takeWhile (· != ' ')).toString
+    unless token scheme do return false
+    let details := ((member.drop scheme.length).dropWhile (· == ' ')).toString
+    parameters := []
+    if details.isEmpty || token68 details then continue
+    let some name := authParamName? details | return false
+    parameters := [name]
+  return true
+
+def Headers.validForStatus (headers : Headers) (status : Nat) : Bool := Id.run do
+  let challenges := headers.values "www-authenticate"
+  unless challenges.all validChallenges do return false
+  match status with
+  | 401 => return !challenges.isEmpty
+  | 405 =>
+    let allowed := headers.values "allow"
+    return !allowed.isEmpty && allowed.all fun value =>
+      headerValue value && (value.trimAscii.isEmpty ||
+        (value.splitOn ",").all (fun method => token method.trimAscii.toString))
+  | _ => return true
+
 def RawRequest.validate (raw : RawRequest) (limits : Limits := {}) : Except Failure Request := do
   limits.validate
   unless token raw.method do throw .method
@@ -78,11 +140,11 @@ def SessionCookie.render (cookie : SessionCookie) : Except Failure String := do
   return cookie.name ++ "=" ++ cookie.value ++ "; Path=/; Secure; HttpOnly; SameSite=" ++ sameSite ++ age
 
 def Failure.status : Failure → Nat
-  | .method => 405
+  | .method _ => 405
   | .requestLimit => 413
   | .mediaType => 415
   | .version => 409
-  | .unauthenticated => 401
+  | .unauthenticated _ => 401
   | .forbidden | .csrf => 403
   | .timeout => 504
   | .cancelled => 503
@@ -91,9 +153,9 @@ def Failure.status : Failure → Nat
 
 def Failure.id : Failure → String
   | .configuration | .responseLimit | .response | .internal => "WEB_SERVER_FAILURE"
-  | .method => "WEB_METHOD"
+  | .method _ => "WEB_METHOD"
   | .requestLimit => "WEB_REQUEST_LIMIT"
-  | .unauthenticated => "WEB_UNAUTHENTICATED"
+  | .unauthenticated _ => "WEB_UNAUTHENTICATED"
   | .forbidden => "WEB_FORBIDDEN"
   | .csrf => "WEB_CSRF"
   | .timeout => "WEB_TIMEOUT"
@@ -105,15 +167,22 @@ def Failure.id : Failure → String
   | .idempotencyKey => "WEB_IDEMPOTENCY_KEY"
   | .version => "WEB_VERSION"
 
-def fromRemoteRequest : Remote.RequestFailure → Failure
+def fromRemoteRequest (failure : Remote.RequestFailure) (allowed : List String := [])
+    (challenge : String := defaultChallenge) : Failure :=
+  match failure with
   | .configuration _ => .configuration
-  | .authorization .unauthenticated => .unauthenticated
+  | .authorization .unauthenticated => .unauthenticated challenge
   | .authorization _ => .forbidden
-  | .method => .method
+  | .method => .method allowed
   | .target => .target
   | .mediaType => .mediaType
   | .idempotencyKey => .idempotencyKey
   | .decode error => if error.kind == .schemaMismatch then .version else .payload
+
+def Failure.requiredHeaders : Failure → Headers
+  | .unauthenticated challenge => [("www-authenticate", challenge)]
+  | .method allowed => [("allow", String.intercalate ", " allowed)]
+  | _ => []
 
 def Failure.toResponse (failure : Failure) : Response :=
   if failure == .version then
@@ -122,7 +191,8 @@ def Failure.toResponse (failure : Failure) : Response :=
       body := Remote.requestVersionResponse.body }
   else
     { status := failure.status,
-      headers := [("content-type", "application/json; charset=utf-8"), ("cache-control", "no-store")],
+      headers := failure.requiredHeaders ++
+        [("content-type", "application/json; charset=utf-8"), ("cache-control", "no-store")],
       body := ("{\"error\":\"" ++ failure.id ++ "\"}").toUTF8 }
 
 def Response.ofWire (wire : Remote.WireResponse) : Response :=
@@ -151,6 +221,7 @@ def Response.validate (response : Response) (limits : Limits := {}) : Except Fai
   limits.validate
   let policy := Response.policy limits
   HttpLean.Validation.validateResponseHead response.status response.headers policy |>.mapError fun _ => Failure.response
+  unless response.headers.validForStatus response.status do throw .response
   HttpLean.Validation.validateResponseBody response.status response.body.size policy |>.mapError fun
     | .bodyLimit => Failure.responseLimit
     | _ => Failure.response

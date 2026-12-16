@@ -9,7 +9,8 @@ abbrev Upgrade := Options → Http.Server.UpgradeHandler MonitoredTransport
 
 private structure RunningState where
   accepting : Bool := true
-  connections : Nat := 0
+  nextId : Nat := 0
+  connections : TreeMap Nat CancellationContext := {}
 
 structure RunningServer where
   address : Net.SocketAddress
@@ -28,15 +29,21 @@ def stopAndWait (server : RunningServer) : Async Unit := do
   server.wait
 
 def activeConnections (server : RunningServer) : IO Nat :=
-  server.state.atomically do return (← get).connections
+  server.state.atomically do return (← get).connections.size
 
-private def finishedPart (server : RunningServer) (accepting : Bool) : IO Unit := do
+private def unregister (server : RunningServer) (id : Nat) : IO Unit := do
   let done ← server.state.atomically do
-    modify fun state => if accepting then { state with accepting := false }
-      else { state with connections := state.connections - 1 }
-    let state ← get
-    return !state.accepting && state.connections == 0
+    modify fun state => { state with connections := state.connections.erase id }
+    return !(← get).accepting && (← get).connections.isEmpty
   if done then server.finished.resolve ()
+
+private def finishAccepting (server : RunningServer) : IO Unit := do
+  let connections ← server.state.atomically do
+    modify fun state => { state with accepting := false }
+    return (← get).connections
+  if connections.isEmpty then server.finished.resolve ()
+  let reason := (← server.context.getCancellationReason).getD .shutdown
+  for (_, connection) in connections do connection.cancel reason
 
 end RunningServer
 
@@ -70,9 +77,8 @@ private def reportFailure (options : Options) (error : IO.Error) : IO Unit := do
 private def shutdownClient (client : TCP.Socket.Client) : IO Unit := do
   try discard <| client.native.shutdown catch _ => pure ()
 
-private def serveClient (server : RunningServer) (client : TCP.Socket.Client)
+private def serveClient (client : TCP.Socket.Client) (connection : CancellationContext)
     (options : Options) (handler : ApplicationHandler) (upgrade : Upgrade) : Async Unit := do
-  let connection ← server.context.fork
   let transport ← MonitoredTransport.new client connection options.readAheadChunks
   let requests ← RequestGroup.new
   background (transport.monitor options.receiveBytes)
@@ -90,7 +96,6 @@ private def serveClient (server : RunningServer) (client : TCP.Socket.Client)
       | some (.custom "peer-disconnected") => .disconnected
       | _ => .cancelled)
     transport.wait
-    server.finishedPart false
 
 private def acceptLoop (server : RunningServer) (listener : TCP.Socket.Server)
     (options : Options) (handler : ApplicationHandler) (upgrade : Upgrade) : Async Unit := do
@@ -100,18 +105,21 @@ private def acceptLoop (server : RunningServer) (listener : TCP.Socket.Server)
         .case listener.acceptSelector (fun client => pure (some client)),
         .case server.context.doneSelector (fun _ => pure none)]
       let some client := accepted | break
-      let allowed ← server.state.atomically do
+      let registered ← server.state.atomically do
         let state ← get
-        if state.connections ≥ options.maxConnections then return false
-        set { state with connections := state.connections + 1 }
-        return true
-      if allowed then background (serveClient server client options handler upgrade)
+        if state.connections.size ≥ options.maxConnections || (← server.context.isCancelled) then return none
+        let connection ← CancellationContext.new
+        set { state with nextId := state.nextId + 1, connections := state.connections.insert state.nextId connection }
+        return some (state.nextId, connection)
+      if let some (id, connection) := registered then background do
+        try serveClient client connection options handler upgrade
+        finally server.unregister id
       else shutdownClient client
   catch error =>
     reportFailure options error
     server.stop
   finally
-    try listener.native.cancelAccept finally server.finishedPart true
+    try listener.native.cancelAccept finally server.finishAccepting
 
 private def serveWith (address : Net.SocketAddress) (handler : ApplicationHandler)
     (options : Options) (upgrade : Upgrade) : Async RunningServer := do

@@ -41,6 +41,7 @@ private def authenticate : Authenticate := fun _ request => do
   let subject := if bearer == some "Bearer alice" || cookie == some "sid=alice" then some "alice"
     else if bearer == some "Bearer bob" then some "bob" else none
   return .ok {
+    challenge := "Bearer realm=\"native\""
     credential := if cookie.isSome then .cookie else if bearer.isSome then .header else .none
     session := subject.map fun subject => {
       subject, permissions := if subject == "alice" then ["write"] else [], csrfToken := some "token" } }
@@ -69,17 +70,7 @@ private def importMapReply : Except Failure Reply := do
   return .full { headers := [("content-type", "text/html; charset=utf-8"),
     ("content-security-policy", policy)], body := html.toUTF8 }
 
-private def handler (counts : Mutex Counts) (files : PublicFiles) : StreamingHandler := fun scope authority incoming => do
-  let request := incoming.metadata
-  let path := ({ request.target with query := [] } : Route.Target).print
-  if path == "/favicon.ico" then return .ok (.full { status := 204 })
-  if path == "/import-map" then return importMapReply
-  if path == "/import-main.mjs" || path == "/import-value.mjs" then
-    let script := if path == "/import-main.mjs" then
-      "import value from 'fixture/value'; document.querySelector('#import-result').textContent = value;"
-      else "export default 'import map loaded';"
-    return .ok (.full { headers := [("content-type", "text/javascript")], body := script.toUTF8 })
-  if path == "/metrics" then return full (json (← counts.atomically get))
+private def track (counts : Mutex Counts) (scope : Scope) (path : String) : IO Unit := do
   counts.atomically (modify fun state => { state with started := state.started ++ [path] })
   let _ ← scope.acquire do
     let reason := match ← scope.reason with
@@ -94,6 +85,31 @@ private def handler (counts : Mutex Counts) (files : PublicFiles) : StreamingHan
       state with closed := state.closed ++ [path]
                  reasons := if path == "/disconnect" || path == "/stream-disconnect"
                    then state.reasons ++ [(path, reason)] else state.reasons })
+  pure ()
+
+private def api (counts : Mutex Counts) : Handler := fun scope authority request => do
+  let path := ({ request.target with query := [] } : Route.Target).print
+  track counts scope path
+  unless path.startsWith "/api/" do return full "Not found" 404
+  endpoint (description path) (fun scope _ (count, note) => do
+    if path == "/api/timeout" then
+      await (← scope.context.done)
+      scope.check
+    if note == "reject" then return .error (422, "declared error")
+    return .ok (count + 1)) scope authority request
+
+private def handler (counts : Mutex Counts) (files : PublicFiles) : StreamingHandler := fun scope authority incoming => do
+  let request := incoming.metadata
+  let path := ({ request.target with query := [] } : Route.Target).print
+  if path == "/favicon.ico" then return .ok (.full { status := 204 })
+  if path == "/import-map" then return importMapReply
+  if path == "/import-main.mjs" || path == "/import-value.mjs" then
+    let script := if path == "/import-main.mjs" then
+      "import value from 'fixture/value'; document.querySelector('#import-result').textContent = value;"
+      else "export default 'import map loaded';"
+    return .ok (.full { headers := [("content-type", "text/javascript")], body := script.toUTF8 })
+  if path == "/metrics" then return full (json (← counts.atomically get))
+  track counts scope path
   if let some response ← files.respond request then return .ok response
   if path.startsWith "/typed/" then return ← typedHandler scope authority incoming
   if path == "/who" then
@@ -164,17 +180,7 @@ private def handler (counts : Mutex Counts) (files : PublicFiles) : StreamingHan
         chunks := chunks + 1
     return full (toString bytes ++ ":" ++ toString chunks)
   if path == "/ignore-stream" then return full "ignored"
-  if path.startsWith "/api/" then
-    let collected ← incoming.collect
-    let .ok body := collected | return collected.map fun _ => Reply.full {}
-    let request := { request with body }
-    endpoint (description path) (fun scope _ (count, note) => do
-      if path == "/api/timeout" then
-        await (← scope.context.done)
-        scope.check
-      if note == "reject" then return .error (422, "declared error")
-      return .ok (count + 1)) scope authority request
-  else return full "Not found" 404
+  return full "Not found" 404
 
 private def encodeInput (version : Nat := 1) (note : String := "hello 🦀") : String :=
   (({ (description "/api/add").request with version }).encode (5, note)).toOption.getD "invalid"
@@ -203,16 +209,20 @@ def run (publicDirectory : System.FilePath) : IO Unit := do
       pure ()
     onCleanupError := fun errors => counts.atomically (modify fun state => { state with errors := state.errors + errors.size })
     onFailure := fun _ => counts.atomically (modify fun state => { state with failures := state.failures + 1 }) }
-  let server ← (serveStreaming (.v4 ⟨.ofParts 127 0 0 1, 0⟩) (handler counts files) options).block
+  let address := Net.SocketAddress.v4 ⟨.ofParts 127 0 0 1, 0⟩
+  let server ← (serveStreaming address (handler counts files) options).block
+  let buffered ← (serve address (api counts) options).block
   let out ← IO.getStdout
   out.putStrLn <| Lean.Json.compress <| Lean.Json.mkObj [
-    ("port", Lean.toJson server.address.port.toNat), ("payload", Lean.toJson (encodeInput)),
+    ("port", Lean.toJson server.address.port.toNat), ("apiPort", Lean.toJson buffered.address.port.toNat),
+    ("payload", Lean.toJson (encodeInput)),
     ("versionPayload", Lean.toJson (encodeInput 2)), ("errorPayload", Lean.toJson (encodeInput 1 "reject")),
     ("getTarget", Lean.toJson ((((description "/api/get").prepare (5, "hello 🦀")).toOption.map (·.request.target)).getD "invalid"))]
   out.flush
   let input ← IO.getStdin
   let _ ← input.getLine
   server.stopAndWait.block
+  buffered.stopAndWait.block
   out.putStrLn (json (← counts.atomically get))
   out.flush
 

@@ -3,7 +3,7 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 
 export interface ServerInfo {
-  port: number; payload: string; versionPayload: string; errorPayload: string; getTarget: string;
+  port: number; apiPort: number; payload: string; versionPayload: string; errorPayload: string; getTarget: string;
   openedScopes: number; closedScopes: number; closed: string[]; started: string[];
   cleanupErrors: number; reasons: [string, string][];
 }

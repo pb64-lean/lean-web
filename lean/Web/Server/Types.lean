@@ -32,9 +32,11 @@ structure Response where
   headers : Headers := []
   body : ByteArray := .empty
 
+def defaultChallenge := "Bearer"
+
 inductive Failure where
   | configuration
-  | method
+  | method (allowed : List String := [])
   | target
   | headers
   | mediaType
@@ -44,7 +46,7 @@ inductive Failure where
   | requestLimit
   | responseLimit
   | response
-  | unauthenticated
+  | unauthenticated (challenge : String := defaultChallenge)
   | forbidden
   | csrf
   | timeout
@@ -64,6 +66,7 @@ inductive Credential where
 structure Authority where
   session : Option Session := none
   credential : Credential := .none
+  challenge : String := defaultChallenge
 
 structure Security where
   origin : String

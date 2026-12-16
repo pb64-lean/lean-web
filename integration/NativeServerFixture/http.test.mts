@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import net from "node:net";
-import { mkdtemp, writeFile, mkdir, symlink, rename, rm } from "node:fs/promises";
+import { mkdtemp, writeFile, mkdir, symlink, rename, rm, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { start, type ServerInfo } from "./server-test-support.mjs";
@@ -28,9 +28,9 @@ function request(port: number, path: string, { method = "GET", headers = {}, bod
   });
 }
 
-function chunkedRequest(port: number, path: string, chunks: Buffer[]) {
+function chunkedRequest(port: number, path: string, chunks: Buffer[], headers: http.OutgoingHttpHeaders = {}) {
   return new Promise<Response>((resolve, reject) => {
-    const req = http.request({ host: "127.0.0.1", port, path, method: "POST", agent: false }, response => {
+    const req = http.request({ host: "127.0.0.1", port, path, method: "POST", headers, agent: false }, response => {
       const received: Buffer[] = [];
       const socketPort = response.socket.localPort;
       response.on("data", chunk => received.push(chunk));
@@ -108,12 +108,16 @@ test("native HTTP scopes, typed endpoints, streaming, public assets, disconnects
   const publicDirectory = join(directory, "public");
   await mkdir(publicDirectory);
   await writeFile(join(publicDirectory, "public.txt"), "public asset 🦀");
+  const mtime = new Date("2016-12-31T23:59:59.500Z");
+  await utimes(join(publicDirectory, "public.txt"), mtime, mtime);
   await writeFile(join(publicDirectory, "large.bin"), Buffer.concat([
     Buffer.alloc(1024 * 1024 - 4, 120), Buffer.from("TAIL"),
   ]));
+  const midnight = new Date("2017-01-01T00:00:00Z");
+  await utimes(join(publicDirectory, "large.bin"), midnight, midnight);
   await writeFile(join(directory, "private.txt"), "server secret");
   const server = await start(publicDirectory);
-  const { port, payload, versionPayload, errorPayload, getTarget } = server.info;
+  const { port, apiPort, payload, versionPayload, errorPayload, getTarget } = server.info;
   const metrics = async () => JSON.parse((await request(port, "/metrics")).body) as ServerInfo;
   const count = (values: string[], path: string) => values.filter(value => value === path).length;
   try {
@@ -138,6 +142,72 @@ test("native HTTP scopes, typed endpoints, streaming, public assets, disconnects
     const conditional = await request(port, "/public.txt", { headers: { "if-none-match": etag } });
     assert.equal(conditional.status, 304);
     assert.equal(conditional.body, "");
+    const stale = "Sun, 06 Nov 1994 08:49:37 GMT";
+    for (const headers of [
+      { "if-match": '"other"' },
+      { "if-match": etag },
+      { "if-unmodified-since": stale },
+      { "if-unmodified-since": "Tue, 30 Jun 2015 23:59:60 GMT" },
+      { "if-unmodified-since": "Sunday, 06-Nov-94 08:49:37 GMT" },
+      { "if-unmodified-since": "Sun Nov  6 08:49:37 1994" },
+    ]) {
+      const failed = await request(port, "/public.txt", {
+        headers: { ...headers, range: "bytes=0-5", "if-none-match": etag },
+      });
+      assert.equal(failed.status, 412, JSON.stringify(headers));
+      assert.equal(failed.body, "");
+      assert.equal(failed.headers["content-range"], undefined);
+    }
+    assert.equal((await request(port, "/public.txt", {
+      method: "HEAD", headers: { "if-unmodified-since": stale },
+    })).status, 412);
+    assert.equal((await request(port, "/public.txt", {
+      headers: { "if-unmodified-since": stale, range: "bytes=0-5" },
+    })).status, 412);
+    const modified = mtime.toUTCString();
+    for (const method of ["GET", "HEAD"]) {
+      for (const range of [undefined, "bytes=0-5", "bytes=999-"]) {
+        const unchanged = await request(port, "/public.txt", {
+          method, headers: { "if-modified-since": modified, ...(range && { range }) },
+        });
+        assert.equal(unchanged.status, 304, `${method} ${range}`);
+        assert.equal(unchanged.body, "");
+        assert.equal(unchanged.headers["content-range"], undefined);
+        assert.equal(unchanged.headers.etag, etag);
+      }
+    }
+    assert.equal((await request(port, "/public.txt", {
+      headers: { "if-none-match": '"other"', "if-modified-since": modified, range: "bytes=0-5" },
+    })).status, 206);
+    assert.equal((await request(port, "/public.txt", {
+      headers: { "if-none-match": etag, "if-modified-since": stale },
+    })).status, 304);
+    for (const since of ["Sat, 31 Dec 2016 23:59:60 GMT", "Saturday, 31-Dec-16 23:59:60 GMT", "Sat Dec 31 23:59:60 2016"]) {
+      assert.equal((await request(port, "/public.txt", {
+        headers: { "if-modified-since": since },
+      })).status, 304, since);
+      assert.equal((await request(port, "/large.bin", {
+        method: "HEAD", headers: { "if-modified-since": since },
+      })).status, 200, since);
+      assert.equal((await request(port, "/large.bin", {
+        method: "HEAD", headers: { "if-unmodified-since": since },
+      })).status, 412, since);
+    }
+    for (const since of [
+      stale, "invalid", "Sat, 31 Dec 2016 23:59:61 GMT", "Sat Dec  31 23:59:59 2016", modified + ", " + modified,
+    ]) {
+      assert.equal((await request(port, "/public.txt", {
+        headers: { "if-modified-since": since },
+      })).status, 200, since);
+    }
+    for (const since of [modified, "invalid", stale + ", " + stale]) {
+      assert.equal((await request(port, "/public.txt", {
+        headers: { "if-unmodified-since": since, range: "bytes=0-5" },
+      })).status, 206);
+    }
+    assert.equal((await request(port, "/public.txt", {
+      headers: { "if-match": "*", "if-unmodified-since": stale, "if-none-match": etag },
+    })).status, 304);
     const staleRange = await request(port, "/public.txt", {
       headers: { range: "bytes=0-5", "if-range": '"different"' },
     });
@@ -157,11 +227,18 @@ test("native HTTP scopes, typed endpoints, streaming, public assets, disconnects
     assert.equal(Number(rangeHead.headers["content-length"]), Buffer.byteLength(asset.body));
     const strongAsset = await request(port, "/strong.txt");
     assert.equal(strongAsset.headers.etag, '"public,asset"');
+    assert.equal((await request(port, "/strong.txt", { headers: { "if-match": '"other"' } })).status, 412);
+    assert.equal((await request(port, "/strong.txt", {
+      headers: { "if-match": 'W/"public,asset"', range: "bytes=0-5" },
+    })).status, 412);
     assert.equal((await request(port, "/strong.txt", {
       headers: { "if-none-match": '"public,asset"' },
     })).status, 304);
     const strongRange = await request(port, "/strong.txt", {
-      headers: { range: "bytes=0-5", "if-range": '"public,asset"' },
+      headers: {
+        range: "bytes=0-5", "if-range": '"public,asset"',
+        "if-match": '"other", "public,asset"', "if-unmodified-since": stale,
+      },
     });
     assert.equal(strongRange.status, 206);
     assert.equal(strongRange.body, "public");
@@ -203,15 +280,28 @@ test("native HTTP scopes, typed endpoints, streaming, public assets, disconnects
     assert.equal((await request(port, "/who", { headers: manyHeaders })).status, 431);
     assert.equal((await request(port, "/who", { headers: { "x-large": "x".repeat(5000) } })).status, 431);
     assert.equal((await request(port, "/" + "x".repeat(8192))).status, 414);
-    const invoke = (path: string, extra: RequestOptions = {}) => request(port, path, { method: "POST", body: payload,
-      headers: { "content-type": "application/json", authorization: "Bearer alice", ...(extra.headers ?? {}) }, ...extra });
+    const apiHeaders = { "content-type": "application/json", authorization: "Bearer alice" };
+    const invoke = (path: string, extra: RequestOptions = {}) => request(apiPort, path, {
+      method: "POST", body: payload, headers: apiHeaders, ...extra,
+    });
+    const oversized = [Buffer.alloc(800), Buffer.alloc(800), Buffer.alloc(800)];
+    assert.equal((await invoke("/api/add", { body: "x".repeat(5000) })).status, 413);
+    assert.equal((await chunkedRequest(apiPort, "/api/add", oversized, apiHeaders)).status, 413);
+    assert.equal(count((await metrics()).started, "/api/add"), 0, "rejected bodies must never reach the buffered handler");
     const success = await invoke("/api/add");
     assert.equal(success.status, 200);
     assert.ok(success.body.includes("native-output"));
     assert.ok(success.body.includes("6"));
-    assert.equal((await request(port, getTarget, { headers: { authorization: "Bearer alice" } })).status, 200);
-    assert.equal((await request(port, "/api/add", { headers: { authorization: "Bearer alice" } })).status, 405);
-    assert.equal((await request(port, "/api/add", { method: "POST", body: payload, headers: { "content-type": "application/json" } })).status, 401);
+    assert.equal(count((await metrics()).started, "/api/add"), 1);
+    assert.equal((await request(apiPort, getTarget, { headers: { authorization: "Bearer alice" } })).status, 200);
+    const wrongMethod = await request(apiPort, "/api/add", { headers: { authorization: "Bearer alice" } });
+    assert.equal(wrongMethod.status, 405);
+    assert.equal(wrongMethod.headers.allow, "POST");
+    const unauthorized = await request(apiPort, "/api/add", {
+      method: "POST", body: payload, headers: { "content-type": "application/json" },
+    });
+    assert.equal(unauthorized.status, 401);
+    assert.equal(unauthorized.headers["www-authenticate"], 'Bearer realm="native"');
     assert.equal((await invoke("/api/add", { headers: { "content-type": "application/json", authorization: "Bearer bob" } })).status, 403);
     assert.equal((await invoke("/api/add", { headers: { "content-type": "text/plain", authorization: "Bearer alice" } })).status, 415);
     assert.equal((await invoke("/api/add", { body: "not json" })).status, 400);
@@ -228,7 +318,6 @@ test("native HTTP scopes, typed endpoints, streaming, public assets, disconnects
     assert.equal((await invoke("/api/add", {
       headers: { ...cookie, origin: "https://app.example", "sec-fetch-site": "cross-site" },
     })).status, 403);
-    assert.equal((await invoke("/api/add", { body: "x".repeat(5000) })).status, 413);
     assert.equal((await invoke("/api/timeout")).status, 504);
     assert.equal((await request(port, "/slow")).status, 504);
     const failure = await request(port, "/failure");
@@ -255,7 +344,7 @@ test("native HTTP scopes, typed endpoints, streaming, public assets, disconnects
     }, "invalid and late streams must close exactly once");
     const partialResponse = await new Promise<string>((resolve, reject) => {
       let response = "";
-      const socket = net.connect(port, "127.0.0.1", () => socket.write("POST /api/add HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: 1024\r\n\r\n{"));
+      const socket = net.connect(apiPort, "127.0.0.1", () => socket.write("POST /api/add HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: 1024\r\n\r\n{"));
       socket.on("data", chunk => {
         response += chunk;
         if (response.includes("WEB_TIMEOUT")) { socket.destroy(); resolve(response); }
@@ -272,6 +361,13 @@ test("native HTTP scopes, typed endpoints, streaming, public assets, disconnects
     const slowUpload = await request(port, "/slow-upload", { method: "POST", body: "x".repeat(1800) });
     assert.equal(slowUpload.status, 200);
     assert.equal(slowUpload.body, "1800");
+    assert.equal((await request(port, "/upload-stream", { method: "POST", body: "x".repeat(5000) })).status, 413);
+    assert.equal(count((await metrics()).started, "/upload-stream"), 0, "oversized Content-Length reached the streaming handler");
+    assert.equal((await chunkedRequest(port, "/upload-stream", oversized)).status, 413);
+    await eventually(async () => {
+      const state = await metrics();
+      return count(state.started, "/upload-stream") === 1 && count(state.closed, "/upload-stream") === 1;
+    }, "the rejected chunked upload must release its streaming scope exactly once");
     const upload = await chunkedRequest(port, "/upload-stream", [
       Buffer.alloc(600, 97), Buffer.alloc(600, 98), Buffer.alloc(600, 99),
     ]);
@@ -279,9 +375,6 @@ test("native HTTP scopes, typed endpoints, streaming, public assets, disconnects
     const [uploadedBytes, uploadedChunks] = upload.body.split(":").map(Number);
     assert.equal(uploadedBytes, 1800);
     assert.ok(uploadedChunks >= 1);
-    assert.equal((await chunkedRequest(port, "/upload-stream", [
-      Buffer.alloc(800), Buffer.alloc(800), Buffer.alloc(800),
-    ])).status, 413);
     assert.ok([408, 504].includes((await stalledChunkedRequest(port, "/upload-stream")).status ?? 0));
     const before = await metrics();
     assert.equal(count(before.closed, "/stream"), 1);
@@ -373,7 +466,7 @@ test("native HTTP scopes, typed endpoints, streaming, public assets, disconnects
     assert.equal(exited.code, 0, server.stderr());
     const final = server.lines.at(-1)!;
     assert.equal(final.openedScopes, final.closedScopes, "all parsed request scopes must close, including incomplete bodies");
-    for (const path of ["/slow", "/failure", "/cleanup-failure", "/too-large", "/stream", "/stream-disconnect", "/stream-limit", "/shutdown", "/api/timeout", "/invalid-stream", "/late-stream", "/stream-shutdown"]) {
+    for (const path of ["/slow", "/failure", "/cleanup-failure", "/too-large", "/stream", "/stream-disconnect", "/stream-limit", "/shutdown", "/api/add", "/api/timeout", "/upload-stream", "/invalid-stream", "/late-stream", "/stream-shutdown"]) {
       assert.equal(count(final.closed, path), count(final.started, path), `${path} must close each scope exactly once`);
     }
   } finally {

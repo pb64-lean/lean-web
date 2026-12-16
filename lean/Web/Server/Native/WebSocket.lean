@@ -13,11 +13,35 @@ structure Config where
   websocket : Ws.Server.Config := {}
   allowOrigin : Option (String → Bool) := none
 
+private def websocketHeaders (headers : Headers) : Except Ws.Error Ws.Headers :=
+  headers.toArray.mapM fun (name, value) => Ws.Header.ofString name value
+
+private def validateDecision (limits : Limits) (decision : Ws.Server.Decision) : Ws.Server.Decision := Id.run do
+  let (status, extraHeaders) := match decision with
+    | .accept response => (101, response.extraHeaders)
+    | .reject response => (response.status, response.extraHeaders)
+  -- HTTP field values can contain non-UTF-8 octets. Count wire bytes before checking syntax.
+  if Ws.Headers.serializedSize extraHeaders > limits.headerBytes then return .reject {status := 500}
+  let headers := extraHeaders.toList.map fun field =>
+    (field.name, String.ofList (field.value.toList.map Char.ofUInt8))
+  let policy := Response.policy limits
+  let policy := { policy with minStatus := 101, headers := { policy.headers with maxBytes := none } }
+  unless (HttpLean.Validation.validateResponseHead status headers policy).isOk &&
+      Headers.validForStatus headers status do return .reject {status := 500}
+  return decision
+
+#guard Id.run do
+  let .ok valid := websocketHeaders [("WWW-Authenticate", "Basic realm=\"private\"")] | return false
+  let .ok extraHeaders := Ws.Headers.insertBytes valid "x-info" ⟨#[0xff]⟩ | return false
+  let .accept _ := validateDecision {} (.accept {extraHeaders}) | return false
+  let .ok invalid := websocketHeaders [("WWW-Authenticate", "Basic realm=\"unterminated")] | return false
+  let .reject response := validateDecision {} (.accept {extraHeaders := invalid}) | return false
+  return response.status == 500 && response.extraHeaders.isEmpty
+
 private def opening (head : Http.Request.Head) : Except Ws.Error Ws.Handshake.Http1.Head := do
   let version : Ws.Handshake.Http1.Version := match head.version with
     | .v10 => ⟨1, 0⟩ | .v11 => ⟨1, 1⟩ | .v20 => ⟨2, 0⟩ | .v30 => ⟨3, 0⟩
-  let headers ← head.headers.toList.toArray.mapM fun (name, value) =>
-    Ws.Header.ofString (toString name) (toString value)
+  let headers ← websocketHeaders (head.headers.toList.map fun (name, value) => (toString name, toString value))
   return {
     startLine := .request {method := toString head.method, target := toString head.uri, version}
     headers
@@ -55,22 +79,27 @@ private def stream (transport : MonitoredTransport) (remaining : ByteArray)
   }
   Ws.Transport.Http1.withInitialInbound result remaining
 
-private def closeReason (scope : Scope) (result : Except Ws.Server.Error Unit) : IO CloseReason := do
-  if let some reason ← scope.reason then return reason
-  if let some reason ← scope.context.getCancellationReason then
-    return match reason with
-      | .shutdown => .shutdown
-      | .deadline => .timeout
-      | .custom "peer-disconnected" => .disconnected
-      | _ => .cancelled
-  return match result with
-    | .ok _ => .completed
-    | .error error => if error.kind == .timeout then .timeout else .failed
+private def closeScope (scope : Scope) (fallback : CloseReason) : IO Unit := do
+  scope.close (match ← scope.context.getCancellationReason with
+    | some .shutdown => .shutdown
+    | some .deadline => .timeout
+    | some (.custom "peer-disconnected") => .disconnected
+    | some _ => .cancelled
+    | none => fallback)
 
-private def reportFailure (options : Options) (result : Except Ws.Server.Error Unit) : IO Unit := do
-  if let .error error := result then
-    if [.application, .policy, .runtime].contains error.kind then
-      try options.onFailure (IO.userError error.message) catch _ => pure ()
+private def watchConnection (scope : Scope) (connection : Ws.Connection.Connection)
+    (applicationFailed : IO.Promise Unit) : Async Unit := do
+  let termination ← try Ws.Connection.wait connection catch _ => return ← closeScope scope .failed
+  let failed ← applicationFailed.isResolved
+  closeScope scope (match termination.kind with
+    | .clean => .completed
+    | .endOfStream => .disconnected
+    | .timeout => .timeout
+    | .aborted => if failed then .failed else .cancelled
+    | .protocolError | .transportError => .failed)
+
+private def reportFailure (options : Options) (error : IO.Error) : IO Unit :=
+  try options.onFailure error catch _ => pure ()
 
 private def handle (options : Options) (policy : Policy) (application : Application)
     (config : Config) (head : Http.Request.Head) (remaining : ByteArray)
@@ -94,29 +123,46 @@ private def handle (options : Options) (policy : Policy) (application : Applicat
         | .error failure => pure (.error failure)
         | .ok metadata => options.authorize scope metadata
       match allowed with
-      | .error failure => return .reject {status := failure.status, reason := failure.id}
+      | .error failure =>
+        let .ok extraHeaders := websocketHeaders failure.requiredHeaders | return .reject {status := 500}
+        return validateDecision options.limits (.reject {
+          status := failure.status, reason := failure.id, extraHeaders})
       | .ok authenticated =>
         unless originAllowed options config authenticated request do return .reject {status := 403}
-        let decision ← policy scope authenticated request
+        let decision := validateDecision options.limits (← policy scope authenticated request)
         if let .accept _ := decision then authority.set (some authenticated)
         return decision
+    let watcher ← IO.mkRef (none : Option (AsyncTask Unit))
     let run : Ws.Server.Application := fun session => do
       scope.check
       let some authenticated ← authority.get
         | throw <| IO.userError "WEB_WEBSOCKET_AUTHORITY"
       let _ ← scope.acquire (Ws.Connection.requestAbort session.connection)
-      application scope authenticated session
+      let applicationFailed ← IO.Promise.new
+      watcher.set (some (← (watchConnection scope session.connection applicationFailed).asTask))
+      try application scope authenticated session
+      catch error =>
+        applicationFailed.resolve ()
+        throw error
     let result ← Ws.Server.handleHttp1Request stream head decide run config.websocket
-    scope.close (← closeReason scope result)
-    reportFailure options result
+    if let some task ← watcher.get then
+      await task
+    else
+      closeScope scope (match result with
+        | .ok _ => .completed
+        | .error error => if error.kind == .timeout then .timeout else .failed)
+    if let .error error := result then
+      if [.application, .policy, .runtime].contains error.kind then
+        reportFailure options (IO.userError error.message)
   catch error =>
-    scope.close (← closeReason scope (.error {kind := .application, message := toString error}))
-    try options.onFailure error catch _ => pure ()
+    closeScope scope .failed
+    reportFailure options error
   finally
+    scope.close .completed
+    scope.wait
     if let some stream ← owned.get then
       stream.abort
       stream.retire
-    scope.close .completed
 
 def upgrade (policy : Policy) (application : Application) (config : Config := {}) : Upgrade :=
   fun options head => if selected head then some (handle options policy application config head) else none

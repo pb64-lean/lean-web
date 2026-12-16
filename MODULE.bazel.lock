@@ -563,7 +563,7 @@
     },
     "@@lean-wasm+//bazel/lean_wasm:extensions.bzl%lean_wasm": {
       "general": {
-        "bzlTransitiveDigest": "DR6hFeE6JZnOOYNokW9XYGLFxpLTuOCiPfrN1YV4wFk=",
+        "bzlTransitiveDigest": "Ft3b/oqrJY+aMPU7JYOXsf5JwVhoTYVa2Fks3/xFjOI=",
         "usagesDigest": "WawtBBS+y2OdNQxbCWcaJzHSp7hU5xIItREN+8Xm01U=",
         "recordedFileInputs": {},
         "recordedDirentsInputs": {},
@@ -789,7 +789,7 @@
     },
     "@@rules_lean+//lean:extensions.bzl%lean": {
       "general": {
-        "bzlTransitiveDigest": "wBGvgrtpyQNQj/b0vK6QfL6t2D8rHEpWAlVk7wgQ9h0=",
+        "bzlTransitiveDigest": "Nc4sTS2xxDYjEi2y/DLAyUTNfGMIu0VPT1wupiClfWk=",
         "usagesDigest": "5+JZstbSYlWr0/+28MG6mivjTjurLaYltkgncfFcjEs=",
         "recordedFileInputs": {},
         "recordedDirentsInputs": {},

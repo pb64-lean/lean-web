@@ -90,6 +90,9 @@ for (const engine of ["chromium", "firefox", "webkit"] as const) {
         await page.locator("#result").filter({ hasText: expected }).waitFor();
       };
       await run("stream", /^stream:200:abcdefghij:closed$/);
+      await run("open", /^opened$/);
+      await run("sibling", /^sibling denied$/);
+      await run("owner", /^owner:abcdefghij:closed$/);
       await run("post", /^response:200:posted$/);
       assert.equal(posted, true);
       await run("custom", /^response:200:MiXeD$/);

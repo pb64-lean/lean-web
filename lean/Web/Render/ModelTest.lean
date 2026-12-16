@@ -27,7 +27,7 @@ private def serialization : IO Unit := do
   | .ok _ => throw (IO.userError "Static attributes accepted an unresolved browser resource")
   let value ← success (html (element "p" [.text "<&>\r🦊"]))
   ensure (value == "<p><!--web:text-->&lt;&amp;&gt;&#13;🦊</p>") "Text escaping changed scalar values"
-  ensure (escapeAttribute "\"<&\r" == "&quot;&lt;&amp;&#13;") "Attribute escaping is not context-specific"
+  ensure (escapeAttribute "\"'<>&\r" == "&quot;&#39;&lt;&gt;&amp;&#13;") "Attribute escaping is not context-specific"
   ensure (markerValue "a--🦊" == "97.45.45.129418") "Boundary identities are not comment-safe"
   let textarea ← success (html (element "textarea" [.text "\n<&"]))
   ensure (textarea == "<textarea>\n\n&lt;&amp;</textarea>") "Textarea initial LF or RCDATA escaping changed"
@@ -117,7 +117,7 @@ private def managedControls : IO Unit := do
   let binding (identity : String) (draft : Forms.Draft) : Html.ControlBinding Unit := {
     identity, state := { snapshot := { draft } }, handle := fun _ => none }
   let text := Forms.textInput (binding "title" (.text "current <title>"))
-  ensure ((← success (staticHtml text)) == "<input value=\"current &lt;title>\">")
+  ensure ((← success (staticHtml text)) == "<input value=\"current &lt;title&gt;\">")
     "Text input snapshot was not serialized"
   let textarea := Forms.textArea (binding "body" (.text "\ncurrent <body>"))
   ensure ((← success (staticHtml textarea)) == "<textarea>\n\ncurrent &lt;body&gt;</textarea>")
@@ -282,6 +282,11 @@ private def documents : IO Unit := do
       .link (.canonical "guide"),
       .link (.icon "/icon.svg" (some "image/svg+xml") ["any"]),
       .link (.preload "/font.woff2" .font),
+      .link {
+        relations := [.alternate, .extension "x\"onload=\"run()", .extension "'<>&"]
+        href := "/docs?a=1&b=2"
+        media := some "\"<>&"
+      },
       .dataScript (.jsonLd (.object [("name", .string "</script> & safe")])),
       .dataScript (.importMap (.object [("imports", .object [("library", .string "/library.mjs")])]))
     ]
@@ -289,6 +294,9 @@ private def documents : IO Unit := do
   ensure (staticOutput.contains "<base href=\"https://example.test/docs/\">") "Document base was omitted"
   ensure (staticOutput.contains "rel=\"canonical\" href=\"guide\"") "Canonical link was omitted"
   ensure (staticOutput.contains "rel=\"preload\" href=\"/font.woff2\" as=\"font\"") "Preload destination was omitted"
+  ensure (staticOutput.contains ("<link rel=\"alternate x&quot;onload=&quot;run() &#39;&lt;&gt;&amp;\"" ++
+    " href=\"/docs?a=1&amp;b=2\" media=\"&quot;&lt;&gt;&amp;\">"))
+    "Extension relations and adjacent link attributes must stay inside their quotes"
   ensure (staticOutput.contains "<script type=\"importmap\">") "Import map was omitted"
   ensure (staticOutput.contains "\\u003C/script> & safe") "Structured head data was not script-safe"
   ensure (staticOutput.contains "<template><p>Reusable</p></template>" &&

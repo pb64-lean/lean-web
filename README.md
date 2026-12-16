@@ -15,9 +15,8 @@ framework's semantics and intended scope.
 ## Build and test
 
 The configured build environment is Linux x86-64 with Bazelisk, Nix, and a C/C++
-toolchain. Git needs read access to the private `lean-wasm`, `http-lean`, and
-`lean-process` repositories. Bazel is the authoritative build and supplies the
-Lean, JavaScript, and browser tooling through pinned dependencies in [MODULE.bazel](MODULE.bazel).
+toolchain. Bazel is the authoritative build and supplies the Lean, JavaScript,
+and browser tooling through pinned dependencies in [MODULE.bazel](MODULE.bazel).
 No separate Lean or Node installation is needed for Bazel builds.
 
 TypeScript ES module sources use `.mts`; Bazel checks them and emits `.mjs`,
@@ -53,8 +52,8 @@ application does not need the compiler tooling included by the umbrella.
 Load public Bazel rules through [defs.bzl](bazel/lean_web/defs.bzl) and module
 extensions through [extensions.bzl](bazel/lean_web/extensions.bzl). Implementation
 files under `private/` are internal. The [standalone consumer](integration/downstream)
-shows the dependency setup and build wiring; a consuming root module owns its
-Lean toolchain selection and dependency overrides.
+shows how to select the Lean toolchain and dependency overrides in the root
+module.
 
 The [Wasm application guide](lean/Web/Wasm/README.md) shows how to connect a
 component, typed browser effects, generated application entry, and native
@@ -80,6 +79,9 @@ Lake-based editors use the Lean version in [lean-toolchain](lean-toolchain).
 For `lake build`, use the `lake` executable from the pinned
 `rules_lean` Nix package `lean4_upstream_std_http`. The native server uses its
 HTTP and signal extensions. Lake and Bazel maintain separate build outputs.
+Lake needs Git access to the six libraries pinned in [lakefile.lean](lakefile.lean).
+Building `native_websocket_fixture` with Lake also requires zlib headers and
+the zlib library on the C compiler's search paths.
 
 ## License
 

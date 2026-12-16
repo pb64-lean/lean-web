@@ -6,6 +6,16 @@ import {fileURLToPath} from "node:url";
 
 const binary = process.env.WEB_WS_FIXTURE ?? fileURLToPath(new URL("./server", import.meta.url));
 
+export type Counts = {
+  scopes: number;
+  closed: number;
+  disconnected: number;
+  sessions: number;
+  finished: number;
+  failures: number;
+  websocketFailures: number;
+};
+
 export async function start() {
   const reserve = createServer();
   await new Promise<void>(resolve => reserve.listen(0, "127.0.0.1", resolve));
@@ -16,7 +26,7 @@ export async function start() {
   const child = spawn(binary, [String(port)], {stdio: ["pipe", "pipe", "pipe"]});
   let stderr = "";
   child.stderr.on("data", chunk => {stderr += chunk;});
-  const lines: {port?: number; scopes: number; closed: number; sessions: number; finished: number; failures: number; websocketFailures: number}[] = [];
+  const lines: Counts[] = [];
   const reader = createInterface({input: child.stdout});
   const ready = new Promise<void>((resolve, reject) => {
     child.once("error", reject);

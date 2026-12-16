@@ -51,14 +51,7 @@ def produce (scope : Scope)
     recvSelector := mapSelector output.recvSelector checkEnd }
 
 def own (scope : Scope) (body : Http.Body.Any) : Async Http.Body.Any := do
-  let released ← Mutex.new false
-  let close : Async Unit := do
-    let first ← released.atomically do
-      let value ← get
-      set true
-      return !value
-    if first then body.close
-  let release ← scope.acquire close.block
+  let release ← scope.acquire body.close.block
   return { body with close := release }
 
 def new (scope : Scope) (body : Http.Body.Any) (limit : Nat) : Async ScopedBody := do

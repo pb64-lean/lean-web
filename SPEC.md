@@ -1144,7 +1144,9 @@ uncovered imported modules.
 An assurance output must list checked theorem names/types, transitive axioms,
 runtime-sensitive definitions, foreign boundaries, target/compiler/runtime
 versions, and the selected compatibility profile. `//:assurance` checks the
-policy, and `//:assurance_manifest` exposes its reports independently of artifact
+public library. `//:html_assurance` and `//:websocket_assurance` check the
+optional native HTML and WebSocket adapters. Each target has a corresponding
+`_manifest` target that exposes its reports independently of artifact
 assembly. A build report may add browser/backend information without implying
 that the native assurance tool inspects generated JavaScript or the DOM.
 

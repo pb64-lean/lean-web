@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
 import {createConnection, type Socket} from "node:net";
 import test from "node:test";
-import {start} from "./server-test-support.mjs";
+import {type Counts, start} from "./server-test-support.mjs";
 
 const key = "dGhlIHNhbXBsZSBub25jZQ==";
 
@@ -71,7 +71,8 @@ function opening(port: number, path = "/ws", extra = "", origin: string | null =
 function accepted(head: string) {
   assert.match(head, /^HTTP\/1\.1 101 /);
   const accept = createHash("sha1").update(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest("base64");
-  assert.ok(head.toLowerCase().includes("sec-websocket-accept: " + accept.toLowerCase()));
+  const values = [...head.matchAll(/^sec-websocket-accept:[ \t]*(.*)$/gim)].map(match => match[1].trim());
+  assert.deepEqual(values, [accept]);
 }
 
 test("native HTTP keepalive hands buffered and subsequent bytes to the WebSocket session", {timeout: 10000}, async t => {
@@ -109,13 +110,16 @@ test("native WebSocket validates authentication, cookie origin, and protocol fra
   t.after(server.stop);
   for (const [path, extra, origin, status] of [
     ["/missing", "", null, 404],
+    ["/missing-allow", "", null, 500],
     ["/private", "", null, 401],
     ["/private", "Cookie: session=fixture\r\n", null, 403],
     ["/private", "Cookie: session=fixture\r\n", "https://other.example", 403],
   ] as const) {
     const client = await connect(server.port);
     client.socket.write(opening(server.port, path, extra, origin));
-    assert.match(await client.head(), new RegExp(`^HTTP/1.1 ${status} `));
+    const head = await client.head();
+    assert.match(head, new RegExp(`^HTTP/1.1 ${status} `));
+    if (status === 401) assert.match(head, /^www-authenticate: Session$/im);
     client.socket.destroy();
   }
   const client = await connect(server.port);
@@ -126,6 +130,54 @@ test("native WebSocket validates authentication, cookie origin, and protocol fra
   const closed = await client.frame();
   assert.equal(closed.opcode, 8);
   assert.equal(closed.data.readUInt16BE(), 1002);
+});
+
+async function waitForStats(port: number, ready: (counts: Counts) => boolean) {
+  const until = Date.now() + 3000;
+  for (;;) {
+    const response = await fetch(`http://127.0.0.1:${port}/stats`, {headers: {connection: "close"}});
+    const counts = await response.json() as Counts;
+    if (ready(counts)) return counts;
+    assert.ok(Date.now() < until, `WebSocket session timeout: ${JSON.stringify(counts)}`);
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+}
+
+test("peer EOF wakes a WebSocket application waiting on its scope and shutdown joins cleanup", {timeout: 10000}, async () => {
+  const server = await start();
+  const client = await connect(server.port);
+  try {
+    client.socket.write(opening(server.port, "/wait"));
+    accepted(await client.head());
+    assert.equal((await client.frame()).data.toString(), "waiting");
+    client.socket.end();
+    await waitForStats(server.port, counts => counts.finished === 1);
+  } finally {
+    client.socket.destroy();
+    const counts = await server.stop();
+    assert.equal(counts.failures, 0);
+    assert.equal(counts.sessions, 1);
+  }
+});
+
+test("peer EOF closes the scope as disconnected when the application returns from receive", {timeout: 10000}, async t => {
+  const server = await start();
+  t.after(server.stop);
+  const sessions = 16;
+  for (let i = 0; i < sessions; i++) {
+    const client = await connect(server.port);
+    try {
+      client.socket.write(opening(server.port));
+      accepted(await client.head());
+      client.socket.write(frame(1, Buffer.from("ready")));
+      assert.equal((await client.frame()).data.toString(), "ready");
+      client.socket.end();
+      await client.eof();
+    } finally {client.socket.destroy();}
+  }
+  const counts = await waitForStats(server.port, c => c.finished === sessions && c.closed === c.scopes - 1);
+  assert.equal(counts.disconnected, sessions);
+  assert.equal(counts.failures, 0);
 });
 
 test("server shutdown cancels a blocked WebSocket receive and waits for session cleanup", {timeout: 10000}, async () => {

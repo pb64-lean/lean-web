@@ -44,6 +44,9 @@ private def endpointValue (target : String) (targetByteLimit : Nat) (clearRaw :=
   | .ok value => toString value
   | .error error => error.id
 
+private def challenge (value : String) : Bool :=
+  successful ((Failure.unauthenticated value).toResponse.validate)
+
 def cases : List (String × Bool) := [
   ("dot normalization", normalize "/a/%2e%2E/item?x=a+b" == "/item?x=a+b"),
   ("escaped delimiter", normalize "/a%2Fb" == "WEB_TARGET"),
@@ -85,6 +88,36 @@ def cases : List (String × Bool) := [
   ("cookie name restriction", !successful ((SessionCookie.mk "ordinary" "abc" .lax none).render)),
   ("cookie injection", !successful ((SessionCookie.mk "__Host-session" "x; Path=/other" .lax none).render)),
   ("no content on 204", !successful (({ status := 204, body := "x".toUTF8 } : Response).validate)),
+  ("no content on 205", !successful (({ status := 205, body := "x".toUTF8 } : Response).validate)),
+  ("no content on 304", !successful (({ status := 304, body := "x".toUTF8 } : Response).validate)),
+  ("missing challenge", !successful (({ status := 401 } : Response).validate)),
+  ("missing methods", !successful (({ status := 405 } : Response).validate)),
+  ("authentication challenge", (Failure.unauthenticated "Basic realm=\"restricted\"").toResponse.headers.values
+    "WWW-Authenticate" == ["Basic realm=\"restricted\""]),
+  ("allowed methods", (Failure.method ["GET", "POST"]).toResponse.headers.values "Allow" == ["GET, POST"]),
+  ("bare challenge", challenge "Bearer"),
+  ("token68 challenge", challenge "Negotiate  aZ0-._~+/=="),
+  ("challenge parameters", challenge "Digest realm=\"a,b=c\\\"d\", qop=auth, Basic realm=\"\""),
+  ("unquoted realm", !challenge "Basic realm=private"),
+  ("unquoted mixed-case realm", !challenge "Digest qop=auth, ReAlM=private"),
+  ("spaces around parameter equals", !challenge "Digest realm=\"x\", qop = auth"),
+  ("space before parameter equals", !challenge "Basic realm =\"private\""),
+  ("tab after parameter equals", !challenge "Digest realm=\"x\", qop=\tauth"),
+  ("invalid challenge", !challenge "Bearer\r\nX: y"),
+  ("empty challenge", !challenge " "),
+  ("invalid challenge scheme", !challenge ": realm=\"x\""),
+  ("unterminated challenge", !challenge "Bearer realm=\"unterminated"),
+  ("malformed optional challenge", !successful ((Response.mk 403
+    [("WWW-Authenticate", "Bearer realm=\"unterminated")] .empty).validate)),
+  ("escaped closing quote", !challenge "Bearer realm=\"a\\\""),
+  ("trailing challenge text", !challenge "Bearer realm=\"x\"more"),
+  ("invalid token68 padding", !challenge "Negotiate abc==d"),
+  ("invalid token68 character", !challenge "Negotiate abc*"),
+  ("missing parameter value", !challenge "Digest realm=\"x\", qop="),
+  ("repeated challenge parameter", !challenge "Digest realm=\"x\", Realm=\"y\""),
+  ("parameter after token68", !challenge "Negotiate abc==, qop=auth"),
+  ("invalid second challenge", !challenge "Basic realm=\"ok\", :bad"),
+  ("invalid method", !successful ((Failure.method ["GET", "bad method"]).toResponse.validate)),
   ("response framing owned", !successful (({ headers := [("content-length", "2")] } : Response).validate)),
   ("response bound", !successful (({ body := "abc".toUTF8 } : Response).validate { responseBytes := 2 })),
   ("script nonce policy", match contentSecurityPolicy (some "dGVzdC1ub25jZQ==") with

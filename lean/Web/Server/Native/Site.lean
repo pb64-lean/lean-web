@@ -244,10 +244,11 @@ private def cached (reply : Reply) (immutable : Bool) : Reply :=
         [("cache-control", if immutable then "public, max-age=31536000, immutable" else "no-cache")] } }
 
 def assetResponse (site : Site) (request : Request) : Async (Option Reply) := do
-  let some response ← site.files.respond request | return none
+  let some reply ← site.files.respond request | return none
+  if reply.response.status ≥ 400 then return some reply
   let path := ({ request.target with query := [] } : Route.Target).print
   let some asset := site.assets.find? (fun asset => assetRoute asset.path == path) | return none
-  return some (cached response asset.immutable)
+  return some (cached reply asset.immutable)
 
 private def acceptsHtml (request : Request) : Bool :=
   (request.headers.values "accept").any fun value => (value.splitOn ",").any fun choice =>

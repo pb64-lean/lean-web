@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { request } from "node:http";
+import { request, type IncomingHttpHeaders, type OutgoingHttpHeaders } from "node:http";
 import { chmod, cp, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -45,9 +45,13 @@ async function copy(kind: keyof typeof outputs): Promise<Artifact> {
   return { directory, artifact, close: () => rm(directory, { recursive: true, force: true }) };
 }
 
-function wire(server: Server, path: string, { method = "GET", accept = "text/html" } = {}): Promise<{ status: number | undefined; headers: import("node:http").IncomingHttpHeaders; body: Buffer }> {
+function wire(server: Server, path: string, {
+  method = "GET", accept = "text/html", headers,
+}: { method?: string; accept?: string; headers?: OutgoingHttpHeaders } = {}): Promise<{
+  status: number | undefined; headers: IncomingHttpHeaders; body: Buffer;
+}> {
   return new Promise((resolve, reject) => {
-    const message = request({ host: "127.0.0.1", port: server.port, path, method, headers: { Accept: accept } }, response => {
+    const message = request({ host: "127.0.0.1", port: server.port, path, method, headers: { Accept: accept, ...headers } }, response => {
       const bytes: Buffer[] = [];
       response.on("data", chunk => bytes.push(chunk));
       response.on("end", () => resolve({ status: response.statusCode, headers: response.headers, body: Buffer.concat(bytes) }));
@@ -98,6 +102,9 @@ test("native static-site manifests: declared assets, SPA negotiation, HEAD and p
     assert.equal(entry.headers["cache-control"], "public, max-age=31536000, immutable");
     assert.equal(entry.headers["x-content-type-options"], "nosniff");
     assert.equal(entry.body.length, assets.assets.find(asset => asset.path === assets.entry)!.bytes);
+    const failed = await wire(server, "/" + assets.entry, { headers: { "if-match": '"stale"' } });
+    assert.equal(failed.status, 412);
+    assert.equal(failed.headers["cache-control"], "no-store");
     const stylesheet = await wire(server, "/" + assets.css[0]);
     assert.equal(stylesheet.status, 200);
     assert.equal(stylesheet.headers["content-type"], "text/css; charset=utf-8");

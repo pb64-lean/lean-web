@@ -220,10 +220,10 @@ def requestMetadata (head : Http.Request.Head) (limits : Limits := {}) : Except 
 private def readRequest (scope : Scope) (request : Http.Request Http.Body.Stream) (limits : Limits) : Async (Except Failure Web.Server.Request) := do
   let receive : Async (Except Failure (Option ByteArray)) := do
     scope.check
-    let chunk ← Selectable.one #[
-      .case (Http.Body.recvSelector request.body) pure,
-      .case scope.context.doneSelector (fun _ => throw <| IO.userError "WEB_CANCELLED")]
-    return .ok (chunk.map (·.data))
+    try return .ok ((← request.body.recv).map (·.data))
+    catch _ =>
+      scope.check
+      return .error .payload
   let collected ← HttpLean.Body.readBounded receive limits.requestBytes
   let bytes ← match collected with
     | .ok bytes => pure bytes
@@ -256,13 +256,15 @@ def Options.authorize (options : Options) (scope : Scope)
   | .error failure => return .error failure
   | .ok () => return .ok authority
 
-private def ownReply (scope : Scope) (result : Except Failure Reply) : Async (Except Failure Reply) := do
-  match result with
-  | .ok reply =>
-    match reply.stream with
-    | some body => return .ok { reply with stream := some (← ScopedBody.own scope body) }
-    | none => return .ok reply
-  | .error failure => return .error failure
+private def ownReply (scope : Scope) (limits : Limits) (result : Except Failure Reply) : Async (Except Failure Reply) := do
+  let .ok reply := result | return result
+  let some stream := reply.stream | return result
+  let stream ← ScopedBody.own scope stream
+  let policy := Web.Server.Response.policy limits
+  if reply.response.status < policy.minStatus || policy.bodylessStatuses.contains reply.response.status then
+    -- A suppressed stream can be the request body. Scope cleanup closes it after the drain.
+    return .ok { reply with stream := none }
+  return .ok { reply with stream := some stream }
 
 private def finishRequest (body : LimitedRequestBody) : Async Unit := do
   match ← body.drain with
@@ -271,7 +273,6 @@ private def finishRequest (body : LimitedRequestBody) : Async Unit := do
 
 private def responseStream (scope : Scope) (request : LimitedRequestBody)
     (source : Http.Body.Any) : Async Http.Body.Any := do
-  let source ← ScopedBody.own scope source
   let output ← Http.Body.mkStream
   output.setKnownSize (← source.getKnownSize)
   let failed ← Mutex.new (none : Option IO.Error)
@@ -311,48 +312,39 @@ private def process (options : Options) (handler : ApplicationHandler) (scope : 
     let authorized ← options.authorize scope request
     let .ok authority := authorized | return authorized.map fun _ => Reply.full {}
     scope.check
-    handler scope authority request
+    ownReply scope options.limits (← handler scope authority request)
   | .streaming handler => do
     let parsed := requestMetadata request.line options.limits
     let .ok metadata := parsed | return parsed.map fun _ => Reply.full {}
+    if let some ⟨size⟩ := (request.line.headers.get? .contentLength).bind Http.Header.ContentLength.parse then
+      if size > options.limits.requestBytes then return .error .requestLimit
+    if let some (.fixed size) ← request.body.getKnownSize then
+      if size > options.limits.requestBytes then return .error .requestLimit
     let authorized ← options.authorize scope metadata
     let .ok authority := authorized | return authorized.map fun _ => Reply.full {}
     scope.check
     let body ← LimitedRequestBody.create scope (Http.Body.Any.ofBody request.body)
       options.limits.requestBytes
     let result ← try
-      handler scope authority {
+      ownReply scope options.limits (← handler scope authority {
         method := metadata.method
         target := metadata.target
         headers := metadata.headers
         rawTarget := metadata.rawTarget
         body := Http.Body.Any.ofBody body
         maximumBytes := options.limits.requestBytes
-      }
+      })
     catch error =>
       if let some failure ← body.failure then pure (.error failure) else throw error
-    match ← body.failure with
-    | some failure => pure (.error failure)
-    | none =>
-      match result with
-      | .ok reply =>
-        match reply.stream with
-        | some source =>
-          if metadata.method != "HEAD" && reply.response.status != 204 && reply.response.status != 304 then
-            pure (.ok { reply with stream := some (← responseStream scope body source) })
-          else
-            match ← body.drain with
-            | .error failure => pure (.error failure)
-            | .ok () => pure result
-        | none =>
-          match ← body.drain with
-          | .error failure => pure (.error failure)
-          | .ok () => pure result
-      | .error _ =>
-        match ← body.drain with
-        | .error failure => pure (.error failure)
-        | .ok () => pure result
-  let result ← ownReply scope result
+    if let some failure ← body.failure then return .error failure
+    scope.check
+    if let .ok reply := result then
+      if let some source := reply.stream then
+        if metadata.method != "HEAD" then
+          return .ok { reply with stream := some (← responseStream scope body source) }
+    match ← body.drain with
+    | .error failure => pure (.error failure)
+    | .ok () => pure result
   scope.check
   return result
 

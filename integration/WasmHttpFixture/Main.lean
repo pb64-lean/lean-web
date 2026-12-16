@@ -1,6 +1,7 @@
 import Syntax.Html
-import Wasm.Application
+import Syntax.Tree
 import Wasm.Http
+import Wasm.TreeApplication
 
 open scoped Web.Syntax
 
@@ -10,10 +11,13 @@ private def effects := Http.effects.sum Http.streamingEffects
 
 structure Model where
   result : String := "ready"
+  transaction : Option Http.Transaction := none
 
 inductive Msg where
   | run (mode : String)
   | completed (result : String)
+  | opened (transaction : Http.Transaction)
+  | denied
 
 private def client : Http.Client := { responseByteLimit := 1024 }
 
@@ -97,18 +101,70 @@ private def view (model : Model) : Html Msg :=
     output [id := "result"] { {Html.text model.result} }
   }
 
-def component : Component effects Unit Model Msg Empty (Html Msg) where
-  init _ := {}
-  receive _ _ model := .stay model
-  update _ model
-    | .completed result => .stay { result }
-    | .run mode => {
-        state := { model with result := "pending" }
-        plan := .single (.start ⟨"http"⟩ { task := run mode }) }
-  view _ := view
+inductive Action where
+  | open
+  | sibling (transaction : Http.Transaction)
+  | owner (transaction : Http.Transaction)
 
-def settings : Wasm.Application.Settings effects Unit Model Msg Empty where
-  component
+private def perform : Action → Task Http.streamingEffects Msg
+  | .open => do
+      match ← client.open { method := "GET", url := "/api/chunks" } with
+      | .error error => pure (.completed (failure error))
+      | .ok transaction =>
+        match ← transaction.finish with
+        | .error error =>
+          let _ ← transaction.close
+          pure (.completed (failure error))
+        | .ok _ => pure (.opened transaction)
+  | .sibling transaction => do
+      let read ← transaction.read 1
+      let closed ← transaction.close
+      match read, closed with
+      | .error (.policy _), .error (.policy _) => pure .denied
+      | _, _ => pure (.completed "unexpected sibling access")
+  | .owner transaction => do
+      let body ← readChunks transaction 100 ByteArray.empty
+      let closed ← transaction.close
+      match body, closed with
+      | .ok bytes, .ok () => pure (.completed s!"owner:{String.fromUTF8! bytes}:closed")
+      | _, _ => pure (.completed "owner lost transaction")
+
+def participant : Component effects Action Unit Msg Msg (Html Msg) where
+  init _ := ()
+  receive _ _ _ := .stay ()
+  update action _ message := match message with
+    | .run _ => { state := (), plan := .single (.start ⟨"access"⟩ {
+        task := (perform action).right, resources := .component }) }
+    | other => { state := (), outputs := [other] }
+  view action _ :=
+    let id := match action with | .open => "open" | .sibling _ => "sibling" | .owner _ => "owner"
+    html! button [id := id, type := "button", on click := fun _ => some (.run id)] { {id} }
+
+component_family! App where
+  app where
+    effects := effects
+    props := Unit
+    state := Model
+    messages := Msg
+    outputs := Empty
+    init := fun _ => {}
+    receive := fun _ _ model => .stay model
+    update := fun _ model message => match message with
+      | .completed result => .stay { result }
+      | .opened transaction => .stay { result := "opened", transaction := some transaction }
+      | .denied => .stay { model with result := "sibling denied" }
+      | .run mode => {
+          state := { model with result := "pending" }
+          plan := .single (.start ⟨"http"⟩ { task := run mode }) }
+    view := fun _ model => .fragment [
+      .html (view model),
+      App.child "access" "owner" .participant ((model.transaction.map Action.owner).getD .open) id,
+      .fragment (model.transaction.toList.map fun transaction =>
+        App.child "access" "sibling" .participant (.sibling transaction) id)]
+  participant := participant
+
+def settings : Wasm.TreeApplication.Settings App.family effects .app where
+  program := App.program
   interpreter := Wasm.Http.interpreter.sum Wasm.Http.streamingInterpreter
   application := {
     host := "#app"

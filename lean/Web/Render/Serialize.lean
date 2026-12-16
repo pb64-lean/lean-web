@@ -23,7 +23,9 @@ def escapeAttribute (value : String) : String :=
   String.join <| value.toList.map fun character => match character with
     | '&' => "&amp;"
     | '<' => "&lt;"
+    | '>' => "&gt;"
     | '"' => "&quot;"
+    | '\'' => "&#39;"
     | '\r' => "&#13;"
     | _ => String.singleton character
 

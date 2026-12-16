@@ -1,5 +1,6 @@
 import Server.Native.Handler
 import ProcessGuard.Posix
+import Std.Time.Format
 
 namespace Web.Server.Native
 
@@ -36,16 +37,22 @@ private def producer (descriptor : ProcessGuard.Posix.Fd) (length : Nat)
       if bytes.isEmpty || bytes.size > remaining then changed
       remaining := remaining - bytes.size
       stream.send (Http.Chunk.ofByteArray bytes)
+  catch error =>
+    unless ← stream.isClosed do stream.closeWithError error
   finally
     close descriptor
+    stream.close
 
 def create (descriptor : ProcessGuard.Posix.Fd) (start length : Nat) : Async Http.Body.Any := do
   match ← ProcessGuard.Posix.seekAbsolute descriptor (UInt64.ofNat start) with
   | .error _ => closeThenFail descriptor
   | .ok () =>
-    let stream ← Http.Body.stream (producer descriptor length)
+    let stream ← Http.Body.mkStream
     stream.setKnownSize (some (.fixed length))
-    return Http.Body.Any.ofBody stream
+    let task ← (producer descriptor length stream).asTask
+    return { Http.Body.Any.ofBody stream with close := do
+      stream.close
+      await task }
 
 end FileBody
 
@@ -152,10 +159,55 @@ private def tagMembers (value : String) : List String :=
       { state with current := character :: state.current }
   (String.ofList state.current.reverse :: state.members).reverse
 
-private def notModified (headers : Headers) (etag : String) : Bool :=
-  (headers.values "if-none-match").any fun value =>
-    (tagMembers value).any fun candidate =>
-      candidate.trimAscii.toString == "*" || weakTag candidate == weakTag etag
+open Std.Time in
+private def httpDate (value : String) (now : Timestamp) : Option (Int × Bool) := do
+  let value := value.trimAscii.toString
+  let asctime := !value.contains ","
+  guard (!asctime || value.length == 24)
+  let shortYear := value.contains "-"
+  let config : FormatConfig := { allowLeapSeconds := true }
+  -- All three forms use UTC. Converting zones when formatting would normalize away second 60.
+  let format : GenericFormat .any :=
+    if shortYear then datespec("EEEE, dd-MMM-uu HH:mm:ss 'GMT'", config)
+    else if !asctime then datespec("EEE, dd MMM uuuu HH:mm:ss 'GMT'", config)
+    else if value.contains "  " then datespec("EEE MMM  d HH:mm:ss uuuu", config)
+    else datespec("EEE MMM dd HH:mm:ss uuuu", config)
+  let date ← (format.parse value).toOption
+  let date := if shortYear then
+      let limit := (DateTime.ofTimestampWithZone now .GMT).addYearsClip 50
+      let year := limit.year.toInt - (limit.year.toInt - date.year.toInt) % 100
+      let candidate := date.withYearClip (.ofInt year)
+      if candidate.toTimestamp > limit.toTimestamp then candidate.subYearsClip 100 else candidate
+    else date
+  guard (format.format date == value)
+  let unixSec := date.toTimestamp.toSecondsSinceUnixEpoch.toInt
+  return if date.second.val == 60 then (unixSec - 1, true) else (unixSec, false)
+
+private def dateHeader (headers : Headers) (name : String) : IO (Option (Int × Bool)) := do
+  let [value] := headers.values name | return none
+  return httpDate value (← Time.Timestamp.now)
+
+private def preconditionStatus (headers : Headers) (entry : PublicEntry) : IO (Option Nat) := do
+  let modified := (entry.modifiedNanos.toInt64.toInt / 1000000000, false)
+  match headers.values "if-match" with
+  | [] =>
+    if let some since ← dateHeader headers "if-unmodified-since" then
+      if (lexOrd.compare modified since).isGT then return some 412
+  | values =>
+    let wildcard := values.map (·.trimAscii.toString) == ["*"]
+    let matched := !entry.etag.startsWith "W/" && values.any fun value =>
+      (tagMembers value).any (·.trimAscii.toString == entry.etag)
+    unless wildcard || matched do return some 412
+  match headers.values "if-none-match" with
+  | [] =>
+    if let some since ← dateHeader headers "if-modified-since" then
+      if (lexOrd.compare modified since).isLE then return some 304
+  | values =>
+    let matched := values.any fun value =>
+      (tagMembers value).any fun candidate =>
+        candidate.trimAscii.toString == "*" || weakTag candidate == weakTag entry.etag
+    if matched then return some 304
+  return none
 
 private def permitsRange (headers : Headers) (etag : String) : Bool :=
   match headers.values "if-range" with
@@ -206,10 +258,11 @@ def respond (files : PublicFiles) (request : Request) : Async (Option Reply) := 
   if request.method != "GET" && request.method != "HEAD" then return none
   let path := ({ request.target with query := [] } : Route.Target).print
   let some entry := files.entries.find? (·.route == path) | return none
+  let status ← preconditionStatus request.headers entry
   let descriptor ← openCurrent entry
-  if notModified request.headers entry.etag then
+  if let some status := status then
     FileBody.close descriptor
-    return some (.full { status := 304, headers := headers entry })
+    return some (.full { status, headers := headers entry })
   let range := if request.method != "GET" then ByteRange.ignore else
     match request.headers.values "range" with
     | [] => .ignore

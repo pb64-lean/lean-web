@@ -18,6 +18,6 @@ def endpoint (description : Remote.Endpoint Input Output ApplicationError)
       .case scope.context.doneSelector (fun _ => pure none)]
     match result with
     | none => return .error (if (← scope.reason) == some .timeout then .timeout else .cancelled)
-    | some result => return (endpointResponse description result).map Reply.full
+    | some result => return (endpointResponse description result authority.challenge).map Reply.full
 
 end Web.Server.Native

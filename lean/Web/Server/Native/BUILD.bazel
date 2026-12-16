@@ -20,7 +20,7 @@ lean_test(
     size = "small",
     srcs = ["BodyTest.lean"],
     strip_module_prefix = "lean/Web",
-    deps = [":Native"],
+    deps = [":Native", "@lean_process//lean/ProcessGuard:runtime"],
 )
 
 lean_library(

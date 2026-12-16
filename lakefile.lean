@@ -7,17 +7,17 @@ package «lean-web» where
   license := "Apache-2.0"
 
 require «http-lean» from git "https://github.com/pb64-lean/http-lean.git" @
-  "bdbbb4c4eb6d0a40f996ea0afc4e1813bb18684c"
+  "83c845e1c5498aeb933f19745b44ed358d1e87ff"
 require «http2-lean» from git "https://github.com/pb64-lean/http2-lean.git" @
-  "40ece1a9ab9e2ec38e7f459b2d7e68788f6231d0"
+  "c8d79e622a55e3fdcb30cdd6bff5a264872befb5"
 require «lean-process» from git "https://github.com/pb64-lean/lean-process.git" @
-  "71315d4385983270878392e6a8d1ea495ff6b12f"
+  "a8d51230b6876f1dad046866b284043d1d3d66f2"
 require «lean-wasm» from git "https://github.com/pb64-lean/lean-wasm.git" @
-  "c7ee59cd7094f046a0d6a7238394703e1c838c53"
+  "fd233c5e2665f9bf65d08fe5bb362855988ff257"
 require «tls13-lean» from git "https://github.com/pb64-lean/tls13-lean.git" @
-  "54dc3e80ea8b26ccafc7cfdb2f4f293f95299c55"
+  "a7077f0071de8abedc724d968f60d0c770a4b227"
 require «ws-lean» from git "https://github.com/pb64-lean/ws-lean.git" @
-  "b08d6929bb1d0b0204727f71e3ff30d162266d2c"
+  "865fce8812214ccb932351b0debbdff1bdd7d40c"
 
 @[default_target]
 lean_lib Web where
@@ -292,6 +292,14 @@ lean_exe wasm_resources_test where
   srcDir := "lean/Web"
   root := `Wasm.ResourcesTest
 
+lean_exe wasm_window_test where
+  srcDir := "lean/Web"
+  root := `Wasm.WindowTest
+
+lean_exe wasm_captured_bindings_test where
+  srcDir := "lean/Web"
+  root := `Wasm.CapturedBindingsTest
+
 lean_exe wasm_runtime_test where
   srcDir := "lean/Web"
   root := `Wasm.RuntimeTest
@@ -450,9 +458,18 @@ lean_exe native_server_fixture where
   srcDir := "integration"
   root := `NativeServerFixture.Main
 
+target wsDeflate pkg : System.FilePath := do
+  let some ws ← findPackageByName? `«ws-lean» | error "Missing ws-lean package"
+  let source ← inputTextFile (ws.dir / "native" / "ws_deflate.c")
+  let header ← inputTextFile (ws.dir / "native" / "ws_deflate.h")
+  buildLeanO (pkg.irDir / "native" / "ws_deflate.o")
+    (source.zipWith (fun file _ => file) header) (traceArgs := #["-std=c17", "-fPIC", "-O2"])
+
 lean_exe native_websocket_fixture where
   srcDir := "integration"
   root := `NativeWebSocketFixture.Main
+  moreLinkObjs := #[wsDeflate]
+  moreLinkArgs := #["-lz"]
 
 lean_exe keyed_test where
   srcDir := "lean/Web"

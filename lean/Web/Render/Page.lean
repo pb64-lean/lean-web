@@ -382,7 +382,7 @@ private def renderLink (link : Link) : Except Diagnostic String := do
   let relations ← link.relations.mapM LinkRelation.render
   if relations.eraseDups.length != relations.length then throw (issue "document-link")
   if relations.contains "preload" && link.destination.isNone then throw (issue "document-link")
-  return "<link rel=\"" ++ String.intercalate " " relations ++ "\" href=\"" ++
+  return "<link rel=\"" ++ escapeAttribute (String.intercalate " " relations) ++ "\" href=\"" ++
     escapeAttribute link.href ++ "\"" ++
     optionalAttribute "as" (link.destination.map FetchDestination.render) ++
     optionalAttribute "media" link.media ++ optionalAttribute "type" link.mimeType ++
@@ -407,7 +407,8 @@ private def renderDataScript (script : DataScript) : Except Diagnostic String :=
   let value ← match Codec.serialize script.value script.limits true with
     | .ok value => pure value
     | .error _ => throw (issue "document-data-script")
-  return "<script type=\"" ++ type ++ "\"" ++ optionalAttribute "nonce" script.nonce ++ ">" ++ value ++ "</script>"
+  return "<script type=\"" ++ escapeAttribute type ++ "\"" ++ optionalAttribute "nonce" script.nonce ++
+    ">" ++ value ++ "</script>"
 
 private def headHtmlAllowedCore (fuel : Nat) (content : Html Empty) : Bool :=
   match fuel with
@@ -480,7 +481,7 @@ def BodyItem.writeTo [Monad m] [MonadExceptOf Diagnostic m] (options : Options)
         escapeAttribute identity.root ++ "\">" ++ data ++ "</script><!--web:hydrated:ready-->")
   | .entry => do
       let attributes ← checked <| renderScriptOptions entryScript
-      emit ("<script type=\"module\" src=\"" ++ entrySlot ++ "\"" ++ attributes ++ "></script>")
+      emit ("<script type=\"module\" src=\"" ++ escapeAttribute entrySlot ++ "\"" ++ attributes ++ "></script>")
 
 def application (title root : String) (metadata : List Metadata := []) : Web.Render.Document := {
   title
