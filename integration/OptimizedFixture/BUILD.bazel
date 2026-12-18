@@ -32,6 +32,7 @@ lean_js_module(
     runtime_module = "../../runtime/lean.mjs",
     exports = {
         "formView": "Web.Integration.OptimizedFixture.formView",
+        "inputView": "Web.Integration.OptimizedFixture.inputView",
         "viewPatch": "Web.Integration.OptimizedFixture.viewPatch",
         "messageLabel": "Web.Integration.OptimizedFixture.messageLabel",
         "appView": "Web.Integration.OptimizedFixture.appView",
@@ -81,6 +82,7 @@ browser_test(
     data = [
         ":browser_test_ts",
         ":site",
+        "//runtime:dom_test_ts",
         "//runtime/Test:browser.mjs",
     ],
 )

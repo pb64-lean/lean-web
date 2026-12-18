@@ -40,8 +40,14 @@ export interface NavigationApi<Operation, Location> {
 }
 type RouterWindow = Window & {URL: typeof URL};
 interface HistoryMetadata {version: number; session: string; entry: string; position?: number;}
-const activeWindows = new WeakMap<RouterWindow, boolean>();
+type RouterHistory = Pick<History, "state" | "replaceState">;
+const activeHistories = new WeakMap<RouterHistory, () => void>();
 const stateKey = "__leanWebRouter";
+
+export function replaceHistoryUrl(history: RouterHistory, url: URL) {
+  history.replaceState(history.state, "", url.href);
+  activeHistories.get(history)?.();
+}
 
 export class RouterError extends Error {
   declare code: string;
@@ -243,11 +249,11 @@ export function createRouter<Value = unknown>(window: RouterWindow, options: Rou
     if (originalScroll !== undefined && window.history.scrollRestoration === "manual") {
       window.history.scrollRestoration = originalScroll;
     }
-    activeWindows.delete(window);
+    activeHistories.delete(window.history);
   };
   const attach = () => {
     if (attached) return;
-    if (activeWindows.has(window)) throw new RouterError("owned-history", "Share the existing router for this window");
+    if (activeHistories.has(window.history)) throw new RouterError("owned-history", "Share the existing router for this window");
     const initial = snapshot("initial");
     const previousState = window.history.state;
     const key = entry() ?? String(entrySequence++);
@@ -262,7 +268,7 @@ export function createRouter<Value = unknown>(window: RouterWindow, options: Rou
       current = Object.freeze({ ...initial, sequence: ++sequence });
       committed = { value: current, state: window.history.state, entry: entry(), position: position() };
       attached = true;
-      activeWindows.set(window, true);
+      activeHistories.set(window.history, () => publish("replace"));
       window.addEventListener("popstate", onHistory);
       window.addEventListener("hashchange", onHistory);
       window.document.addEventListener("click", onClick);

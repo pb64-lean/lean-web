@@ -6,6 +6,7 @@ private structure Counts where
   scopes : Nat := 0
   closed : Nat := 0
   disconnected : Nat := 0
+  policies : Nat := 0
   sessions : Nat := 0
   finished : Nat := 0
   failures : Nat := 0
@@ -15,6 +16,7 @@ private def status (counts : Mutex Counts) : IO String := counts.atomically do
   let value ← get
   return "{\"scopes\":" ++ toString value.scopes ++ ",\"closed\":" ++ toString value.closed ++
     ",\"disconnected\":" ++ toString value.disconnected ++
+    ",\"policies\":" ++ toString value.policies ++
     ",\"sessions\":" ++ toString value.sessions ++ ",\"finished\":" ++ toString value.finished ++
     ",\"failures\":" ++ toString value.failures ++ ",\"websocketFailures\":" ++ toString value.websocketFailures ++ "}"
 
@@ -36,7 +38,8 @@ def main (arguments : List String) : IO Unit := do
           closed := value.closed + 1
           disconnected := value.disconnected + if disconnected then 1 else 0})
       pure ()
-    authenticate := fun _ request => do
+    authenticate := fun scope request => do
+      if request.rawTarget == "/cancel" then scope.close .cancelled
       if request.rawTarget == "/private" then
         unless request.headers.values "cookie" == ["session=fixture"] do return .error (.unauthenticated "Session")
         return .ok {session := some ⟨"fixture", ["echo"], none⟩, credential := .cookie}
@@ -49,6 +52,7 @@ def main (arguments : List String) : IO Unit := do
       headers := [("content-type", "text/html")]
       body := "<!doctype html><title>Native WebSocket</title>".toUTF8})
   let policy : WebSocket.Policy := fun _ _ request => do
+    counts.atomically (modify fun value => {value with policies := value.policies + 1})
     if request.target == "/policy-error" then throw <| IO.userError "WebSocket policy failure"
     if request.target == "/missing-allow" then return .reject {status := 405}
     if request.target == "/slow" then

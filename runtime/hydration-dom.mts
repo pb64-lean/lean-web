@@ -57,15 +57,67 @@ function sameSnapshot(left: ControlSnapshot, right: ControlSnapshot) {
     JSON.stringify(left.domSelection ?? null) === JSON.stringify(right.domSelection ?? null);
 }
 
+function selectedIndices(node: RenderNode) {
+  return [...node.options].flatMap((option, index) => option.selected ? [index] : []);
+}
+
+function sameIndices(left: number[], right: number[]) {
+  return left.length === right.length && left.every((index, i) => index === right[i]);
+}
+
+const allDisabledDefaults = new WeakMap<Document, boolean>();
+
+export function allDisabledDropdownSelectsFirst(doc: Document) {
+  const cached = allDisabledDefaults.get(doc);
+  if (cached !== undefined) return cached;
+  const select = doc.createElementNS(htmlNamespace, "select") as HTMLSelectElement;
+  const option = doc.createElementNS(htmlNamespace, "option") as HTMLOptionElement;
+  option.disabled = true;
+  select.append(option);
+  const first = select.selectedIndex === 0;
+  allDisabledDefaults.set(doc, first);
+  return first;
+}
+
+function editedSelection(view: ViewData, node: RenderNode, indices: number[], tracker: HydrationOptions["tracker"]) {
+  const select = node as unknown as HTMLSelectElement;
+  const options = [...select.options];
+  // The verified selected attributes include the server's projection of scalar and managed values.
+  let defaults = options.flatMap((option, index) => option.defaultSelected ? [index] : []);
+  if (!select.multiple) {
+    if (defaults.length) defaults = defaults.slice(-1);
+    else if (select.size <= 1) {
+      const first = options.findIndex(option => !option.matches(":disabled"));
+      if (first >= 0) defaults = [first];
+      else if (options.length && allDisabledDropdownSelectsFirst(select.ownerDocument)) defaults = [0];
+    }
+  }
+  if (!view.control && Object.hasOwn(view.properties, "selectedIndex")) {
+    // selectedIndex is a live property and may differ from untouched server defaults.
+    const index = Number(view.properties.selectedIndex);
+    const realOptions = options.filter(option => !option.hasAttribute(emptySelectionAttribute));
+    const target = realOptions[index] ? [options.indexOf(realOptions[index])] : [];
+    if (sameIndices(indices, target)) return false;
+    if (tracker?.touched?.(node)) return true;
+  }
+  return !sameIndices(indices, defaults);
+}
+
 export function verifyHydration(host: Element | DocumentFragment, view: ViewData, options: HydrationOptions = {},
   rawValue?: (view: ViewData) => ReturnType<typeof prepareRawHtml> | undefined) {
   const removals: ChildNode[] = [];
   const controls: { view: ViewData; node: Element; snapshot: ControlSnapshot; changed: boolean }[] = [];
-  const nativeControls: { view: ViewData; node: Element; snapshot: ControlSnapshot }[] = [];
+  const nativeControls: { view: ViewData; node: RenderNode; snapshot: ControlSnapshot; indices?: number[] }[] = [];
   const forms: { view: ViewData; node: Element }[] = [];
   const inspected: [Node, Node | null, string | null][] = [];
   const childLists = new Map<Node, Node[]>();
   const attributeLists = new Map<Element, string>();
+  const readControl = (node: Element): ControlSnapshot => {
+    const snapshot = options.tracker ? options.tracker.snapshot(node)
+      : snapshotControl(node, (node.getRootNode() as Document | ShadowRoot).activeElement === node ? "uncertain" : "inactive");
+    return node.localName === "select" && snapshot.composition !== "inactive"
+      ? { ...snapshot, composition: "inactive" } : snapshot;
+  };
   const failure: (code: string, view: ViewData) => never = (code, view) => { throw new HydrationError(code, view.path, view.source); };
   const comment = (cursor: { node: Node | null }, value: string, view: ViewData, remove = false): Comment => {
     const node = cursor.node as Comment | null;
@@ -75,7 +127,7 @@ export function verifyHydration(host: Element | DocumentFragment, view: ViewData
     if (remove) removals.push(node);
     return node;
   };
-  const walk = (view: ViewData, parent: Element | DocumentFragment, cursor: { node: Node | null }, rawText = false, selected?: readonly string[]): Entry => {
+  const walk = (view: ViewData, parent: Element | DocumentFragment, cursor: { node: Node | null }, rawText = false, selected?: ReadonlySet<ViewData>): Entry => {
     if (!childLists.has(parent)) childLists.set(parent, [...parent.childNodes]);
     const entry = { kind: view.kind, view, disposed: false, defaults: Object.create(null), cleanups: [] } as unknown as Entry;
     if (view.kind === "text") {
@@ -168,14 +220,24 @@ export function verifyHydration(host: Element | DocumentFragment, view: ViewData
       if (!editable(view.control) && children.node !== null) failure("extra-child", view);
       if (view.form) forms.push({ view, node });
       if ((editable(view.control) || ["input", "textarea", "select"].includes(view.tag)) && view.namespace === htmlNamespace) {
-        const snapshot = options.tracker ? options.tracker.snapshot(node)
-          : snapshotControl(node, (node.getRootNode() as Document | ShadowRoot).activeElement === node ? "uncertain" : "inactive");
-        const adopted = snapshot;
-        entry.hydrationSnapshot = adopted;
-        nativeControls.push({ view, node, snapshot });
-        if (view.control) controls.push({ view, node, snapshot: adopted, changed: !sameSnapshot(view.control.snapshot, adopted) });
-        else if (options.drafts !== "replace" && ((Object.hasOwn(view.properties, "value") && node.value !== (projection.emptySelection ? "" : String(view.properties.value))) ||
-          (Object.hasOwn(view.properties, "checked") && node.checked !== view.properties.checked))) failure("unhandled-draft", view);
+        const snapshot = readControl(node);
+        entry.hydrationSnapshot = snapshot;
+        const indices = view.tag === "select" ? selectedIndices(node) : undefined;
+        const edited = indices !== undefined && editedSelection(view, node, indices, options.tracker);
+        if (edited && options.drafts !== "replace") entry.adoptedSelection = true;
+        nativeControls.push({ view, node, snapshot, indices });
+        if (view.control) controls.push({ view, node, snapshot, changed: edited || !sameSnapshot(view.control.snapshot, snapshot) });
+        else if (options.drafts !== "replace") {
+          if (Object.hasOwn(view.properties, "value")) {
+            const value = String(view.properties.value);
+            const changed = view.tag === "select"
+              ? snapshot.selectedValues.length !== projection.childSelection?.size ||
+                snapshot.selectedValues.some(selected => selected !== value)
+              : node.value !== value;
+            if (changed) failure("unhandled-draft", view);
+          }
+          if (Object.hasOwn(view.properties, "checked") && node.checked !== view.properties.checked) failure("unhandled-draft", view);
+        }
       }
       return entry;
     }
@@ -207,9 +269,10 @@ export function verifyHydration(host: Element | DocumentFragment, view: ViewData
       for (const [node, attributes] of attributeLists) if (JSON.stringify([...node.attributes].map(attribute =>
         [attribute.namespaceURI, attribute.name, attribute.value])) !== attributes) failure("changed-during-preparation", view);
       for (const control of nativeControls) {
-        const snapshot = options.tracker ? options.tracker.snapshot(control.node)
-          : snapshotControl(control.node, (control.node.getRootNode() as Document | ShadowRoot).activeElement === control.node ? "uncertain" : "inactive");
-        if (!sameSnapshot(control.snapshot, snapshot)) failure("changed-draft-during-preparation", control.view);
+        if (!sameSnapshot(control.snapshot, readControl(control.node)) ||
+            (control.indices && !sameIndices(control.indices, selectedIndices(control.node)))) {
+          failure("changed-draft-during-preparation", control.view);
+        }
       }
     },
   };

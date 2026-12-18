@@ -188,19 +188,19 @@ structure Options where
   onCleanupError : Array IO.Error → IO Unit := fun _ => pure ()
   onFailure : IO.Error → IO Unit := fun _ => pure ()
 
-private def responseHead (response : Web.Server.Response) (limits : Limits := {}) : Except Failure Http.Response.Builder :=
+private def responseHead (response : Web.Server.Response) (limits : Limits) : Except Failure Http.Response.Builder :=
   let policy := Web.Server.Response.policy limits
   -- Response.validate checks application header budgets before adding framework defaults.
   let policy := { policy with headers := { policy.headers with maxCount := none, maxBytes := none } }
   (HttpLean.responseHead response.status response.headers policy).mapError fun _ => .response
 
-private def plain (response : Web.Server.Response) : Async (Http.Response Http.Body.Any) := do
-  let response := match response.validate with | .ok response => response | .error failure => failure.toResponse
-  let head := (responseHead response).toOption.getD (Http.Response.new.status .internalServerError)
+private def failureResponse (limits : Limits) (failure : Failure) : Async (Http.Response Http.Body.Any) := do
+  let response := match failure.toResponse.validate limits with
+    | .ok response => response
+    | .error _ => (Failure.internal.toResponse.validate limits).toOption.getD { status := 500 }
+  let head := (responseHead response limits).toOption.getD (Http.Response.new.status .internalServerError)
   let body ← Http.Body.Full.ofByteArray response.body
   return head.body (Http.Body.Any.ofBody body)
-
-private def failureResponse (failure : Failure) : Async (Http.Response Http.Body.Any) := plain failure.toResponse
 
 private def cancellationReason (scope : Scope) : IO (Option CloseReason) := do
   if let some reason ← scope.reason then return some reason
@@ -354,6 +354,7 @@ structure NativeHandler where
   requests : RequestGroup
 
 private def onRequest (self : NativeHandler) (request : Http.Request Http.Body.Stream) : ContextAsync (Http.Response Http.Body.Any) := do
+  let fail := failureResponse self.options.limits
   let connection ← ContextAsync.getContext
   let scope ← Scope.new connection self.options.onCleanupError
   self.requests.add scope
@@ -375,13 +376,13 @@ private def onRequest (self : NativeHandler) (request : Http.Request Http.Body.S
       let reason ← cancellationReason scope
       scope.close (if failure == .timeout then .timeout
         else if failure == .cancelled then reason.getD .cancelled else .failed)
-      return ← failureResponse failure
-    let some (.ok reply) := result | return ← failureResponse .internal
+      return ← fail failure
+    let some (.ok reply) := result | return ← fail .internal
     let checked := reply.response.validate self.options.limits
-    let .ok checked := checked | scope.close .failed; return ← failureResponse .response
+    let .ok checked := checked | scope.close .failed; return ← fail .response
     if reply.stream.isSome && !checked.body.isEmpty then
       scope.close .failed
-      return ← failureResponse .response
+      return ← fail .response
     let body ← match reply.stream with
       | some body => pure body
       | none => do
@@ -391,8 +392,8 @@ private def onRequest (self : NativeHandler) (request : Http.Request Http.Body.S
       if size > self.options.limits.responseBytes then
         body.close
         scope.close .failed
-        return ← failureResponse .responseLimit
-    let .ok head := responseHead checked self.options.limits | scope.close .failed; return ← failureResponse .response
+        return ← fail .responseLimit
+    let .ok head := responseHead checked self.options.limits | scope.close .failed; return ← fail .response
     let accepted ← phase.atomically do
       if (← get) == .expired then return false
       set Phase.sending
@@ -400,7 +401,7 @@ private def onRequest (self : NativeHandler) (request : Http.Request Http.Body.S
     unless accepted do
       body.close
       scope.close .timeout
-      return ← failureResponse .timeout
+      return ← fail .timeout
     let wrapped ← ScopedBody.new scope body self.options.limits.responseBytes
     return head.body (Http.Body.Any.ofBody wrapped)
   catch error =>
@@ -408,7 +409,7 @@ private def onRequest (self : NativeHandler) (request : Http.Request Http.Body.S
     scope.close (reason.getD .failed)
     if reason.isNone then
       try self.options.onFailure error catch _ => pure ()
-    return ← failureResponse (match reason with
+    return ← fail (match reason with
       | some .timeout => .timeout
       | some .cancelled | some .disconnected | some .shutdown => .cancelled
       | _ => .internal)

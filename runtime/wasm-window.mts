@@ -1,3 +1,5 @@
+import { replaceHistoryUrl } from "./router.mjs";
+
 export const WASM_WINDOW_EXTENSION = "web.window";
 
 interface SubscriptionContext {
@@ -13,9 +15,7 @@ interface WindowLike {
     assign(url: string): void;
     replace(url: string): void;
   };
-  readonly history: {
-    replaceState(data: unknown, unused: string, url?: string | URL | null): void;
-  };
+  readonly history: Pick<History, "state" | "replaceState">;
   readonly document: {
     querySelector(selector: string): Element | null;
   };
@@ -27,6 +27,7 @@ interface WindowLike {
   addEventListener(type: string, listener: () => void): void;
   removeEventListener(type: string, listener: () => void): void;
   requestAnimationFrame?(callback: () => void): number;
+  cancelAnimationFrame?(handle: number): void;
 }
 
 function isSafeNavigationUrl(url: string): boolean {
@@ -43,10 +44,24 @@ function isSafeNavigationUrl(url: string): boolean {
 }
 
 export function createWasmWindow(win: WindowLike = globalThis.window) {
-  const scheduleFrame = (callback: () => void) => {
-    if (typeof win.requestAnimationFrame === "function") win.requestAnimationFrame(callback);
-    else queueMicrotask(callback);
-  };
+  const nextFrame = (signal: AbortSignal) => new Promise<void>((resolve, reject) => {
+    if (!win.requestAnimationFrame) return queueMicrotask(resolve);
+    let frame: number;
+    const abort = () => {
+      win.cancelAnimationFrame?.(frame);
+      reject(signal.reason);
+    };
+    signal.addEventListener("abort", abort, {once: true});
+    try {
+      frame = win.requestAnimationFrame(() => {
+        signal.removeEventListener("abort", abort);
+        resolve();
+      });
+    } catch (error) {
+      signal.removeEventListener("abort", abort);
+      reject(error);
+    }
+  });
 
   const extension = async (payload: string, context: {signal: AbortSignal}): Promise<string> => {
     context.signal.throwIfAborted();
@@ -64,7 +79,7 @@ export function createWasmWindow(win: WindowLike = globalThis.window) {
         if (request[2]) {
           const url = new URL(win.location.href);
           url.hash = next;
-          win.history.replaceState(null, "", url.toString());
+          replaceHistoryUrl(win.history, url);
         } else {
           win.location.hash = next;
         }
@@ -93,20 +108,14 @@ export function createWasmWindow(win: WindowLike = globalThis.window) {
     if (op === "time.timezoneOffsetMinutes" && request.length === 1) {
       return JSON.stringify(new Date().getTimezoneOffset());
     }
-    if (op === "dom.scrollToBottom" && request.length === 2 && typeof request[1] === "string") {
-      const selector = request[1];
-      scheduleFrame(() => {
-        const element = win.document.querySelector(selector);
-        if (element) element.scrollTop = element.scrollHeight;
-      });
-      return "true";
-    }
-    if (op === "dom.focus" && request.length === 2 && typeof request[1] === "string") {
-      const selector = request[1];
-      scheduleFrame(() => {
-        const element = win.document.querySelector(selector) as HTMLElement | null;
-        element?.focus();
-      });
+    if ((op === "dom.scrollToBottom" || op === "dom.focus") && request.length === 2 && typeof request[1] === "string") {
+      await nextFrame(context.signal);
+      context.signal.throwIfAborted();
+      const element = win.document.querySelector(request[1]);
+      if (element) {
+        if (op === "dom.focus") (element as HTMLElement).focus();
+        else element.scrollTop = element.scrollHeight;
+      }
       return "true";
     }
     throw new TypeError(`Unknown browser window operation ${op}`);

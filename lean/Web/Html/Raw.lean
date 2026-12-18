@@ -31,7 +31,7 @@ structure Boundary where
   deriving DecidableEq, Repr
 
 def validHost (name : ElementName) : Bool :=
-  (name.space == .html || name.space == .custom "http://www.w3.org/1999/xhtml") &&
+  name.space.isHtml &&
     ["div", "span", "section", "article", "aside", "header", "footer",
     "main", "nav", "figure", "figcaption", "blockquote", "address", "details", "dialog",
     "p", "pre", "ul", "ol", "li", "dl", "dt", "dd", "table", "thead", "tbody", "tfoot",

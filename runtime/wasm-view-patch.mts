@@ -1,3 +1,4 @@
+import { inputKind } from "./control-state.mjs";
 import type { ControlBinding, FormBinding, HostView } from "./dom-types.mjs";
 
 export type WasmDomPatch =
@@ -45,7 +46,7 @@ export function diffWasmView(before: HostView | undefined, after: HostView): Was
   if (before.kind === "element" && after.kind === "element") {
     if (before.tag !== after.tag || before.namespace !== after.namespace || before.draft !== after.draft ||
         before.control?.identity !== after.control?.identity || before.control?.surface?.kind !== after.control?.surface?.kind ||
-        before.form?.identity !== after.form?.identity) return replace();
+        before.form?.identity !== after.form?.identity || inputKind(before) !== inputKind(after)) return replace();
     let patch: WasmDomPatch = {
       kind: "element",
       children: (after.children ?? []).map((child, index) => diffWasmView(before.children?.[index], child)),

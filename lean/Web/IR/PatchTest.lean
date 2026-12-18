@@ -18,7 +18,27 @@ private def page (label : String) (reversed : Bool) : View String :=
 private def cache : SelectedView (String × Nat) String String :=
   SelectedView.ofProjection Prod.fst (fun value => page value false)
 
+private def replaces {before after : Html.Tree Unit} : Patch Unit before after → Bool
+  | .replace _ => true
+  | _ => false
+
+private def inputTransitions : IO Unit := do
+  let input (type : String) (properties : List Html.Property := []) : View Unit :=
+    .element ⟨.html, "input"⟩ [.text ⟨none, "type"⟩ (some type)] properties [] []
+  let field (draft : Forms.Draft) (child : View Unit) : View Unit :=
+    .control { identity := "field", state := { snapshot := { draft } }, handle := fun _ => none } child
+  let text := field (.text "draft") (input "text")
+  let file := field (.files []) (input "file")
+  assertEqual "text to file replaces the control" (replaces (diff text file)) true
+  assertEqual "file to text replaces the control" (replaces (diff file text)) true
+  assertEqual "checked to text replaces the input" (replaces (diff (input "radio") (input "text"))) true
+  assertEqual "type property overrides the attribute"
+    (replaces (diff (input "text") (input "text" [.customText "type" "FILE"]))) true
+  assertEqual "password reveal retains the control"
+    (replaces (diff (field (.text "draft") (input "password")) text)) false
+
 def run : IO Unit := do
+  inputTransitions
   for budget in [0, 1, 2, 256] do
     let result := (diff (page "old" false) (page "new" true) budget).apply
     assertEqual "replacement and sparse budgets produce the same text" result.textContent "yesBnew!"

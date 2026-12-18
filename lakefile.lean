@@ -7,17 +7,17 @@ package «lean-web» where
   license := "Apache-2.0"
 
 require «http-lean» from git "https://github.com/pb64-lean/http-lean.git" @
-  "83c845e1c5498aeb933f19745b44ed358d1e87ff"
+  "e3e5da90a74cfe741142a93526646bbeaf4916d1"
 require «http2-lean» from git "https://github.com/pb64-lean/http2-lean.git" @
-  "c8d79e622a55e3fdcb30cdd6bff5a264872befb5"
+  "5350b5c1be849925dad797f0bd4966588a3839ed"
 require «lean-process» from git "https://github.com/pb64-lean/lean-process.git" @
-  "a8d51230b6876f1dad046866b284043d1d3d66f2"
+  "4693efbab1ae4c8f4aded81cf591f7c6756b7b45"
 require «lean-wasm» from git "https://github.com/pb64-lean/lean-wasm.git" @
-  "fd233c5e2665f9bf65d08fe5bb362855988ff257"
+  "c3be4a3618ff67ed53f3bcc82c7a83755ed38131"
 require «tls13-lean» from git "https://github.com/pb64-lean/tls13-lean.git" @
-  "a7077f0071de8abedc724d968f60d0c770a4b227"
+  "025ec49c68e3a6ef5f1745d3e3e52258b44a54c7"
 require «ws-lean» from git "https://github.com/pb64-lean/ws-lean.git" @
-  "865fce8812214ccb932351b0debbdff1bdd7d40c"
+  "c848e3c04b9072aeba560b3b2940fdf63f033207"
 
 @[default_target]
 lean_lib Web where
@@ -120,6 +120,7 @@ lean_lib Web where
     .one `Remote.Exports,
     .one `Remote.Provider,
     .one `Render.Types,
+    .one `Render.Native.Raw,
     .one `Render.Serialize,
     .one `Render.Envelope,
     .one `Render.Model,
@@ -376,6 +377,7 @@ lean_lib IntegrationFixture where
     `WasmComputationFixture.Work, `WasmComputationFixture.Main, `WasmIncrementalFixture.Main,
     `WasmEditableFixture.Main, `WasmEditableFixture.Page,
     `WasmResourcesFixture.Main, `WasmResourcesFixture.Page,
+    `WasmForeignFixture.Main, `WasmForeignFixture.Page,
     `WasmFilesFixture.Main, `WasmFilesFixture.Page,
     `WasmEffectsFixture.Main, `WasmEffectsFixture.Page, `WasmImmediateFixture.Main, `WasmImmediateFixture.Page,
     `WasmRetentionFixture.Main, `WasmRetentionFixture.Page,
@@ -395,6 +397,7 @@ lean_lib IntegrationFixture where
     .one `WasmComputationFixture.Work, .one `WasmComputationFixture.Main, .one `WasmIncrementalFixture.Main,
     .one `WasmEditableFixture.Main, .one `WasmEditableFixture.Page,
     .one `WasmResourcesFixture.Main, .one `WasmResourcesFixture.Page,
+    .one `WasmForeignFixture.Main, .one `WasmForeignFixture.Page,
     .one `WasmFilesFixture.Main, .one `WasmFilesFixture.Page,
     .one `WasmEffectsFixture.Main, .one `WasmEffectsFixture.Page, .one `WasmImmediateFixture.Main, .one `WasmImmediateFixture.Page,
     .one `WasmRetentionFixture.Main, .one `WasmRetentionFixture.Page,
@@ -483,9 +486,50 @@ lean_exe full_stack_fixture_server where
   srcDir := "integration"
   root := `FullStackFixture.Main
 
+target htmlFragment pkg : System.FilePath := do
+  let lib := pkg.staticLibDir / nameToStaticLib "html_fragment"
+  let fragment := pkg.dir / "lean/Web/Render/Native/fragment.c"
+  let work := pkg.buildDir / "lexbor"
+  let archive := work / "lexbor-3.0.0.tar.gz"
+  let digest := "eafaa79ef9871f0bbb1978eda8677d184f7ecdcaa203d7cd25b3f86e32c014c2"
+  let port := if System.Platform.isWindows then "windows_nt" else "posix"
+  let dirs := #["core", "dom", "html", "ns", "tag", s!"ports/{port}/lexbor/core"]
+  Job.async do
+    let lean ← getLeanInstall
+    let source := work / "lexbor-3.0.0" / "source"
+    let flags := #["-O2", "-fPIC", "-DLEXBOR_STATIC", "-I", source.toString, "-I", lean.includeDir.toString]
+    let fragmentFlags := #["-std=c17", "-Wall", "-Wextra", "-Werror"]
+    addLeanTrace
+    addPlatformTrace
+    addPureTrace (digest, dirs, flags, fragmentFlags) "Lexbor"
+    addTrace (← computeTrace (TextFilePath.mk fragment))
+    buildFileUnlessUpToDate' lib do
+      unless ← archive.pathExists do
+        download "https://github.com/lexbor/lexbor/archive/refs/tags/v3.0.0.tar.gz" archive
+      let hash ← captureProc { cmd := "sha256sum", args := #[archive.toString] }
+      unless hash.startsWith (digest ++ " ") do
+        IO.FS.removeFile archive
+        error "Lexbor SHA-256 mismatch"
+      if ← source.pathExists then IO.FS.removeDirAll source
+      untar archive work
+      let mut files := #[fragment]
+      for dir in dirs do
+        let paths ← (source / "lexbor" / dir).walkDir
+        files := files ++ (paths.filter (·.extension == some "c")).qsort (·.toString < ·.toString)
+      let mut objects := #[]
+      for file in files do
+        let obj := work / "obj" / s!"{objects.size}.o"
+        let args := if file == fragment then flags ++ fragmentFlags else flags
+        compileO obj file (lean.ccFlags ++ args) lean.cc
+        objects := objects.push obj
+      compileStaticLib lib objects lean.ar
+    return lib
+
 lean_exe raw_fixture_native where
   srcDir := "integration"
   root := `RawHtmlFixture.Native
+  moreLinkObjs := #[htmlFragment]
+  moreLinkArgs := #["-lm"]
 
 lean_exe worker_fixture_native where
   srcDir := "integration"

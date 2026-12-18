@@ -10,6 +10,7 @@ export type Counts = {
   scopes: number;
   closed: number;
   disconnected: number;
+  policies: number;
   sessions: number;
   finished: number;
   failures: number;

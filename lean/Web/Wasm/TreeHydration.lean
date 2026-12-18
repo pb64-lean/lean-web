@@ -163,6 +163,6 @@ def Settings.body (settings : Settings family root) (runtime : TreeRuntime famil
   let envelope ← settings.envelope runtime
   let value := (Render.Envelope.codec settings.propsCodec valueCodec).encode envelope
   let _ ← Codec.serialize value settings.limits true |>.mapError reprStr
-  pure (.hydrated settings.identity (runtime.tree.rendered.map fun _ => ()) value settings.rootAttributes)
+  pure (.hydrated settings.identity (runtime.tree.rendered.map fun _ => ()) value settings.rootAttributes settings.limits)
 
 end Web.Wasm.TreeHydration

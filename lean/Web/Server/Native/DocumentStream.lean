@@ -163,7 +163,7 @@ def write (request : Scope) (prepared : Prepared ContextAsync effects)
   try
     write prepared.opening
     let initial ← (renderContent root prepared options prepared.options.maxDepth
-      {parent := ⟨.html, "body"⟩, ancestors := ["html"]} [] prepared.body).run {} |>.run
+      {parent := ⟨.html, "body"⟩, ancestors := [(.html, "html")]} [] prepared.body).run {} |>.run
     let (opening, initial) ← IO.ofExcept (initial.mapError (fun error => "WEB_RENDER_" ++ error.code))
     write opening
     let mut state := initial

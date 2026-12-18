@@ -142,7 +142,7 @@ def validate : Html Msg → List ValidationError
   | .form binding content =>
       let errors := match content with
         | .element name _ _ _ _ =>
-            if name.space == .html && name.localName == "form" then []
+            if name.space.isHtml && name.localName == "form" then []
             else [⟨[], .invalidForm binding.identity⟩]
         | _ => [⟨[], .invalidForm binding.identity⟩]
       errors ++ prependPath binding.identity (validate content)

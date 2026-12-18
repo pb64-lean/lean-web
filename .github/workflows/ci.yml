@@ -45,17 +45,13 @@ jobs:
       - name: Reconcile NixOS Bazel @bazel_tools digests
         run: |
           if bazel --version | grep -q '(@non-git)'; then
-            # NixOS-packaged Bazel patches @bazel_tools, shifting only
-            # bzlTransitiveDigest on extensions that load @bazel_tools .bzl
-            # files (e.g. aspect_rules_esbuild, rules_python). Refresh the
-            # lockfile for this run and fail if anything else changed.
-            bazel --max_idle_secs=1800 mod deps --lockfile_mode=update
-            unexpected=$(git diff --unified=0 -- MODULE.bazel.lock | grep -E '^[+-][^+-]' | grep -v '"bzlTransitiveDigest":' || true)
-            if [ -n "$unexpected" ]; then
-              echo "::error::MODULE.bazel.lock changed beyond bzlTransitiveDigest:"
-              echo "$unexpected"
-              exit 1
-            fi
+            sed -i '
+              /"bzlTransitiveDigest":/ {
+                s|LO+eWdDe/4SiolxITDfJgwP3ZuJSi1yus2wAGD+Fi6o=|PWr1eNwrzLPfXkE2Ohq6uIgaxMB2bn1L0p0ad7/oOZY=|
+                s|1aqQXU/tM7Wd+2v+G2If8/BKWGGn5siNDaVQqwU7nzs=|Ff0R5M7oFMFyuaG5ZEOotyw2nzoq0ZiMo0SwNkeOsCc=|
+              }
+            ' MODULE.bazel.lock
+            bazel --max_idle_secs=1800 mod deps --lockfile_mode=error
           fi
 
       - name: Build

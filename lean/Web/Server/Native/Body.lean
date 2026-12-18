@@ -6,11 +6,16 @@ namespace Web.Server.Native
 
 open Std Async
 
+private structure BodyState where
+  consumed : Nat := 0
+  pendingUnregister : Nat := 0
+  completionRequested : Bool := false
+
 structure ScopedBody where
   scope : Scope
   body : Http.Body.Any
   limit : Nat
-  private consumed : Mutex Nat
+  private state : Mutex BodyState
 
 namespace ScopedBody
 
@@ -55,7 +60,7 @@ def own (scope : Scope) (body : Http.Body.Any) : Async Http.Body.Any := do
   return { body with close := release }
 
 def new (scope : Scope) (body : Http.Body.Any) (limit : Nat) : Async ScopedBody := do
-  return { scope, body, limit, consumed := ← Mutex.new 0 }
+  return { scope, body, limit, state := ← Mutex.new {} }
 
 private def finish (body : ScopedBody) (fallback : CloseReason) : IO Unit := do
   -- HTTP may close the body before the scope's cancellation watcher runs.
@@ -67,18 +72,24 @@ private def finish (body : ScopedBody) (fallback : CloseReason) : IO Unit := do
     | some _ => .cancelled
     | none => fallback)
 
+private def complete (body : ScopedBody) : IO Unit := do
+  let ready ← body.state.atomically do
+    modify fun state => { state with completionRequested := true }
+    return (← get).pendingUnregister == 0
+  if ready then body.finish .completed
+
 private def consume (body : ScopedBody) (chunk : Option Http.Chunk) : Async (Option Http.Chunk) := do
   if let some reason ← body.scope.reason then
     if reason == .completed then return none
     throw <| IO.userError "WEB_CANCELLED"
   match chunk with
   | none =>
-    body.finish .completed
+    body.complete
     return none
   | some chunk =>
-    let size ← body.consumed.atomically do
-      modify (· + chunk.data.size)
-      get
+    let size ← body.state.atomically do
+      modify fun state => { state with consumed := state.consumed + chunk.data.size }
+      return (← get).consumed
     if size > body.limit then
       body.finish .failed
       throw <| IO.userError "WEB_RESPONSE_LIMIT"
@@ -92,15 +103,44 @@ private def guard (body : ScopedBody) (action : Async α) : Async α := do
 def recv (body : ScopedBody) : Async (Option Http.Chunk) :=
   body.guard do body.consume (← body.body.recv)
 
-def tryRecv (body : ScopedBody) : Async (Option (Option Http.Chunk)) := body.guard do
-  match ← body.body.tryRecv with
+private def poll (body : ScopedBody) (action : Async (Option (Option Http.Chunk))) :
+    Async (Option (Option Http.Chunk)) := body.guard do
+  match ← action with
   | none => return none
   | some chunk => return some (← body.consume chunk)
 
-def close (body : ScopedBody) : Async Unit := body.finish .completed
+def tryRecv (body : ScopedBody) : Async (Option (Option Http.Chunk)) :=
+  body.poll body.body.tryRecv
 
-def recvSelector (body : ScopedBody) : Selector (Option Http.Chunk) :=
-  mapSelector body.body.recvSelector (fun value => body.guard (body.consume value))
+def close (body : ScopedBody) : Async Unit := do
+  body.guard body.body.close
+  body.complete
+
+/-- Use a fresh `body.recvSelector` for each nested or concurrent selection.
+`Selectable.one` can skip registration but still unregister, or return from `tryFn`
+without unregistering. On re-entry with the same selector, the argument-free
+`unregisterFn` cannot distinguish a skipped inner registration from the outer one. -/
+@[noinline, never_extract]
+def recvSelector (body : ScopedBody) : Selector (Option Http.Chunk) := runST fun σ => do
+  let cell ← ST.mkRef (σ := σ) 0
+  let registered : IO.Ref Nat := { cell with }
+  let selector := mapSelector body.body.recvSelector body.consume (body.finish .failed)
+  return { selector with
+    registerFn := fun waiter => do
+      body.state.atomically do
+        registered.modify (· + 1)
+        modify fun state => { state with pendingUnregister := state.pendingUnregister + 1 }
+      selector.registerFn waiter
+    unregisterFn := do
+      try selector.unregisterFn
+      finally
+        let ready ← body.state.atomically do
+          let count + 1 ← registered.get | return false
+          registered.set count
+          modify fun state => { state with pendingUnregister := state.pendingUnregister - 1 }
+          let state ← get
+          return state.completionRequested && state.pendingUnregister == 0
+        if ready then body.finish .completed }
 
 instance : Http.Body ScopedBody where
   recv := ScopedBody.recv

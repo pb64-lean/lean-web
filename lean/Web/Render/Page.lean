@@ -233,7 +233,7 @@ inductive BodyItem where
   | moduleScript (script : ModuleScript)
   | classicScript (script : ClassicScript)
   | hydrated (identity : Identity) (view : Html Unit) (envelope : Codec.Value)
-      (attributes : List Html.Attribute := [])
+      (attributes : List Html.Attribute := []) (limits : Codec.Limits := {})
   | entry
 
 inductive Content (m : Type → Type) (effects : EffectSig := .empty) where
@@ -415,7 +415,7 @@ private def headHtmlAllowedCore (fuel : Nat) (content : Html Empty) : Bool :=
   | 0 => false
   | fuel + 1 => match content with
       | .element name _ _ _ _ =>
-          name.space == .html && ["link", "meta", "style", "template", "noscript"].contains name.localName
+          isHtmlNamespace name.space && ["link", "meta", "style", "template", "noscript"].contains name.localName
       | .fragment children => children.all (headHtmlAllowedCore fuel)
       | .keyed _ children => children.all fun child => headHtmlAllowedCore fuel child.2
       | .conditional _ _ whenTrue whenFalse =>
@@ -438,7 +438,7 @@ private def renderHead (options : Options) : HeadItem → Except Diagnostic Stri
   | .dataScript script => renderDataScript script
   | .html content => do
       unless headHtmlAllowed content do throw (issue "document-head-html")
-      staticHtml content options { parent := ⟨.html, "head"⟩, ancestors := ["html"] }
+      staticHtml content options { parent := ⟨.html, "head"⟩, ancestors := [(.html, "html")] }
 
 private def checked [Monad m] [MonadExceptOf Diagnostic m] (value : Except Diagnostic α) : m α :=
   match value with | .ok value => pure value | .error error => throw error
@@ -449,7 +449,7 @@ def BodyItem.writeTo [Monad m] [MonadExceptOf Diagnostic m] (options : Options)
       let content ← checked <| staticHtmlChunks content options context
       content.writeTo emit
   | .mount root => do
-      if root.element.space != .html || root.id.isEmpty ||
+      if !isHtmlNamespace root.element.space || root.id.isEmpty ||
           root.id.toList.any (fun character => character.toNat ≤ 32 || character.toNat == 127) ||
           voidElements.contains root.element.localName then
         throw (issue "document-mount")
@@ -459,7 +459,7 @@ def BodyItem.writeTo [Monad m] [MonadExceptOf Diagnostic m] (options : Options)
       content.writeTo emit
   | .moduleScript script => do emit (← checked (renderModuleScript script))
   | .classicScript script => do emit (← checked (renderClassicScript script))
-  | .hydrated identity view envelope attributes => do
+  | .hydrated identity view envelope attributes limits => do
       if attributes.any (fun attr => match attr with
           | .text name _ | .boolean name _ =>
             ["id", "data-web-root", "data-web-build", "data-web-abi", "data-web-protocol",
@@ -467,12 +467,8 @@ def BodyItem.writeTo [Monad m] [MonadExceptOf Diagnostic m] (options : Options)
         throw (issue "document-hydration-attributes")
       let _ ← checked <| staticHtmlChunks (Msg := Empty) (.element ⟨.html, "div"⟩ [] [] [] []) options context
       let extra ← checked <| staticAttributes ⟨.html, "div"⟩ attributes context
-      let content ← checked <| htmlChunks view options {
-        parent := ⟨.html, "div"⟩
-        ancestors := context.parent.localName :: context.ancestors
-        path := context.path
-      }
-      let data ← checked <| match Codec.serialize envelope {} true with
+      let content ← checked <| htmlChunks view options (context.descend ⟨.html, "div"⟩ attributes)
+      let data ← checked <| match Codec.serialize envelope limits true with
         | .ok value => pure value
         | .error _ => throw (issue "document-hydration")
       emit ("<div" ++ rootAttributes identity ++ extra ++ ">")
@@ -534,7 +530,7 @@ private def prepareCore (page : DocumentHead) (body : Content m effects)
     (.text ⟨none, "lang"⟩ (some page.language) :: page.htmlAttributes)
     { parent := ⟨.html, "html"⟩ }
   let bodyAttributes ← staticAttributes ⟨.html, "body"⟩ page.bodyAttributes
-    { parent := ⟨.html, "html"⟩, ancestors := ["html"] }
+    { parent := ⟨.html, "html"⟩, ancestors := [(.html, "html")] }
   let opening := "<!doctype html>\n<html" ++ htmlAttributes ++ "><head>" ++
     "<meta charset=\"utf-8\">" ++ String.join metadata ++ "<title>" ++
     escapeText page.title ++ "</title>" ++ String.join head ++ "</head><body" ++ bodyAttributes ++ ">"
@@ -549,20 +545,21 @@ def Stream.prepare (page : Stream m effects) (options : Options := {}) : Except 
 def Content.containerParts (name : Html.ElementName) (attributes : List Html.Attribute)
     (properties : List Html.Property) (options : Options) (context : Context) :
     Except Diagnostic (String × String × Context) := do
-  if name.space == .html && (voidElements.contains name.localName || textElements.contains name.localName ||
+  let isHtml := isHtmlNamespace name.space
+  if isHtml && (voidElements.contains name.localName || textElements.contains name.localName ||
       ["script", "plaintext", "template"].contains name.localName) then
     throw ⟨"document-stream-container", context.path, context.source⟩
-  if name.space == .html && name.localName == "select" && properties.any (fun property =>
-      match property with | .value _ => true | _ => false) then
+  if isHtml && name.localName == "select" &&
+      (attributes.any (fun
+        | .text field (some _) | .boolean field true => field == ⟨none, "value"⟩
+        | _ => false) || properties.any (fun | .value _ => true | _ => false)) then
     throw ⟨"document-stream-container", context.path, context.source⟩
   let empty ← staticHtml (Msg := Empty) (.element name attributes properties [] []) options context
   let closing := "</" ++ name.localName ++ ">"
   unless empty.endsWith closing do throw ⟨"document-stream-container", context.path, context.source⟩
   let opening := (empty.dropEnd closing.length).toString ++
-    (if name.space == .html && name.localName == "pre" then "\n" else "")
-  return (opening, closing, {
-    parent := name, ancestors := context.parent.localName :: context.ancestors,
-    path := context.path, source := context.source })
+    (if isHtml && name.localName == "pre" then "\n" else "")
+  return (opening, closing, context.descend name attributes)
 
 def Content.runTask [Monad m] [MonadExceptOf Diagnostic m]
     (interpreter : Option ((op : effects.Operation) → m (effects.Outcome op)))
@@ -626,7 +623,7 @@ def Prepared.writeTo [Monad m] (page : Prepared m effects) (emit : String → m 
           (load.bind fun content => .pure (liftContent fuel content)) (fun error => liftContent fuel (failed error))
     writeContent page.options page.entryScript page.template write
       (page.interpreter.map fun handle op => liftM (handle op)) page.options.maxDepth
-      { parent := ⟨.html, "body"⟩, ancestors := ["html"] } (liftContent page.options.maxDepth page.body)
+      { parent := ⟨.html, "body"⟩, ancestors := [(.html, "html")] } (liftContent page.options.maxDepth page.body)
     write "</body></html>\n"
 
 def Stream.writeTo [Monad m] (page : Stream m effects) (emit : String → m Unit) (options : Options := {}) :
@@ -653,7 +650,7 @@ def renderTemplate (page : Web.Render.Document) (options : Options := {}) : Exce
   if (page.head.filter fun item => match item with | .styles => true | _ => false).length != 1 then
     throw (issue "document-styles-slot")
   let roots := page.body.filterMap fun item => match item with
-    | .mount root => some root.id | .hydrated identity _ _ _ => some identity.root | _ => none
+    | .mount root => some root.id | .hydrated identity _ _ _ _ => some identity.root | _ => none
   if roots.isEmpty then throw (issue "document-mount-slot")
   if (Html.firstDuplicate roots).isSome then throw (issue "document-root-id")
   if (page.body.filter fun item => match item with | .entry => true | _ => false).length != 1 then

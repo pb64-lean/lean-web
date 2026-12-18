@@ -36,7 +36,7 @@ def Settings.body (settings : Settings Props State Snapshot)
   }
   let value := (Render.Envelope.codec settings.propsCodec settings.snapshotCodec).encode envelope
   let _ ← (Codec.serialize value settings.limits true).mapError reprStr
-  return .hydrated settings.identity (view.map fun _ => ()) value settings.rootAttributes
+  return .hydrated settings.identity (view.map fun _ => ()) value settings.rootAttributes settings.limits
 
 def Settings.deferred [Monad m] (settings : Settings Props State Snapshot)
     (component : Component effects Props State Msg Output (Html Msg))

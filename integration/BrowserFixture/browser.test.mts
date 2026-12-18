@@ -8,6 +8,7 @@ import type {} from "./bundle.mjs";
 
 declare global {
   var retainedInput: HTMLInputElement;
+  var clickSubmit: (selector: string) => Promise<void>;
 }
 
 const tools = await browserTools();
@@ -85,8 +86,10 @@ for (const engine of ["chromium", "firefox", "webkit"] as const) {
     t.after(() => browser.close());
     const page = await browser.newPage();
     await page.goto(server.url + "/integration/BrowserFixture/dom.html");
-    const cases = await page.evaluate(async path => (await import(path)).runDomTests(), "./dom-tests.mjs");
+    await page.exposeFunction("clickSubmit", (selector: string) => page.locator(selector).click());
+    const cases = await page.evaluate(async path => (await import(path)).runDomTests(clickSubmit), "./dom-tests.mjs");
     assert.ok(cases.length > 0);
+    assert.ok(cases.includes("trusted submit click"));
     cases.push(...await page.evaluate(async path => (await import(path)).runMountTests(), "./mount-tests.mjs"));
     console.log(`${engine} ${browser.version()}: ${cases.join(", ")}`);
   });

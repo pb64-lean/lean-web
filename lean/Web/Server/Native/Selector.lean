@@ -4,24 +4,31 @@ namespace Web.Server.Native
 
 open Std Async
 
-def mapSelector (source : Selector α) (transform : α → Async β) : Selector β where
-  tryFn := do
+private def guardSelector (onError : IO Unit) (action : Async α) : Async α := do
+  try action catch error =>
+    onError
+    throw error
+
+def mapSelector (source : Selector α) (transform : α → Async β)
+    (onError : IO Unit := pure ()) : Selector β where
+  tryFn := guardSelector onError do
     match ← source.tryFn with
     | none => return none
     | some value => return some (← transform value)
   registerFn waiter := do
     let promise ← IO.Promise.new
-    source.registerFn (waiter.withPromise promise)
+    guardSelector onError (source.registerFn (waiter.withPromise promise))
     discard <| IO.bindTask (t := promise.result?) fun result => do
       let action : Async Unit := do
         match result with
         | none => pure ()
-        | some (.error error) => waiter.promise.resolve (.error error)
-        | some (.ok value) =>
-          try waiter.promise.resolve (.ok (← transform value))
+        | some outcome =>
+          try
+            let value ← guardSelector onError do transform (← IO.ofExcept outcome)
+            waiter.promise.resolve (.ok value)
           catch error => waiter.promise.resolve (.error error)
       action.toBaseIO
-  unregisterFn := source.unregisterFn
+  unregisterFn := guardSelector onError source.unregisterFn
 
 def taskSelector (task : Task (Except IO.Error α)) : Selector α where
   tryFn := do

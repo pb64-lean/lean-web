@@ -195,6 +195,21 @@ test("server shutdown cancels a blocked WebSocket receive and waits for session 
   } finally {client.socket.destroy();}
 });
 
+test("authentication that closes the scope cannot start a WebSocket policy", {timeout: 10000}, async () => {
+  const server = await start();
+  const client = await connect(server.port);
+  try {
+    client.socket.write(opening(server.port, "/cancel"));
+    await client.eof();
+  } finally {
+    client.socket.destroy();
+    const counts = await server.stop();
+    assert.equal(counts.scopes, 1);
+    assert.equal(counts.policies, 0);
+    assert.equal(counts.sessions, 0);
+  }
+});
+
 test("WebSocket opening deadline retires a slow policy without starting a session", {timeout: 10000}, async () => {
   const server = await start();
   const client = await connect(server.port);

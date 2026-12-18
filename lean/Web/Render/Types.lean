@@ -19,7 +19,8 @@ structure Options where
 
 structure Context where
   parent : Html.ElementName := ⟨.html, "div"⟩
-  ancestors : List String := []
+  ancestors : List (Html.Namespace × String) := []
+  parentAttributes : List Html.Attribute := []
   path : List String := []
   source : Option Html.SourceLocation := none
 

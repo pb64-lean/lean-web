@@ -3,6 +3,19 @@ import Html.Raw
 
 namespace Web.Html
 
+def inputKind (attributes : List Attribute) (properties : List Property) : Forms.DraftCapability :=
+  let typeAttr := attributes.findSome? fun
+    | .text ⟨none, name⟩ value => if name.toLower == "type" then value else none
+    | _ => none
+  let type := properties.foldl (fun current property => match property with
+    | .customText "type" value => value
+    | .customBoolean "type" _ | .customInteger "type" _ => "text"
+    | _ => current) (typeAttr.getD "text")
+  match type.toLower with
+  | "file" => .files
+  | "checkbox" | "radio" => .checked
+  | _ => .text
+
 inductive ControlSurface where
   | native
   | plainEditable
@@ -11,7 +24,7 @@ inductive ControlSurface where
 
 def ControlSurface.validHost (surface : ControlSurface) (host : ElementName) : Bool :=
   match surface with
-  | .native => host.space == .html && ["input", "textarea", "select"].contains host.localName
+  | .native => host.space.isHtml && ["input", "textarea", "select"].contains host.localName
   | .plainEditable => Raw.validHost host
   | .richEditable policy => Raw.validHost host && match policy with
     | .deliberatelyTrusted => true

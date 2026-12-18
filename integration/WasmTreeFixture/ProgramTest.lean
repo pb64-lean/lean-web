@@ -73,6 +73,15 @@ def main : IO Unit := do
   ensure (match prepareTreeInput program 64 runtime.owners runtime.tree invalid.input with
     | .error (.invalidForm _ _) => true
     | _ => false) "Unknown contributors must be rejected"
+  let large := String.ofList (List.replicate 270000 'x')
+  let settings : Wasm.TreeHydration.Settings family .app := { hydration with
+    limits.maxStringBytes := 300000
+    propsCodec := Codec.transform Codec.string (fun _ => large) (fun _ => .ok ()) }
+  let item ← checked (settings.body updated)
+  let page : Render.Document := { title := "Tree", body := [item] }
+  ensure ((← checked page.render).contains large) "Tree hydration lost its configured string limit"
+  ensure (failed ({ settings with limits.maxStringBytes := 269999 }.body updated))
+    "Tree hydration accepted an oversized string"
   let source ← checked (hydration.encode updated)
   let restored ← checked (hydration.initialize program 64 71 100 () (some source))
   ensure (draft (← child restored "a") == "A" && draft (← child restored "b") == "B")

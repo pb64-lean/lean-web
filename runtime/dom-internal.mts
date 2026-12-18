@@ -12,7 +12,7 @@ export interface ViewData {
   identity: string;
   tag: string;
   namespace: string;
-  attributes: readonly { name: string; value: string | null; namespace: string | null }[];
+  attributes: readonly { name: string; value: string; namespace: string | null }[];
   properties: { readonly [name: string]: Scalar };
   owner?: Owner;
   events: readonly (EventBinding & { policy: NonNullable<EventBinding["policy"]> })[];
@@ -39,7 +39,7 @@ export interface ViewData {
 export type RenderNode = Element & Pick<HTMLInputElement,
   "value" | "checked" | "type" | "files" | "name" | "form" | "selectionStart" | "selectionEnd" | "selectionDirection" |
   "setSelectionRange" | "focus" | "blur" | "formAction" | "formMethod" | "formEnctype" | "formTarget" | "formNoValidate">
-  & Pick<HTMLSelectElement, "options" | "selectedOptions">
+  & Pick<HTMLSelectElement, "options" | "selectedOptions" | "selectedIndex">
   & Pick<HTMLFormElement, "action" | "method" | "enctype" | "target" | "noValidate">
   & { selected: boolean; data: string };
 export type ParentNode = (Element | DocumentFragment) & { moveBefore(node: Node, child: Node | null): void };
@@ -49,6 +49,7 @@ export type BrowserEvent = Event & Partial<Pick<InputEvent, "inputType" | "data"
 export interface Draft {
   id: number;
   entry: Entry;
+  dirty: boolean;
   composing: boolean;
   revision: bigint;
   value: string;
@@ -101,6 +102,7 @@ export interface Entry {
   parent?: Node;
   emptyBefore?: Node | null;
   hydrationSnapshot?: ControlSnapshot;
+  adoptedSelection?: boolean;
   controlDefaults?: ControlDefaults;
   resetEmptySelection?: boolean;
 }

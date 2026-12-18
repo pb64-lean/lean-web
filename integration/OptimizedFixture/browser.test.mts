@@ -58,6 +58,10 @@ for (const engine of ["chromium", "firefox", "webkit"] as const) {
         } finally { renderer.dispose(); }
       }), true);
       await page.evaluate(() => fixture.rendererChecks());
+      await page.evaluate(async path => {
+        const {testCompiledInputs} = await import(path);
+        testCompiledInputs(fixture.api, fixture.bridge);
+      }, "../../runtime/dom.test.mjs");
       assert.deepEqual(await page.evaluate(() => fixture.semanticChecks()), ["control:new", "form:new"]);
       assert.deepEqual(await page.evaluate(() => fixture.errors), []);
       assert.deepEqual(failures, []);

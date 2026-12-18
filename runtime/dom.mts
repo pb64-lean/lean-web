@@ -1,8 +1,8 @@
 import {editable, editableMode, editableValue, domSelection, validDomSelection, copyDomSelection, restoreDomSelection} from "./editable.mjs";
 import { eventReads, snapshotBrowserEvent, snapshotFiles, type EventSnapshotOptions } from "./event-snapshot.mjs";
-import { controlAttribute, controlChildren, initialControlDefaults, restoreControl, selectedValues as selectedControlValues, selectValues } from "./control-state.mjs";
+import { asciiLower, controlAttribute, controlChildren, htmlNamespace, initialControlDefaults, inputKind, restoreControl, selectDefaultValue, selectedValues as selectedControlValues, selectValues } from "./control-state.mjs";
 import { initiateImmediate, immediateError } from "./immediate.mjs";
-import { verifyHydration, hydrationPaths, HydrationError } from "./hydration-dom.mjs";
+import { allDisabledDropdownSelectsFirst, verifyHydration, hydrationPaths, HydrationError } from "./hydration-dom.mjs";
 import { rawHostSupported, rawSource, prepareRawHtml, rawHtmlMatches } from "./raw-html.mjs";
 import type { Owner, Outcome } from "./effects.mjs";
 import type { SchedulerContext } from "./scheduler.mjs";
@@ -12,7 +12,7 @@ export type * from "./dom-types.mjs";
 
 
 const namespaces = Object.freeze({
-  html: "http://www.w3.org/1999/xhtml",
+  html: htmlNamespace,
   svg: "http://www.w3.org/2000/svg",
   mathml: "http://www.w3.org/1998/Math/MathML",
 });
@@ -20,9 +20,34 @@ const owners = new WeakMap<Node, object>();
 const own = (value: unknown, key: PropertyKey) => Object.prototype.hasOwnProperty.call(value, key);
 const freeze = Object.freeze;
 const ns = (value = "html") => namespaces[value as keyof typeof namespaces] ?? value;
+const htmlTag = (node: Element | null | undefined) => node?.namespaceURI === htmlNamespace ? node.localName : undefined;
 const textSelectionTypes = new Set(["text", "search", "url", "tel", "password"]);
+const reflectedValueTypes = new Set(["checkbox", "radio", "hidden", "submit", "image", "reset", "button"]);
+const nonComposingTypes = new Set([...reflectedValueTypes, "file", "date", "month", "week", "time", "datetime-local", "range", "color"]);
+const hasSeparateValue = (type: string) => type !== "file" && !reflectedValueTypes.has(type);
+const inputDefaultValue = (view: ViewData) => own(view.properties, "defaultValue")
+  ? String(view.properties.defaultValue) : controlAttribute(view, "value");
 const urlNames = new Set(["href", "src", "action", "formaction", "poster", "cite", "background", "longdesc", "manifest", "profile", "data", "codebase", "classid"]);
 const urlProtocols = new Set(["http:", "https:", "mailto:", "tel:"]);
+
+const propertyNames = new Map([["className", "class"], ["htmlFor", "for"], ["defaultValue", "value"],
+  ["defaultChecked", "checked"], ["defaultSelected", "selected"]]);
+const propertyAttribute = (name: string) => propertyNames.get(name) ?? asciiLower(name);
+const inputModeNames = ["name", "form", "type"];
+const rangeLimits = ["min", "max", "step"];
+const isControlMode = (tag: string | undefined, name: string) => tag === "input" ? inputModeNames.includes(name) || rangeLimits.includes(name)
+  : tag === "select" && (name === "multiple" || name === "size");
+const textFields = ["name", "disabled", "required", "maxLength", "minLength", "readOnly"];
+const reflected = new Map([
+  ["input", [...textFields, "value", "checked", "defaultValue", "defaultChecked", "size", "multiple"]],
+  ["textarea", textFields], ["select", ["name", "disabled", "required"]],
+  ["option", ["value", "defaultSelected", "disabled"]], ["button", ["name", "disabled", "type"]],
+]);
+
+function canCompose(node: RenderNode) {
+  const tag = htmlTag(node);
+  return tag === "input" ? !nonComposingTypes.has(node.type) : tag !== "select";
+}
 
 export function formOwnerKey(owner: Owner | null | undefined): string | undefined {
   return owner ? `${owner.session}:${owner.generation}` : undefined;
@@ -67,10 +92,11 @@ function mapSrcsetUrls(value: string, transform: (url: string) => string): strin
 
 export function controlCapabilities(input: Element | null | undefined): ControlCapabilities {
   const node = input as RenderNode | null | undefined;
-  if (node && editableMode(node)) return freeze({selection: "none", draft: editableMode(node) === "rich" ? "markup" : "text"});
-  if (node?.localName === "textarea" && node.namespaceURI === namespaces.html) return freeze({ selection: "utf16", draft: "text" });
-  if (node?.localName === "select" && node.namespaceURI === namespaces.html) return freeze({ selection: "none", draft: "options" });
-  if (node?.localName !== "input" || node.namespaceURI !== namespaces.html) return freeze({ selection: "none", draft: "none" });
+  if (node?.namespaceURI !== htmlNamespace) return freeze({ selection: "none", draft: "none" });
+  if (editableMode(node)) return freeze({selection: "none", draft: editableMode(node) === "rich" ? "markup" : "text"});
+  if (node.localName === "textarea") return freeze({ selection: "utf16", draft: "text" });
+  if (node.localName === "select") return freeze({ selection: "none", draft: "options" });
+  if (node.localName !== "input") return freeze({ selection: "none", draft: "none" });
   const type = node.type;
   return freeze({
     selection: textSelectionTypes.has(type) ? "utf16" : "none",
@@ -124,41 +150,69 @@ export function snapshotEvent(event: BrowserEvent, options: EventSnapshotOptions
 export function snapshotControl(input: Element, composition: Composition = "inactive", options: EventSnapshotOptions = {}): ControlSnapshot {
   const node = input as RenderNode;
   const capabilities = controlCapabilities(node);
+  const select = htmlTag(node) === "select";
   return freeze({
     kind: capabilities.draft === "markup" ? "markup" : capabilities.draft === "checked" ? "checked" : capabilities.draft === "options" ? "options" : capabilities.draft === "files" ? "files" : "text",
     value: editableMode(node) ? editableValue(node) : typeof node.value === "string" ? node.value : "", checked: !!node.checked,
-    selectedValues: freeze(node.localName === "select" ? selectedControlValues(node as unknown as HTMLSelectElement) : []),
+    selectedValues: freeze(select ? selectedControlValues(node as unknown as HTMLSelectElement) : []),
     files: snapshotFiles(node.files, options),
-    selection: selection(node), composition, capabilities,
+    selection: selection(node), composition: canCompose(node) ? composition : "inactive", capabilities,
     ...(editableMode(node) ? {domSelection: domSelection(node)} : {}),
   });
 }
 
+function formProperty<Key extends "elements" | "action" | "method" | "enctype" | "target" | "noValidate">(
+  form: Element, name: Key): HTMLFormElement[Key] {
+  return Object.getOwnPropertyDescriptor(HTMLFormElement.prototype, name)!.get!.call(form);
+}
+
 export function createEarlyFormTracker(root: Document | ShadowRoot | Element): EarlyFormTracker {
   const states = new WeakMap<EventTarget, Composition>();
-  const touched = new WeakSet<EventTarget>();
-  const listeners = ["compositionstart", "compositionend", "input", "change", "blur"].map(type => {
-    const listener = (event: BrowserEvent) => {
-      if (type !== "blur" && event.target) touched.add(event.target);
-      if (type === "compositionstart") states.set(event.target!, "active");
-      else if (type !== "input" || !event.isComposing) states.set(event.target!, "inactive");
-    };
-    root.addEventListener(type, listener, true);
-    return [type, listener] as const;
-  });
+  const edits = new WeakMap<EventTarget, "edited" | Event>();
+  const touched = (node: EventTarget) => {
+    const reset = edits.get(node);
+    if (reset && reset !== "edited" && reset.eventPhase === 0 && !reset.defaultPrevented) {
+      edits.delete(node);
+      states.set(node, "inactive");
+    }
+    return edits.has(node);
+  };
+  const listener = (event: BrowserEvent) => {
+    const {type, target} = event;
+    if (!target) return;
+    if (type === "reset") {
+      const form = target as Element;
+      if (htmlTag(form) !== "form") return;
+      for (const node of formProperty(form, "elements")) if (touched(node)) edits.set(node, event);
+    } else {
+      touched(target);
+      if (type !== "blur") edits.set(target, "edited");
+      if (type === "compositionstart") states.set(target, "active");
+      else if (type !== "input" || !event.isComposing) states.set(target, "inactive");
+    }
+  };
+  const listeners = new Map<string, Node>();
   let disposed = false;
+  function dispose() {
+    disposed = true;
+    for (const [type, target] of listeners) target.removeEventListener(type, listener, true);
+    listeners.clear();
+  }
+  try {
+    for (const type of ["compositionstart", "compositionend", "input", "change", "blur", "reset"]) {
+      const target = type === "reset" && root.isConnected ? root.getRootNode() : root;
+      listeners.set(type, target);
+      target.addEventListener(type, listener, true);
+    }
+  } catch (error) { dispose(); throw error; }
   return freeze({
     snapshot(node: Element) {
       if (disposed) throw new DomError("inactive-tracker", "The early forms tracker is inactive");
+      touched(node);
       const focused = (node.getRootNode() as Document | ShadowRoot).activeElement === node;
       return snapshotControl(node, states.get(node) ?? (focused ? "uncertain" : "inactive"));
     },
-    touched(node: Element) { return touched.has(node); },
-    dispose(disposal: { preserveDom?: boolean } = {}) {
-      if (disposed) return;
-      disposed = true;
-      for (const [type, listener] of listeners) root.removeEventListener(type, listener, true);
-    },
+    touched, dispose,
   });
 }
 
@@ -192,10 +246,9 @@ function normalize(input: unknown, adapters: ForeignAdapters, path: ViewPath = [
     if (!urlProtocols.has(parsed.protocol)) fail("unsupported-url-scheme", `URL scheme ${parsed.protocol} requires an explicit supported interface`);
     return value;
   };
-  const field = (name: string, value: Scalar | null): Scalar | null => {
-    const local = name.toLowerCase().split(":").at(-1)!;
+  const field = (name: string, value: Scalar): Scalar => {
+    const local = asciiLower(name).split(":").at(-1)!;
     if (local.startsWith("on") || local === "srcdoc") fail("active-content", `Field ${name} requires an explicit supported interface`);
-    if (value === null) return null;
     if (urlNames.has(local)) {
       if (typeof value !== "string") fail("invalid-url", `URL field ${name} must be text`);
       return url(value);
@@ -228,19 +281,20 @@ function normalize(input: unknown, adapters: ForeignAdapters, path: ViewPath = [
   };
   const element = () => {
     if (typeof view.tag !== "string" || !/^[A-Za-z][A-Za-z0-9._:-]*$/.test(view.tag)) fail("invalid-tag", "An element tag must be a valid name");
-    const localTag = view.tag.toLowerCase().split(":").at(-1)!;
+    const localTag = asciiLower(view.tag).split(":").at(-1)!;
     if (localTag === "script") fail("active-content", "Script elements require an explicit supported interface");
     const namespace = ns(view.namespace);
     if (typeof namespace !== "string" || namespace.length === 0) fail("invalid-namespace", "An element namespace must be a nonempty string");
     const seen = new Set();
-    const attributes = (view.attributes ?? []).map((attribute) => {
+    const attributes = (view.attributes ?? []).flatMap((attribute) => {
       if (!attribute || typeof attribute.name !== "string" || !/^[A-Za-z_][A-Za-z0-9._:-]*$/.test(attribute.name)) fail("invalid-attribute", "An attribute must have a valid name");
       if (attribute.value !== null && typeof attribute.value !== "string") fail("invalid-attribute-value", "An attribute value must be a string or null");
-      const value = field(attribute.name, attribute.value) as string | null;
       const space = attribute.namespace ?? null;
       if (space !== null && (typeof space !== "string" || !space)) fail("invalid-attribute-namespace", "An attribute namespace must be a nonempty string or null");
+      if (attribute.value === null) return [];
+      const value = field(attribute.name, attribute.value) as string;
       const local = attribute.name.split(":").at(-1)!;
-      const key = JSON.stringify([space, space ? local : namespace === namespaces.html ? attribute.name.toLowerCase() : attribute.name]);
+      const key = JSON.stringify([space, space ? local : namespace === namespaces.html ? asciiLower(attribute.name) : attribute.name]);
       if (seen.has(key)) fail("duplicate-attribute", `Duplicate attribute ${attribute.name}`);
       seen.add(key);
       return freeze({ name: attribute.name, value, namespace: space });
@@ -250,11 +304,11 @@ function normalize(input: unknown, adapters: ForeignAdapters, path: ViewPath = [
       const value = view.properties[name];
       if (!["string", "boolean", "number", "bigint"].includes(typeof value)) fail("invalid-property", `Property ${name} must have a scalar value`);
       if (["innerHTML", "outerHTML", "textContent", "innerText", "outerText", "children", "childNodes"].includes(name)) fail("owned-property", `Property ${name} would replace owned descendants`);
-      properties[name] = field(name, value)!;
+      properties[name] = field(name, value);
     }
-    const refresh = (value: unknown) => typeof value === "string" && value.trim().toLowerCase() === "refresh";
-    if (localTag === "meta" && (Object.entries(properties).some(([name, value]) => name.toLowerCase() === "httpequiv" && refresh(value)) ||
-      attributes.some(attribute => attribute.name.toLowerCase().split(":").at(-1) === "http-equiv" && refresh(attribute.value)))) fail("active-content", "Meta refresh requires an explicit supported interface");
+    const refresh = (value: unknown) => typeof value === "string" && asciiLower(value.trim()) === "refresh";
+    if (localTag === "meta" && (Object.entries(properties).some(([name, value]) => asciiLower(name) === "httpequiv" && refresh(value)) ||
+      attributes.some(attribute => asciiLower(attribute.name).split(":").at(-1) === "http-equiv" && refresh(attribute.value)))) fail("active-content", "Meta refresh requires an explicit supported interface");
     if (namespace === namespaces.svg && ["animate", "set"].includes(localTag)) {
       if (attributes.some(attribute => {
         if (attribute.name !== "attributeName" || !attribute.value) return false;
@@ -307,9 +361,9 @@ function normalize(input: unknown, adapters: ForeignAdapters, path: ViewPath = [
             fail("invalid-editable", "An editable control owns its contents and needs a matching snapshot");
           }
           const mode = surface.kind === "plain" ? "plaintext-only" : "true";
-          const specified = fields.attributes.find(attribute => attribute.name.toLowerCase() === "contenteditable");
-          if (specified && specified.value !== mode) fail("invalid-editable", "The editable mode is owned by its control");
-          if (!specified) fields.attributes = freeze([...fields.attributes, {name: "contenteditable", namespace: null, value: mode}]);
+          const specified = controlAttribute(fields, "contenteditable");
+          if (specified !== undefined && specified !== mode) fail("invalid-editable", "The editable mode is owned by its control");
+          if (specified === undefined) fields.attributes = freeze([...fields.attributes, {name: "contenteditable", namespace: null, value: mode}]);
           if (surface.kind === "rich") {
             try { rawSource({...surface.policy, value: value.snapshot.value}); }
             catch { fail("invalid-editable", "Rich editing requires an explicit markup policy"); }
@@ -321,8 +375,7 @@ function normalize(input: unknown, adapters: ForeignAdapters, path: ViewPath = [
           selectedValues: freeze([...(value.snapshot.selectedValues ?? [])]),
           capabilities: value.snapshot.capabilities ? freeze({ ...value.snapshot.capabilities }) : null,
           selection: value.snapshot.selection ? freeze({ ...value.snapshot.selection }) : null }) });
-        const inputType = String(fields.properties.type ?? fields.attributes.find(attribute => attribute.name.toLowerCase() === "type")?.value ?? "text").toLowerCase();
-        if ((fields.tag === "input" && inputType === "file") !== (value.snapshot.kind === "files")) {
+        if ((inputKind(fields) === "files") !== (value.snapshot.kind === "files")) {
           fail("invalid-control", "File inputs require a file snapshot");
         }
         if (value.snapshot.kind === "files" && !Array.isArray(value.snapshot.files)) {
@@ -415,7 +468,9 @@ function nodes(entry: Entry): (RenderNode | Comment)[] {
 function same(a: ViewData, b: ViewData) {
   if (a.kind !== b.kind) return false;
   switch (a.kind) {
-    case "element": return a.tag === b.tag && a.namespace === b.namespace && a.control?.identity === b.control?.identity && a.control?.surface?.kind === b.control?.surface?.kind && a.form?.identity === b.form?.identity;
+    case "element": return a.tag === b.tag && a.namespace === b.namespace &&
+      a.control?.identity === b.control?.identity && a.control?.surface?.kind === b.control?.surface?.kind &&
+      a.form?.identity === b.form?.identity && inputKind(a) === inputKind(b);
     case "conditional": case "keyed": return a.identity === b.identity;
     case "component": return a.slot === b.slot && a.componentType === b.componentType && a.key === b.key;
     case "foreign": return a.identity === b.identity && a.adapter === b.adapter && a.tag === b.tag && a.namespace === b.namespace;
@@ -489,8 +544,11 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
   let adapters: ForeignAdapters = options.foreignAdapters ?? Object.create(null);
   let resourcesDeferred = options.deferResources ?? false;
   const drafts = new Map<number, Draft>();
+  const draftOptions = new WeakMap<Draft, HTMLOptionElement[]>();
+  const appliedControls = new WeakMap<Entry, NonNullable<ViewData["control"]>>();
   const resetGroups = new Map<HTMLFormElement, ResetGroup>();
   const outputResets = new Map<Entry, Event>();
+  const pendingResets = new Map<HTMLFormElement, {event: Event; finish: () => void; composing: Map<Entry, boolean>}>();
   let sparseStructureChanged = false;
   const formEntries = new Set<Entry>();
   const pendingOrders = new Set<Entry>();
@@ -542,14 +600,17 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
     return result!;
   }
 
+  function disposeTree(remove: boolean) {
+    if (current) disposeEntry(current, remove);
+    // A sibling can fail before a newly mounted entry joins its parent's children.
+    for (const {entry} of drafts.values()) disposeEntry(entry, remove);
+    for (const entry of [...formEntries, ...foreignEntries, ...rawEntries]) disposeEntry(entry, remove);
+  }
+
   function fail(error: unknown) {
     if (failed || disposed) return;
     failed = true;
-    cleanupGroup(() => {
-      if (current) disposeEntry(current, false);
-      for (const entry of [...foreignEntries]) disposeEntry(entry, false);
-      for (const entry of [...rawEntries]) disposeEntry(entry, false);
-    });
+    cleanupGroup(() => disposeTree(false));
     current = null;
     rawValues = new WeakMap();
     try { host.replaceChildren(document.createTextNode(options.errorText ?? "The application could not continue.")); } catch { }
@@ -689,105 +750,114 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
 
   function syncEvents(entry: Entry, view: ViewData) {
     if (hydrating) return;
-    const old = entry.listeners ?? [];
-    const next = [];
+    const listeners = entry.listeners ??= [];
     for (let index = 0; index < view.events.length; index++) {
       const binding = view.events[index];
       const settings = policy(binding);
-      let listener = old[index];
+      let listener = listeners[index];
       if (!listener || listener.binding.type !== binding.type || !!policy(listener.binding).capture !== !!settings.capture || !!policy(listener.binding).passive !== !!settings.passive) {
         if (listener) entry.node.removeEventListener(listener.binding.type, listener.callback, !!policy(listener.binding).capture);
-        listener = { binding, callback: null as unknown as (event: BrowserEvent) => void };
-        listener.callback = (event) => { if (live(entry)) invoke(listener.binding, event, undefined, entry); };
+        listener = listeners[index] = {
+          binding, callback: event => { if (live(entry)) invoke(listener.binding, event, undefined, entry); },
+        };
         entry.node.addEventListener(binding.type, listener.callback, { capture: !!settings.capture, passive: !!settings.passive });
-      }
-      listener.binding = binding;
-      next.push(listener);
+      } else listener.binding = binding;
     }
-    for (let index = view.events.length; index < old.length; index++) {
-      const listener = old[index];
+    for (let index = view.events.length; index < listeners.length; index++) {
+      const listener = listeners[index];
       entry.node.removeEventListener(listener.binding.type, listener.callback, !!policy(listener.binding).capture);
     }
-    entry.listeners = next;
+    listeners.length = view.events.length;
+  }
+
+  function syncRadioPeerDrafts(entry: Entry, event?: BrowserEvent) {
+    const {node} = entry;
+    if (!entry.draft || !node.checked || node.type !== "radio" || !node.name) return;
+    const deliveries: (() => void)[] = [];
+    for (const draft of drafts.values()) {
+      const peer = draft.entry, input = peer.node;
+      if (peer === entry || input.type !== "radio" || input.name !== node.name || input.form !== node.form ||
+          input.getRootNode() !== node.getRootNode() || draft.checked === input.checked) continue;
+      const control = peer.view.control;
+      if (event && !control) {
+        draft.dirty = true;
+        peer.refreshDraft!();
+      } else syncDraft(peer);
+      if (!event || !control) continue;
+      const binding = {owner: peer.view.owner, handler: control.handler, policy: {}};
+      const observation = controlObservation(peer, peer.observedControl ? "edit" : "change", event);
+      deliveries.push(() => { if (live(peer)) invoke(binding, event, observation); });
+    }
+    return deliveries;
+  }
+
+  function syncRadioDrafts(entry: Entry, event: BrowserEvent) {
+    if (entry.view.control) syncDraft(entry);
+    return syncRadioPeerDrafts(entry, event);
   }
 
   function setupDraft(entry: Entry) {
     const node = entry.node;
-    if (!editable(entry.view.control) && (!("value" in node) || !["INPUT", "TEXTAREA", "SELECT"].includes(node.tagName))) return;
-    const selectedValues = () => node.localName === "select" ? selectedControlValues(node as unknown as HTMLSelectElement) : [];
-    const draft: Draft = { id: nextDraft++, entry, composing: false, revision: 0n, value: editableMode(node) ? editableValue(node) : node.value, checked: !!node.checked, selectedValues: selectedValues(), selection: selection(node), pending: null, externalRevision: -1n };
+    const tag = htmlTag(node);
+    if (!tag || (!editable(entry.view.control) && !["input", "textarea", "select"].includes(tag))) return;
+    const draft: Draft = { id: nextDraft++, entry, dirty: false, composing: false, revision: 0n, pending: null, externalRevision: -1n,
+      value: "", checked: false, selectedValues: [], selection: null };
     entry.draft = draft;
     drafts.set(draft.id, draft);
-    const refresh = () => {
-      const values = selectedValues();
-      const changed = draft.value !== (editableMode(node) ? editableValue(node) : node.value) || draft.checked !== !!node.checked || draft.selectedValues.length !== values.length || draft.selectedValues.some((value, index) => value !== values[index]);
-      draft.value = editableMode(node) ? editableValue(node) : node.value;
-      draft.checked = !!node.checked;
-      draft.selectedValues = values;
-      draft.selection = selection(node);
-      if (changed) {
-        draft.revision++;
-        draft.pending = null;
-      }
-      return changed;
+    syncDraft(entry);
+    entry.refreshDraft = () => {
+      const {value, checked, selectedValues} = draft;
+      syncDraft(entry);
+      if (draft.value === value && draft.checked === checked && draft.selectedValues.length === selectedValues.length &&
+          draft.selectedValues.every((item, index) => item === selectedValues[index])) return false;
+      draft.revision++;
+      draft.pending = null;
+      return true;
     };
-    entry.refreshDraft = refresh;
-    const deliver = (event: BrowserEvent, changed: boolean) => {
-      const handler = entry.view.draft?.onEdit;
-      if (changed && handler && live(entry)) invoke({ owner: entry.view.owner, handler, policy: {} }, event, draftSnapshot(draft));
-    };
+    const kinds: {[type: string]: string} = {input: "edit", change: "change", beforeinput: "intent", paste: "intent",
+      compositionstart: "compositionStart", compositionend: "compositionEnd", select: "selection", selectionchange: "selection", blur: "blur"};
     const update = (event: BrowserEvent) => {
-      if (!live(entry)) return;
-      if (entry.view.control) {
-        const kinds: { [event: string]: string } = { input: "edit", change: "change", beforeinput: "intent", paste: "intent", compositionstart: "compositionStart",
-          compositionend: "compositionEnd", select: "selection", selectionchange: "selection", blur: "blur" };
-        const kind = kinds[event.type];
-        if (kind) {
-          if (kind === "compositionStart") draft.composing = true;
-          if (kind === "compositionEnd" || kind === "blur" || (kind === "edit" && !event.isComposing)) draft.composing = false;
-          const observation = controlObservation(entry, kind, event);
-          const peers = kind === "edit" && node.type === "radio" && node.name ? [...drafts.values()].map(value => value.entry)
-            .filter(other => other !== entry && other.view.control && other.node.type === "radio" && other.node.name === node.name &&
-              other.node.form === node.form && other.node.getRootNode() === node.getRootNode() && other.view.control.snapshot.checked !== other.node.checked)
-            .map(other => ({ entry: other, binding: { owner: other.view.owner, handler: other.view.control!.handler, policy: {} },
-              observation: controlObservation(other, "change", event) })) : [];
-          invoke({ owner: entry.view.owner, handler: entry.view.control.handler, policy: {} }, event, observation);
-          for (const peer of peers) if (live(peer.entry)) invoke(peer.binding, event, peer.observation);
-          if (!draft.composing && pendingOrders.size) queueMicrotask(() => {
-            if (!disposed && !failed) {
-              try { reconcileDrafts(); } catch (error) { fail(error); }
-            }
-          });
-        }
-        return;
-      }
-      let changed = false;
-      if (event.type === "compositionstart") draft.composing = true;
-      if (["input", "change", "compositionend"].includes(event.type)) changed = refresh();
-      if (["select", "selectionchange"].includes(event.type)) draft.selection = selection(node);
-      if (event.type === "compositionend") {
-        draft.composing = false;
-        if (draft.pending && entry.view.draft?.reconciliation === "external" && draft.pending.editRevision === draft.revision) {
-          if (node.value !== draft.pending.value) node.value = draft.pending.value as string;
-          draft.value = editableMode(node) ? editableValue(node) : node.value;
-          draft.selection = selection(node);
-        }
+      const kind = kinds[event.type];
+      const composition = kind === "compositionStart" || kind === "compositionEnd";
+      if (!live(entry) || (composition && !canCompose(node))) return;
+      const edit = event.type === "input" || event.type === "change";
+      const reset = entry.resetGroup && pendingResets.get(entry.resetGroup.form);
+      if (reset && composition) {
+        reset.finish();
+        if (!live(entry)) return;
+      } else if (edit && reset?.event.eventPhase === 0 && !reset.event.defaultPrevented && reset.composing.delete(entry)) {
         draft.pending = null;
-        queueMicrotask(() => {
-          if (!disposed && !failed) {
-            try { reconcileDrafts(); } catch (error) { fail(error); }
-          }
-        });
+        if (!event.isComposing) draft.composing = false;
+        if (entry.view.control) syncDraft(entry);
       }
-      notifyDraft();
-      deliver(event, changed);
+      if (edit) draft.dirty = true;
+      const peers = edit && node.type === "radio" ? syncRadioDrafts(entry, event) : undefined;
+      if (composition) draft.composing = kind === "compositionStart";
+      const {control, draft: binding, owner} = entry.view;
+      if (control) {
+        if (kind === "blur" || (kind === "edit" && !event.isComposing)) draft.composing = false;
+        invoke({owner, handler: control.handler, policy: {}}, event, controlObservation(entry, kind, event));
+        if (!draft.composing) schedulePendingOrders();
+      } else {
+        const changed = (edit || kind === "compositionEnd") && entry.refreshDraft!();
+        if (kind === "selection") draft.selection = selection(node);
+        if (kind === "compositionEnd") {
+          if (binding?.reconciliation === "external" && draft.pending?.editRevision === draft.revision) {
+            if (node.value !== draft.pending.value) node.value = draft.pending.value as string;
+            syncDraft(entry);
+          }
+          draft.pending = null;
+          schedulePendingOrders();
+        }
+        notifyDraft();
+        if (changed && binding?.onEdit && live(entry)) invoke({owner, handler: binding.onEdit, policy: {}}, event, draftSnapshot(draft));
+      }
+      peers?.forEach(send => send());
     };
     const observe = (event: BrowserEvent) => {
       try { update(event); } catch (error) { fail(error); }
     };
-    entry.draftListeners = ["input", "change", "beforeinput", "paste", "compositionstart", "compositionend", "select", "selectionchange", "blur"].map((type) => {
-      return [type, observe];
-    });
+    entry.draftListeners = Object.keys(kinds).map(type => [type, observe]);
     if (editable(entry.view.control)) {
       let previous = JSON.stringify(domSelection(node));
       const changed = (event: Event) => {
@@ -797,8 +867,8 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
         previous = JSON.stringify(current);
         observe(event as BrowserEvent);
       };
-      document.addEventListener("selectionchange", changed);
       cleanup(entry, () => document.removeEventListener("selectionchange", changed));
+      document.addEventListener("selectionchange", changed);
     }
     activateDraft(entry);
     syncReset(entry);
@@ -815,34 +885,36 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
     entry.controlSerial = (entry.controlSerial ?? binding.serial) + 1n;
     const composition = kind === "compositionEnd" || kind === "reset" || kind === "blur" ? "inactive"
       : kind === "compositionStart" || event.isComposing || entry.draft?.composing ? "active"
-      : kind === "edit" ? "inactive" : binding.snapshot.composition;
+      : "inactive";
     const observation = freeze({ serial: entry.controlSerial, kind, snapshot: snapshotControl(entry.node, composition, {
       retainFile: options.retainFile ? file => options.retainFile!(file, entry.view.owner ?? context?.root ?? undefined) : undefined,
     }),
       inputType: event.inputType ?? "", data: event.data ?? event.clipboardData?.getData("text/plain") ?? null });
+    if (observation.snapshot.kind === "options" && entry.draft && !entry.draft.dirty) {
+      const values = appliedControls.get(entry)?.snapshot.selectedValues;
+      if (values) entry.draft.dirty = selectionEdited(entry.node as unknown as HTMLSelectElement, values);
+    }
     entry.observedControl = observation;
     return observation;
   }
 
   function controlForm(entry: Entry): HTMLFormElement | null {
-    return editable(entry.view.control) ? entry.node.closest("form") : entry.node.form;
+    if (!editable(entry.view.control)) return entry.node.form;
+    let parent = entry.node.parentElement;
+    while (parent && htmlTag(parent) !== "form") parent = parent.parentElement;
+    return parent as HTMLFormElement | null;
   }
 
-  function formControls(formEntry: Entry, kind: string, event: BrowserEvent): FormInput["controls"] {
+  function formControls(formEntry: Entry, kind: string, event: BrowserEvent, reset?: ReadonlyMap<Entry, boolean>): FormInput["controls"] {
     const entries = new Map([...drafts.values()].map(draft => [draft.entry.node, draft.entry]));
     const native = [...formProperty(formEntry.node, "elements")]
       .flatMap(node => { const entry = entries.get(node as RenderNode); return entry ? [entry] : []; });
     const editors = [...entries.values()].filter(entry => editable(entry.view.control) && controlForm(entry) === (formEntry.node as Element));
     return freeze([...new Set([...native, ...editors])]
-      .filter(entry => entry.view.control && belongsToForm(entry, formEntry) && live(entry))
+      .filter(entry => (!reset || reset.has(entry)) && entry.view.control && belongsToForm(entry, formEntry) && live(entry))
       .sort((left, right) => left.node === right.node ? 0 : left.node.compareDocumentPosition(right.node) & 4 ? -1 : 1)
       .map(entry => freeze({ identity: entry.view.control!.identity, observation: controlObservation(entry, kind, event),
         ...(formEntry.view.form?.descendants ? { owner: formOwnerKey(entry.view.owner ?? context?.root) } : {}) })));
-  }
-
-  function formProperty<Key extends "elements" | "action" | "method" | "enctype" | "target" | "noValidate">(
-    form: Element, name: Key): HTMLFormElement[Key] {
-    return Object.getOwnPropertyDescriptor(document.defaultView!.HTMLFormElement.prototype, name)!.get!.call(form);
   }
 
   function belongsToForm(control: Entry, form: Entry) {
@@ -851,8 +923,12 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
   }
 
   function setupForm(entry: Entry) {
-    if (hydrating || entry.node.localName !== "form") return;
+    if (hydrating || htmlTag(entry.node) !== "form") return;
+    formEntries.add(entry);
+    cleanup(entry, () => formEntries.delete(entry));
     const listener = (event: BrowserEvent) => {
+      const reset = entry.resetGroup && pendingResets.get(entry.resetGroup.form);
+      if (entry.view.form?.mode === "intercept" && reset && [...reset.composing.values()].some(Boolean)) reset.finish();
       if (!live(entry) || !entry.view.form) return;
       const submitter = event.submitter;
       const form = entry.node;
@@ -866,58 +942,180 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
       invoke({ owner: entry.view.owner, handler: entry.view.form.handler,
         policy: { preventDefault: entry.view.form.mode === "intercept" } }, event, snapshot);
     };
-    entry.node.addEventListener("submit", listener, true);
     cleanup(entry, () => entry.node.removeEventListener("submit", listener, true));
+    entry.node.addEventListener("submit", listener, true);
   }
 
-  function syncControlDefaults(entry: Entry, view: ViewData) {
+  const hasSelectionProperty = (view: ViewData) => own(view.properties, "value") || own(view.properties, "selectedIndex");
+  const sameValues = (left?: readonly string[], right?: readonly string[]) =>
+    !!left && !!right && left.length === right.length && left.every((value, index) => value === right[index]);
+
+  function selectionEdited(select: HTMLSelectElement, values: readonly string[]) {
+    const options = [...select.options];
+    if (select.multiple) return options.some(option => option.selected !== values.includes(option.value));
+    const last = options.reduce((index, option, i) => values.includes(option.value) ? i : index, -1);
+    return select.selectedIndex !== last;
+  }
+
+  function captureOptions(entry: Entry, view: ViewData) {
+    const {view: old} = entry, draft = entry.draft!;
+    const select = entry.node as unknown as HTMLSelectElement;
+    const declared = new Map<Entry, Scalar>();
+    if (!view.control) {
+      if (view.properties.value !== old.properties.value || view.properties.selectedIndex !== old.properties.selectedIndex) {
+        draft.dirty = false;
+        entry.adoptedSelection = false;
+        return;
+      }
+      const last = draftOptions.get(draft);
+      if (last && (last.length !== select.selectedOptions.length || last.some(option => !option.selected))) draft.dirty = true;
+      if (!draft.dirty) return;
+      if (!hasSelectionProperty(view)) nested(entry, child => {
+        if (htmlTag(child.node) === "option") declared.set(child, child.view.properties.selected);
+      });
+    }
+    const selected = new Map<HTMLOptionElement, string | null>();
+    for (const option of select.options) selected.set(option, option.selected ? option.value : null);
+    const values = appliedControls.get(entry)?.snapshot.selectedValues;
+    if (values && !draft.dirty) draft.dirty = selectionEdited(select, values);
+    return {selected, declared, values: view.control && draft.dirty ? selectedControlValues(select) : values};
+  }
+
+  type OptionSelection = ReturnType<typeof captureOptions>;
+
+  function restoreOptions(select: HTMLSelectElement, live: Set<HTMLOptionElement>, values?: readonly string[],
+    previous?: OptionSelection, excluded?: ReadonlySet<HTMLOptionElement>) {
+    if (previous && !values) {
+      const added = [...select.options].filter(option => !previous.selected.has(option) && !excluded?.has(option));
+      for (const [option, value] of previous.selected) {
+        if (value === null || select.contains(option)) continue;
+        const replacement = added.find(item => !live.has(item) && item.value === value);
+        if (replacement) live.add(replacement);
+      }
+    }
+    if (values) {
+      const remaining = new Map<string, number>();
+      for (const value of values) remaining.set(value, (remaining.get(value) ?? 0) + 1);
+      const selected = new Set<HTMLOptionElement>();
+      const reserve = (option: HTMLOptionElement) => {
+        const count = remaining.get(option.value);
+        if (!count || selected.has(option)) return;
+        selected.add(option);
+        remaining.set(option.value, count - 1);
+      };
+      for (const option of live) reserve(option);
+      if (!select.multiple && !selected.size) return selectValues(select, values);
+      if (select.multiple) {
+        for (const option of select.options) if (!previous?.selected.has(option) && !option.matches(":disabled")) reserve(option);
+        for (const option of select.options) if (!option.matches(":disabled")) reserve(option);
+        for (const option of select.options) reserve(option);
+      }
+      live = selected;
+    }
+    if (!live.size && select.selectedIndex >= 0) select.selectedIndex = -1;
+    for (const option of select.options) if (option.selected !== live.has(option)) option.selected = live.has(option);
+  }
+
+  function optionDefaultSelected(view: ViewData) {
+    return own(view.properties, "defaultSelected") ? Boolean(view.properties.defaultSelected) : controlAttribute(view, "selected") !== undefined;
+  }
+
+  function currentControl(entry: Entry, view: ViewData) {
+    const {control} = view;
+    if (control && (!entry.controlMounted || control.serial >= (entry.controlSerial ?? 0n))) return control;
+  }
+
+  const isControlReplacement = (entry: Entry, control: NonNullable<ViewData["control"]>) =>
+    !entry.controlMounted || (control.externalRevision ?? 0n) > (appliedControls.get(entry)?.externalRevision ?? 0n);
+
+  function setDefaultChecked(node: HTMLInputElement, value: boolean | string, checked?: boolean) {
+    if (typeof value === "string" ? node.getAttribute("checked") === value : node.defaultChecked === value) return;
+    if (node.type === "radio" && value !== false && checked === false) node.checked = false;
+    if (typeof value === "string") node.setAttribute("checked", value);
+    else node.defaultChecked = value;
+  }
+
+  function syncControlDefaults(entry: Entry, view: ViewData, previous?: OptionSelection, snapshot?: ControlSnapshot) {
     if (!entry.draft) return;
     const defaults = entry.controlDefaults ?? {};
-    const snapshot = snapshotControl(entry.node, entry.draft.composing ? "active" : "inactive");
     const node = entry.node as unknown as HTMLInputElement;
-    if (node.localName === "input") {
+    if (htmlTag(node) === "input") {
+      const target = currentControl(entry, view);
+      if (target?.snapshot.kind === "checked" && (isControlReplacement(entry, target) ||
+          target.snapshot.checked !== appliedControls.get(entry)?.snapshot.checked)) snapshot = target.snapshot;
+      snapshot ??= snapshotControl(node);
       const value = controlAttribute(view, "value");
       const checked = controlAttribute(view, "checked");
-      const defaultValue = typeof view.properties.defaultValue === "string" ? view.properties.defaultValue
-        : value ? value.value ?? "" : defaults.value;
-      const defaultChecked = typeof view.properties.defaultChecked === "boolean" ? view.properties.defaultChecked
-        : checked ? checked.value !== null : defaults.checked;
-      if (defaultValue !== undefined && node.defaultValue !== defaultValue) node.defaultValue = defaultValue;
-      if (defaultChecked !== undefined && node.defaultChecked !== defaultChecked) node.defaultChecked = defaultChecked;
-    } else if (node.localName === "select" && defaults.selected !== undefined) {
+      // Removing an explicit default must not bring back the initial managed draft.
+      if (view.control && (value !== undefined || view.control.snapshot.kind === "checked")) delete defaults.value;
+      if (view.control && checked !== undefined) delete defaults.checked;
+      const defaultValue = own(view.properties, "defaultValue") ? String(view.properties.defaultValue) : value ?? defaults.value;
+      const defaultChecked = own(view.properties, "defaultChecked") ? Boolean(view.properties.defaultChecked) : checked ?? defaults.checked;
+      if (hasSeparateValue(node.type) && defaultValue !== undefined && node.defaultValue !== defaultValue) node.defaultValue = defaultValue;
+      if (defaultChecked !== undefined) setDefaultChecked(node, defaultChecked, snapshot.checked);
+      else if (view.control && node.defaultChecked) node.defaultChecked = false;
+    } else if (htmlTag(node) === "select") {
+      const select = entry.node as unknown as HTMLSelectElement;
+      const initial = defaults.selected;
+      if (!view.control) defaults.selected = selectDefaultValue(view);
+      const removed = defaults.selected === undefined && initial !== undefined;
+      const useChildren = !view.control && defaults.selected === undefined && !previous && !hasSelectionProperty(view);
+      if (defaults.selected === undefined && !removed && !useChildren && !previous) return;
       const options: Entry[] = [];
-      nested(entry, option => { if (option.node?.localName === "option") options.push(option); });
-      const explicit = options.some(option => controlAttribute(option.view, "selected") !== undefined ||
-        Object.hasOwn(option.view.properties, "defaultSelected") || Object.hasOwn(option.view.properties, "selected"));
+      nested(entry, child => { if (htmlTag(child.node) === "option") options.push(child); });
+      if (view.control && options.some(({view}) => own(view.properties, "defaultSelected") || controlAttribute(view, "selected") !== undefined)) {
+        defaults.selected = [];
+      }
+      const live = new Set(previous || useChildren ? [] : select.selectedOptions);
+      const excluded = previous && !previous.values ? new Set<HTMLOptionElement>() : undefined;
       let anySelected = false;
       for (const option of options) {
-        const selected = controlAttribute(option.view, "selected");
-        const value = explicit ? Boolean(option.view.properties.defaultSelected ?? option.view.properties.selected ?? (selected?.value != null))
-          : defaults.selected.includes((option.node as unknown as HTMLOptionElement).value);
         const target = option.node as unknown as HTMLOptionElement;
-        if (target.defaultSelected !== value) target.defaultSelected = value;
-        anySelected ||= value;
+        const {selected} = option.view.properties;
+        if (excluded && own(option.view.properties, "selected") && !selected) excluded.add(target);
+        const fallback = optionDefaultSelected(option.view);
+        const reset: boolean = typeof defaults.selected === "string" ? !anySelected && target.value === defaults.selected
+          : defaults.selected?.length ? defaults.selected.includes(target.value) : fallback;
+        const value = previous?.selected.get(target);
+        const changed = previous && !view.control && !hasSelectionProperty(view) && previous.declared.get(option) !== selected;
+        const active = useChildren || changed
+          ? (own(option.view.properties, "selected") ? Boolean(selected) : reset || fallback)
+          : value != null && (!view.control || value === target.value);
+        if (!select.multiple && (useChildren ? active : changed && selected)) {
+          live.clear();
+          previous?.selected.clear();
+        }
+        if (active) live.add(target);
+        if (target.defaultSelected !== reset) target.defaultSelected = reset;
+        anySelected ||= reset;
       }
-      entry.resetEmptySelection = !explicit && !anySelected;
+      const dropdown = !select.multiple && select.size <= 1;
+      entry.resetEmptySelection = defaults.selected !== undefined && !anySelected && dropdown;
+      if (useChildren && !live.size && dropdown) {
+        const first = [...select.options].find(option => !option.matches(":disabled"));
+        if (first) live.add(first);
+        else if (select.options.length && allDisabledDropdownSelectsFirst(select.ownerDocument)) live.add(select.options[0]);
+      }
+      if (previous?.values && !entry.draft.dirty) selectValues(select, previous.values);
+      else restoreOptions(select, live, previous?.values, previous, excluded);
     }
-    restoreControl(entry.node, snapshot);
+    if (snapshot) restoreControl(node, snapshot);
   }
 
   function setControl(entry: Entry, view: ViewData) {
-    if (!view.control) return;
-    const control = view.control;
-    // A returned frame may precede edits already observed in the browser.
-    if (entry.controlMounted && control.serial < (entry.controlSerial ?? 0n)) return;
+    const control = currentControl(entry, view);
+    if (!control) return;
+    const {node} = entry;
+    const previousSnapshot = appliedControls.get(entry)?.snapshot;
     if ((entry.controlSerial ?? 0n) < control.serial) entry.controlSerial = control.serial;
     const snapshot = control.snapshot;
-    const previousSnapshot = entry.view.control?.snapshot;
-    const replacement = !entry.controlMounted || (control.externalRevision ?? 0n) > (entry.view.control?.externalRevision ?? 0n);
+    const replacement = isControlReplacement(entry, control);
     const observed = entry.observedControl;
     // Selection events can arrive after a frame acknowledges the captured draft.
-    const acknowledgesDraft = !replacement && observed?.serial === control.serial &&
-      snapshot.value === observed.snapshot.value;
-    const node = entry.node;
-    const preserve = entry.controlMounted && snapshot.composition !== "inactive";
+    const acknowledgesEdit = !replacement && observed?.serial === control.serial;
+    const acknowledgesDraft = acknowledgesEdit && snapshot.value === observed.snapshot.value;
+    const composing = canCompose(node) && snapshot.composition !== "inactive";
+    const preserve = entry.controlMounted && composing;
     let contentChanged = false;
     if (!preserve && editable(control)) {
       if ((replacement || snapshot.value !== previousSnapshot?.value) && editableValue(node) !== snapshot.value) {
@@ -944,29 +1142,42 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
         contentChanged = true;
       }
       if (snapshot.kind === "checked" && (replacement || snapshot.checked !== previousSnapshot?.checked) && node.checked !== snapshot.checked) node.checked = snapshot.checked;
-      const optionsChanged = replacement || !previousSnapshot || snapshot.selectedValues.length !== previousSnapshot.selectedValues.length || snapshot.selectedValues.some((value, index) => value !== previousSnapshot.selectedValues[index]);
-      if (snapshot.kind === "options" && optionsChanged) selectValues(node as unknown as HTMLSelectElement, snapshot.selectedValues);
+      const optionsChanged = replacement || !sameValues(snapshot.selectedValues, previousSnapshot?.selectedValues);
+      if (snapshot.kind === "options" && optionsChanged) {
+        if (entry.draft?.dirty && acknowledgesEdit && sameValues(snapshot.selectedValues, observed.snapshot.selectedValues)) {
+          restoreOptions(node as unknown as HTMLSelectElement, new Set(node.selectedOptions), snapshot.selectedValues);
+        } else {
+          if (entry.draft) entry.draft.dirty = false;
+          entry.adoptedSelection = false;
+          selectValues(node as unknown as HTMLSelectElement, snapshot.selectedValues);
+        }
+      }
       const current = selection(node);
-      const previous = entry.view.control?.snapshot.selection;
-      const selectionRequested = contentChanged || replacement || snapshot.selection?.start !== previous?.start ||
-        snapshot.selection?.stop !== previous?.stop || snapshot.selection?.direction !== previous?.direction;
-      const reportedSelection = observed?.snapshot.selection;
-      const acknowledgesSelection = !contentChanged && acknowledgesDraft && snapshot.selection?.start === reportedSelection?.start &&
-        snapshot.selection?.stop === reportedSelection?.stop && snapshot.selection?.direction === reportedSelection?.direction;
-      if (selectionRequested && !acknowledgesSelection && snapshot.selection && current && (snapshot.selection.start !== current.start || snapshot.selection.stop !== current.stop || snapshot.selection.direction !== current.direction)) {
+      const matches = (other?: SelectionSnapshot | null) => snapshot.selection?.start === other?.start &&
+        snapshot.selection?.stop === other?.stop && snapshot.selection?.direction === other?.direction;
+      const selectionRequested = contentChanged || replacement || !matches(previousSnapshot?.selection);
+      const acknowledgesSelection = !contentChanged && acknowledgesDraft && matches(observed?.snapshot.selection);
+      if (selectionRequested && !acknowledgesSelection && snapshot.selection && current && !matches(current)) {
         node.setSelectionRange(snapshot.selection.start, snapshot.selection.stop, snapshot.selection.direction);
       }
     }
+    if (!preserve) appliedControls.set(entry, control);
     entry.controlMounted = true;
     if (observed && control.serial >= observed.serial) entry.observedControl = undefined;
-    if (entry.draft) {
-      entry.draft.composing = snapshot.composition !== "inactive";
-      entry.draft.revision = control.revision;
-      entry.draft.value = editableMode(node) ? editableValue(node) : node.value;
-      entry.draft.checked = !!node.checked;
-      entry.draft.selectedValues = node.localName === "select" ? selectedControlValues(node as unknown as HTMLSelectElement) : [];
-      entry.draft.selection = selection(node);
+    entry.draft!.composing = composing;
+    entry.draft!.revision = control.revision;
+  }
+
+  function syncDraft(entry: Entry) {
+    const {draft, node} = entry;
+    if (!draft) return;
+    draft.value = editableMode(node) ? editableValue(node) : node.value;
+    draft.checked = !!node.checked;
+    if (htmlTag(node) === "select") {
+      draft.selectedValues = selectedControlValues(node as unknown as HTMLSelectElement);
+      if (!entry.view.control) draftOptions.set(draft, [...node.selectedOptions]);
     }
+    draft.selection = selection(node);
   }
 
   function removeReset(entry: Entry) {
@@ -977,77 +1188,84 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
       group.form.removeEventListener("reset", group.listener, true);
       for (const timer of group.timers) clearTimeout(timer);
       group.timers.clear();
+      pendingResets.delete(group.form);
       resetGroups.delete(group.form);
     }
     entry.resetGroup = null;
   }
 
+  // Native reset runs after dispatch. A commit can flush the timer once the event has finished.
   function syncReset(entry: Entry) {
     if (hydrating || entry.kind !== "element" || entry.node.namespaceURI !== namespaces.html) return;
-    if (!entry.draft && entry.node.localName !== "output" && !(entry.node.localName === "form" && entry.view.form)) {
-      removeReset(entry);
-      return;
-    }
-    const form = entry.node.localName === "form" ? entry.node as unknown as HTMLFormElement : controlForm(entry);
+    const form = entry.view.form ? entry.node as unknown as HTMLFormElement
+      : entry.draft || entry.node.localName === "output" ? controlForm(entry) : null;
     if (entry.resetGroup?.form === form) return;
     removeReset(entry);
     if (!form) return;
-    let group = resetGroups.get(form);
-    if (!group) {
-      group = { form, entries: new Set(), timers: new Set(), listener: null as unknown as (event: BrowserEvent) => void };
-      group.listener = event => {
-        for (const entry of group!.entries) {
-          if (entry.node.localName === "output" && entry.node.form === form && live(entry)) outputResets.set(entry, event);
-        }
-        queueMicrotask(syncOutputResets);
-        const timer = setTimeout(() => {
-          group!.timers.delete(timer);
-          if (disposed || failed || event.defaultPrevented) return;
-          try {
-            const deliveries = [];
-            for (const control of group!.entries) {
-              if (live(control) && controlForm(control) === form && editable(control.view.control)) {
-                const initial = control.controlDefaults?.editable;
-                if (initial?.kind === "text") control.node.textContent = initial.value;
-                else if (initial?.kind === "markup" && control.view.control?.surface?.kind === "rich") {
-                  const source = rawSource({...control.view.control.surface.policy, value: initial.value});
-                  control.node.innerHTML = prepareRawHtml(source, options.rawHtml, document.defaultView).value as string;
-                }
-              }
-              if (live(control) && controlForm(control) === form && control.resetEmptySelection) {
-                selectValues(control.node as unknown as HTMLSelectElement, []);
-              }
-            }
-            const formEntry = [...formEntries].find(entry => (entry.node as Element) === form && entry.view.form);
-            if (formEntry) {
-              const snapshot = freeze({ kind: "reset", controls: formControls(formEntry, "reset", event) });
-              deliveries.push({ control: formEntry, binding: { owner: formEntry.view.owner, handler: formEntry.view.form!.handler, policy: {} }, snapshot });
-            }
-            for (const control of group!.entries) {
-              if (!control.draft || !live(control) || controlForm(control) !== form) continue;
-              if (control.view.control) {
-                if (!formEntry || !belongsToForm(control, formEntry)) deliveries.push({ control,
-                  binding: { owner: control.view.owner, handler: control.view.control.handler, policy: {} }, snapshot: controlObservation(control, "reset", event) });
-                continue;
-              }
-              control.draft!.composing = false;
-              control.draft!.pending = null;
-              const changed = control.refreshDraft!();
-              if (changed && control.view.draft?.onEdit) deliveries.push({
-                control, binding: { owner: control.view.owner, handler: control.view.draft.onEdit, policy: {} }, snapshot: draftSnapshot(control.draft!),
-              });
-            }
-            notifyDraft();
-            for (const delivery of deliveries) if (live(delivery.control)) invoke(delivery.binding as InternalBinding<FormInput | ControlObservation | DraftSnapshot>, event, delivery.snapshot);
-          } catch (error) { fail(error); }
-        }, 0);
-        group!.timers.add(timer);
-      };
-      form.addEventListener("reset", group.listener, true);
-      resetGroups.set(form, group);
-    }
+    const group: ResetGroup = resetGroups.get(form) ?? {form, entries: new Set(), timers: new Set(), listener};
     group.entries.add(entry);
     entry.resetGroup = group;
+    if (group.entries.size === 1) {
+      resetGroups.set(form, group);
+      form.addEventListener("reset", listener, true);
+    }
+
+    function listener(event: BrowserEvent) {
+      const {form} = group;
+      if (event.target !== form) return;
+      pendingResets.get(form)?.finish();
+      if (!group.entries.size) return;
+      const controls = new Map<Entry, boolean>();
+      for (const control of group.entries) {
+        if (!live(control) || controlForm(control) !== form) continue;
+        if (control.node.localName === "output") outputResets.set(control, event);
+        if (control.draft) controls.set(control, control.draft.composing);
+      }
+      queueMicrotask(syncOutputResets);
+      const finish = () => {
+        if (event.eventPhase !== 0 || !group.timers.delete(timer)) return;
+        clearTimeout(timer);
+        pendingResets.delete(form);
+        if (disposed || failed || event.defaultPrevented) return;
+        try {
+          const deliveries: (() => void)[] = [];
+          function enqueue<T>(control: Entry, handler: (value: T) => unknown, snapshot: T) {
+            const binding = {owner: control.view.owner, handler, policy: {}};
+            const deliver = () => { if (live(control)) invoke(binding, event, snapshot); };
+            if (control.view.form) deliveries.unshift(deliver);
+            else deliveries.push(deliver);
+          }
+          const formEntry = [...group.entries].find(entry => (entry.node as Element) === form && entry.view.form);
+          for (const [control, composing] of controls) {
+            if (!control.draft || !live(control)) continue;
+            if (composing) control.draft.composing = false;
+            control.draft.pending = null;
+            const initial = control.controlDefaults?.editable;
+            if (initial?.kind === "text") control.node.textContent = initial.value;
+            else if (initial?.kind === "markup" && control.view.control?.surface?.kind === "rich") {
+              const source = rawSource({...control.view.control.surface.policy, value: initial.value});
+              control.node.innerHTML = prepareRawHtml(source, options.rawHtml, document.defaultView).value as string;
+            }
+            control.draft.dirty = false;
+            if (control.adoptedSelection) control.adoptedSelection = false;
+            if (control.resetEmptySelection) selectValues(control.node as unknown as HTMLSelectElement, []);
+            if (control.view.control) {
+              syncDraft(control);
+              if (!formEntry || !belongsToForm(control, formEntry)) enqueue(control, control.view.control.handler, controlObservation(control, "reset", event));
+            } else if (control.refreshDraft!() && control.view.draft?.onEdit) {
+              enqueue(control, control.view.draft.onEdit, draftSnapshot(control.draft));
+            }
+          }
+          if (formEntry) enqueue(formEntry, formEntry.view.form!.handler, freeze({kind: "reset", controls: formControls(formEntry, "reset", event, controls)}));
+          schedulePendingOrders();
+          notifyDraft();
+          for (const send of deliveries) send();
+        } catch (error) { fail(error); }
+      };
+      const timer = setTimeout(finish, 0);
+      group.timers.add(timer);
+      pendingResets.set(form, {event, finish, composing: controls});
+    }
   }
 
   function syncOutputResets() {
@@ -1071,60 +1289,181 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
     }
   }
 
-  function setProperties(entry: Entry, view: ViewData) {
-    const node = entry.node as RenderNode & { [name: string]: unknown };
-    const old = entry.view.properties ?? {};
-    for (const name of Object.keys(old)) {
-      if (node.localName === "textarea" && name === "defaultValue") continue;
-      if (view.control && ["value", "checked", "selected"].includes(name)) continue;
-      if (name === "value" && entry.draft?.composing && (view.draft?.composition ?? options.composition ?? "defer") !== "replace") continue;
-      if (!own(view.properties, name) && own(entry.defaults, name) && node[name] !== entry.defaults[name]) node[name] = entry.defaults[name];
+  function setSelectMode(node: HTMLSelectElement, view: ViewData) {
+    const multiple = own(view.properties, "multiple")
+      ? (view.properties.multiple ? "" : null) : controlAttribute(view, "multiple");
+    const size = own(view.properties, "size") ? String(view.properties.size) : controlAttribute(view, "size");
+    // Passing through dropdown mode can select an option in an empty list.
+    if (multiple != null && node.getAttribute("multiple") !== multiple) node.setAttribute("multiple", multiple);
+    if (size == null) node.removeAttribute("size");
+    else if (node.getAttribute("size") !== size) {
+      if (own(view.properties, "size")) node.size = Number(view.properties.size);
+      else node.setAttribute("size", size);
     }
-    for (const [name, value] of Object.entries(view.properties)) {
-      if (node.localName === "textarea" && name === "defaultValue") continue;
-      if (view.control && ["value", "checked", "selected"].includes(name)) continue;
-      if (!own(entry.defaults, name)) entry.defaults[name] = node[name];
-      const draft = entry.draft;
-      if (name === "value" && draft?.composing && (view.draft?.composition ?? options.composition ?? "defer") !== "replace") {
-        const revision = view.draft?.revision;
-        if (value !== old.value && revision !== undefined && BigInt(revision) > draft.externalRevision) {
-          draft.externalRevision = BigInt(revision);
-          draft.pending = { value, revision: BigInt(revision), editRevision: draft.revision };
+    if (multiple == null) node.removeAttribute("multiple");
+  }
+
+  function setProperties(entry: Entry, view: ViewData, phase: "beforeOptions" | "afterOptions" = "beforeOptions",
+    changedAttributes?: ReadonlySet<string>) {
+    const node = entry.node as RenderNode & { [name: string]: unknown };
+    const tag = htmlTag(node);
+    const {properties, control} = view;
+    const {draft, view: {properties: old}} = entry;
+    if (draft?.composing && !canCompose(node)) {
+      draft.composing = false;
+      draft.pending = null;
+    }
+    const composing = draft?.composing;
+    const deferValue = composing && (view.draft?.composition ?? options.composition ?? "defer") !== "replace";
+    if (tag === "select" && phase === "beforeOptions") setSelectMode(entry.node as unknown as HTMLSelectElement, view);
+    if (phase === "afterOptions" && !control && !hasSelectionProperty(view)) {
+      const value = controlAttribute(view, "value");
+      if (value !== undefined) selectValues(node as unknown as HTMLSelectElement, value);
+    }
+    const names = [...(!changedAttributes ? Object.keys(old).filter(name => !own(properties, name)) : []), ...Object.keys(properties)];
+    if (tag === "input" || tag === "option") {
+      const rank = (name: string) => name.startsWith("default") ? 0 : own(properties, name) ? 2 : 1;
+      names.sort((a, b) => rank(a) - rank(b));
+    }
+    for (const name of names) {
+      const attribute = propertyAttribute(name);
+      if (changedAttributes && !changedAttributes.has(attribute)) continue;
+      const selectProperty = tag === "select" && (name === "value" || name === "selectedIndex");
+      if (view.kind === "element" && selectProperty !== (phase === "afterOptions")) continue;
+      if (isControlMode(tag, name) || (tag === "textarea" && name === "defaultValue")) continue;
+      if (control && (selectProperty || ["value", "checked", "selected", "defaultChecked"].includes(name))) continue;
+      const valueSetter = tag === "input" && name === "valueAsNumber";
+      if (tag === "input" && draft && !control && !deferValue && (name === "value" || valueSetter) && hasSeparateValue(node.type)) draft.dirty = false;
+      if (!own(properties, name)) {
+        if (selectProperty || (deferValue && name === "value")) continue;
+        if (valueSetter) {
+          if (!own(properties, "value")) {
+            const next = inputDefaultValue(view) ?? "";
+            if (node.value !== next) node.value = next;
+          }
+          continue;
+        }
+        const live = tag === "input" && (name === "value" || name === "checked");
+        const fallbackValue = tag && name !== "indeterminate" && !own(node, name) ? controlAttribute(view, attribute) : undefined;
+        const fallback = fallbackValue !== undefined;
+        if (live && entry.controlDefaults) delete entry.controlDefaults[name];
+        if (tag === "textarea" && name === "value") node.value = String(node.defaultValue);
+        else if (tag === "option" && name === "selected") node.selected = optionDefaultSelected(view);
+        else if (tag && reflected.get(tag)?.includes(name)) {
+          const overridden = live && own(properties, name === "value" ? "defaultValue" : "defaultChecked");
+          if (!overridden) {
+            if (!fallback) node.removeAttribute(attribute);
+            else if (tag === "input" && attribute === "checked") setDefaultChecked(node as unknown as HTMLInputElement, fallbackValue, properties.checked !== false);
+            else if (node.getAttribute(attribute) !== fallbackValue) node.setAttribute(attribute, fallbackValue);
+          }
+          if (live && name === "checked" && node.checked !== node.defaultChecked) node.checked = Boolean(node.defaultChecked);
+          if (live && name === "value" && hasSeparateValue(node.type) && node.value !== node.defaultValue) node.value = String(node.defaultValue);
+        } else if (!fallback && own(entry.defaults, name)) {
+          if (tag === "input" && (name === "selectionStart" || name === "selectionEnd" || name === "selectionDirection") &&
+              !textSelectionTypes.has(node.type)) continue;
+          const initial = entry.defaults[name];
+          if (!Object.is(node[name], initial)) node[name] = initial;
+        }
+        continue;
+      }
+      const value = properties[name];
+      if (!valueSetter && !own(entry.defaults, name)) entry.defaults[name] = node[name];
+      if (name === "value" && deferValue) {
+        const revision = BigInt(view.draft?.revision ?? -1);
+        if (value !== old.value && revision > draft.externalRevision) {
+          draft.externalRevision = revision;
+          draft.pending = { value, revision, editRevision: draft.revision };
           notifyDraft();
         }
         continue;
       }
-      if (name === "value" && draft?.composing && node.value !== value) {
+      if (name === "value" && composing && node.value !== value) {
         draft.composing = false;
         draft.pending = null;
         node.blur();
       }
-      if (node[name] !== value) node[name] = value;
-      if (name === "value" && draft) {
-        draft.value = editableMode(node) ? editableValue(node) : node.value;
-        draft.selection = selection(node);
-      }
+      if (tag === "input" && name === "defaultChecked") {
+        setDefaultChecked(node as unknown as HTMLInputElement, Boolean(value), properties.checked !== false);
+      } else if (tag === "input" && (name === "defaultValue" || (name === "value" && reflectedValueTypes.has(node.type)))) {
+        if (name === "defaultValue" || node.getAttribute("value") !== String(value)) node[name] = String(value);
+      } else if (tag === "option" && name === "selected") {
+        if (hydrating) node.defaultSelected = optionDefaultSelected(view);
+        node.selected = Boolean(value);
+      } else if (tag === "option" && name === "value") node.value = String(value);
+      else if (selectProperty || node[name] !== value) node[name] = value;
     }
   }
 
-  function setAttributes(entry: Entry, view: ViewData) {
-    const before = new Map((entry.view.attributes ?? []).map((attribute) => [JSON.stringify([attribute.namespace, attribute.name]), attribute]));
-    const after = new Map(view.attributes.map((attribute) => [JSON.stringify([attribute.namespace, attribute.name]), attribute]));
-    for (const [key, attribute] of before) {
-      if (after.has(key)) continue;
-      if (attribute.namespace) entry.node.removeAttributeNS(attribute.namespace, attribute.name.split(":").at(-1)!);
-      else entry.node.removeAttribute(attribute.name);
-    }
-    for (const attribute of view.attributes) {
-      const local = attribute.name.split(":").at(-1)!;
-      const actual = attribute.namespace ? entry.node.getAttributeNS(attribute.namespace, local) : entry.node.getAttribute(attribute.name);
-      if (attribute.value === null) {
-        if (attribute.namespace) entry.node.removeAttributeNS(attribute.namespace, local);
-        else entry.node.removeAttribute(attribute.name);
-      } else if (actual !== attribute.value) {
-        if (attribute.namespace) entry.node.setAttributeNS(attribute.namespace, attribute.name, attribute.value);
-        else entry.node.setAttribute(attribute.name, attribute.value);
+  function setAttributes(entry: Entry, view: ViewData, changed?: Set<string>) {
+    const {node} = entry;
+    const tag = htmlTag(node);
+    if (tag === "input") {
+      const type = node.type, beforeValue = node.value;
+      const control = view.control ? currentControl(entry, view) : undefined;
+      const checked = view.control ? control?.snapshot.checked : view.properties.checked;
+      const replacement = !!control && isControlReplacement(entry, control);
+      const pristine = !view.control && checked === undefined && !entry.draft?.dirty;
+      const defaultChecked = (source: ViewData) => Boolean(source.properties.defaultChecked ?? (controlAttribute(source, "checked") !== undefined));
+      const followDefault = (!view.control && !own(view.properties, "checked") && own(entry.view.properties, "checked")) ||
+        (pristine && defaultChecked(entry.view) !== defaultChecked(view));
+      const target = followDefault ? defaultChecked(view) : checked;
+      const modeValue = (name: string) => own(view.properties, name) ? String(view.properties[name]) : controlAttribute(view, name);
+      const nextType = asciiLower(modeValue("type") ?? "text");
+      const applyRangeLimits = () => {
+        const updates: [string, string][] = [];
+        for (const name of rangeLimits) {
+          const value = modeValue(name);
+          if (node.getAttribute(name) === (value ?? null)) continue;
+          if (value === undefined) node.removeAttribute(name);
+          else updates.push([name, value]);
+          changed?.add(name);
+        }
+        for (const [name, value] of updates) node.setAttribute(name, value);
+      };
+      const modeChanges: [string, string | undefined][] = [];
+      for (const name of inputModeNames) {
+        const value = modeValue(name);
+        if (node.getAttribute(name) !== (value ?? null)) modeChanges.push([name, value]);
       }
+      if (nextType === "range") applyRangeLimits();
+      if (modeChanges.length) {
+        const clear = target === false && (!view.control || replacement || appliedControls.get(entry)?.snapshot.checked !== false);
+        const restore = node.type === "radio" && node.checked && !clear;
+        if (node.checked && (clear || restore)) node.checked = false;
+        for (const [name, value] of modeChanges) {
+          if (value === undefined) node.removeAttribute(name);
+          else node.setAttribute(name, value);
+          changed?.add(name);
+        }
+        if (restore) node.checked = true;
+      }
+      if (nextType !== "range") applyRangeLimits();
+      if (entry.draft && type !== node.type && !reflectedValueTypes.has(type) && reflectedValueTypes.has(node.type) &&
+          beforeValue === "" && node.value !== "") node.value = "";
+      if (followDefault && node.checked !== target) node.checked = Boolean(target);
+    }
+    const attributes = (source: ViewData) => new Map(source.attributes.map(attribute => [
+      attribute.namespace ? JSON.stringify([attribute.namespace, attribute.name]) : tag ? asciiLower(attribute.name) : attribute.name, attribute,
+    ]));
+    const before = attributes(entry.view), after = attributes(view);
+    for (const key of [...[...before.keys()].filter(key => !after.has(key)), ...after.keys()]) {
+      const next = after.get(key);
+      if (changed && before.get(key)?.value === next?.value && !changed.has(key)) continue;
+      const {name, namespace} = next ?? before.get(key)!;
+      if (!namespace) changed?.add(key);
+      if (isControlMode(tag, key) || (tag === "option" && key === "selected" && own(view.properties, "defaultSelected"))) continue;
+      if (tag === "input" && key === "checked" && next) {
+        if (!view.control && !own(view.properties, "defaultChecked")) {
+          setDefaultChecked(node as unknown as HTMLInputElement, next.value, view.properties.checked !== false);
+        }
+        continue;
+      }
+      if (namespace) {
+        const local = name.split(":").at(-1)!;
+        if (!next) node.removeAttributeNS(namespace, local);
+        else if (node.getAttributeNS(namespace, local) !== next.value) node.setAttributeNS(namespace, name, next.value);
+      } else if (!next) node.removeAttribute(name);
+      else if (node.getAttribute(name) !== next.value) node.setAttribute(name, next.value);
     }
   }
 
@@ -1144,7 +1483,8 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
 
   function inert(view: ViewData): boolean {
     return view.kind === "text" || (view.kind === "element" && !view.tag.includes("-") &&
-      !["input", "textarea", "select", "option", "form", "button", "iframe", "object", "embed", "audio", "video", "style", "link"].includes(view.tag.toLowerCase()) &&
+      (view.namespace !== htmlNamespace || !["input", "textarea", "select", "option", "form", "button"].includes(asciiLower(view.tag))) &&
+      !["iframe", "object", "embed", "audio", "video", "style", "link"].includes(asciiLower(view.tag)) &&
       !view.control && !view.form && !view.draft && !view.events.length && !Object.keys(view.properties).length && view.children.every(inert));
   }
 
@@ -1156,7 +1496,7 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
   function staticNode(view: ViewData): Node {
     if (view.kind === "text") return document.createTextNode(view.value);
     const node = document.createElementNS(view.namespace, view.tag);
-    for (const attribute of view.attributes) if (attribute.value !== null) {
+    for (const attribute of view.attributes) {
       if (attribute.namespace) node.setAttributeNS(attribute.namespace, attribute.name, attribute.value);
       else node.setAttribute(attribute.name, attribute.value);
     }
@@ -1197,51 +1537,44 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
       parent.insertBefore(entry.node, before);
       return entry;
     }
-    if (view.kind === "element" || view.kind === "foreign" || view.kind === "raw") {
-      entry.node = document.createElementNS(view.namespace, view.tag) as RenderNode;
-      entry.controlDefaults = initialControlDefaults(view);
-      entry.view = { ...view, attributes: [], properties: {} };
-      setAttributes(entry, view);
-      setProperties(entry, view);
-      parent.insertBefore(entry.node, before);
-      entry.view = view;
-      if (view.kind === "element") {
-        entry.children = [];
-        try {
+    try {
+      if (view.kind === "element" || view.kind === "foreign" || view.kind === "raw") {
+        entry.node = document.createElementNS(view.namespace, view.tag) as RenderNode;
+        entry.controlDefaults = initialControlDefaults(view);
+        entry.view = { ...view, attributes: [], properties: {} };
+        setAttributes(entry, view);
+        setProperties(entry, view);
+        parent.insertBefore(entry.node, before);
+        entry.view = view;
+        if (view.kind === "element") {
+          entry.children = [];
           for (const child of controlChildren(view, entry.controlDefaults)) entry.children.push(mount(child, entry.node, null));
+          if (htmlTag(entry.node) === "select") setProperties(entry, view, "afterOptions");
           setupDraft(entry);
           syncControlDefaults(entry, view);
           setControl(entry, view);
-          if (entry.node.localName === "form") {
-            formEntries.add(entry);
-            cleanup(entry, () => formEntries.delete(entry));
-            setupForm(entry);
-          }
+          syncDraft(entry);
+          syncRadioPeerDrafts(entry);
+          setupForm(entry);
           syncEvents(entry, view);
-        } catch (error) { disposeEntry(entry); throw error; }
-      } else if (view.kind === "raw") {
-        try { if (hydrating || resourcesDeferred) entry.rawPending = true; else setRaw(entry, view); }
-        catch (error) { disposeEntry(entry); throw error; }
-      } else {
-        if (hydrating || resourcesDeferred) entry.hydrationPending = "mount";
+        } else if (view.kind === "raw") {
+          if (hydrating || resourcesDeferred) entry.rawPending = true;
+          else setRaw(entry, view);
+        } else if (hydrating || resourcesDeferred) entry.hydrationPending = "mount";
         else setupForeign(entry, false);
+      } else {
+        entry.start = document.createComment(`web:${view.kind}`);
+        entry.end = document.createComment(`/web:${view.kind}`);
+        parent.insertBefore(entry.start, before);
+        parent.insertBefore(entry.end, before);
+        if (view.kind === "fragment" || view.kind === "keyed") {
+          entry.children = [];
+          for (const child of view.children) entry.children.push(view.kind === "fragment" ? mount(child, parent, entry.end)
+            : {key: child.key, entry: mount(child.view, parent, entry.end)} as Entry);
+        } else entry.child = mount(view.view, parent, entry.end);
       }
       return entry;
-    }
-    entry.start = document.createComment(`web:${view.kind}`);
-    entry.end = document.createComment(`/web:${view.kind}`);
-    parent.insertBefore(entry.start, before);
-    parent.insertBefore(entry.end, before);
-    try {
-      if (view.kind === "fragment") {
-        entry.children = [];
-        for (const child of view.children) entry.children.push(mount(child, parent, entry.end));
-      } else if (view.kind === "keyed") {
-        entry.children = [];
-        for (const child of view.children) entry.children.push({ key: child.key, entry: mount(child.view, parent, entry.end) } as Entry);
-      } else entry.child = mount(view.view, parent, entry.end);
     } catch (error) { disposeEntry(entry); throw error; }
-    return entry;
   }
 
   function disposeEntry(entry: Entry, remove = true): void {
@@ -1332,44 +1665,54 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
     restorePosition(saved);
   }
 
-  function matchChildren(previous: Entry[], views: readonly ViewData[]): (Entry | null)[] {
-    const keyed = new Map(previous.map((entry) => [componentKey(entry.view), entry] as const).filter(([key]) => key !== null));
-    const retained = new Set();
-    const matched = views.map((view, index) => {
+  function matchChildren(previous: Entry[], views: readonly ViewData[]) {
+    const keyed = new Map(previous.map(entry => [componentKey(entry.view), entry] as const));
+    return views.map((view, i) => {
       const key = componentKey(view);
-      const candidate = key === null ? previous[index] : keyed.get(key);
-      const old = candidate && !retained.has(candidate) && (key !== null || componentKey(candidate.view) === null) ? candidate : null;
-      if (old) retained.add(old);
-      return old;
+      if (key !== null) return keyed.get(key);
+      return previous[i] && componentKey(previous[i].view) === null ? previous[i] : undefined;
     });
-    return matched;
   }
 
-  function patchChildren(previous: Entry[], views: readonly ViewData[], parent: Element | DocumentFragment, before: Node | null): Entry[] {
+  function patchChildren(previous: Entry[], views: readonly ViewData[], parent: Element | DocumentFragment, before: Node | null,
+    updates?: readonly SparsePatch[]): Entry[] {
     const matched = matchChildren(previous, views);
     const retained = new Set(matched);
     for (const old of previous) if (!retained.has(old)) disposeEntry(old);
-    const next = views.map((view, index) => patch(matched[index], view, parent, before));
-    arrange(next, parent, before);
-    return next;
+    const next: Entry[] = [];
+    try {
+      for (const [index, view] of views.entries()) next.push(updates ? applySparse(matched[index], updates[index], parent, before)
+        : patch(matched[index], view, parent, before));
+      if (!updates || previous.length !== next.length || next.some((item, i) => item !== previous[i])) arrange(next, parent, before);
+      return next;
+    } catch (error) {
+      for (const child of next.reverse()) if (!retained.has(child)) disposeEntry(child);
+      throw error;
+    }
   }
 
   function hasComposition(entry: Entry): boolean {
-    let result = false;
-    nested(entry, (node) => {
-      if (node.draft?.composing && node.view.control?.composition !== "replace") result = true;
-    });
-    return result;
+    return !!(entry.draft?.composing && entry.view.control?.composition !== "replace") ||
+      !!entry.children?.some(child => hasComposition(child.entry ?? child)) || !!entry.child && hasComposition(entry.child);
   }
 
-  function patchKeyed(entry: Entry, view: ViewData, parent: Element | DocumentFragment): void {
+  function patchKeyed(entry: Entry, view: ViewData, parent: Element | DocumentFragment, updates?: readonly SparsePatch[]): void {
     const old = new Map(entry.children.map((child) => [child.key, child.entry]));
     const keys = new Set(view.children.map((child) => child.key));
     for (const [key, child] of old) if (!keys.has(key)) disposeEntry(child);
-    const desired = view.children.map((child) => ({ key: child.key, entry: patch(old.get(child.key) ?? null, child.view, parent, entry.end) } as Entry));
-    const sameKeys = old.size === desired.length && desired.every((child) => old.has(child.key));
-    const reordered = sameKeys && desired.some((child, index) => entry.children[index].key !== child.key);
-    if (reordered && options.composition !== "replace" && !canPreserve(parent, desired.map((child) => child.entry)) && desired.some((child) => hasComposition(child.entry))) {
+    const desired: Entry[] = [];
+    try {
+      for (const [index, child] of view.children.entries()) desired.push({ key: child.key, entry: updates
+        ? applySparse(old.get(child.key), updates[index].patch, parent, entry.end)
+        : patch(old.get(child.key), child.view, parent, entry.end) } as Entry);
+    } catch (error) {
+      for (const child of desired.reverse()) if (old.get(child.key) !== child.entry) disposeEntry(child.entry);
+      throw error;
+    }
+    const sameKeys = old.size === desired.length && desired.every(child => old.has(child.key));
+    const reordered = !sameKeys || desired.some((child, index) => entry.children[index].key !== child.key ||
+      (updates && entry.children[index].entry !== child.entry));
+    if (reordered && sameKeys && options.composition !== "replace" && !canPreserve(parent, desired.map((child) => child.entry)) && desired.some((child) => hasComposition(child.entry))) {
       const byKey = new Map(desired.map((child) => [child.key, child]));
       entry.children = entry.children.map((child) => byKey.get(child.key)!);
       entry.pendingOrder = desired.map((child) => child.key);
@@ -1380,10 +1723,11 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
     entry.children = desired;
     entry.pendingOrder = null;
     pendingOrders.delete(entry);
-    arrange(desired.map((child) => child.entry), parent, entry.end);
+    if (!updates || reordered) arrange(desired.map(child => child.entry), parent, entry.end);
   }
 
-  function patch(entry: Entry | null | undefined, view: ViewData, parent: Element | DocumentFragment, before: Node | null): Entry {
+  function patch(entry: Entry | null | undefined, view: ViewData, parent: Element | DocumentFragment, before: Node | null,
+    update?: SparsePatch): Entry {
     if (!entry) return mount(view, parent, before);
     if (!same(entry.view, view)) {
       const following = last(entry).nextSibling;
@@ -1393,21 +1737,25 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
     if (view.kind === "text") {
       if (entry.node.data !== view.value) entry.node.data = view.value;
     } else if (view.kind === "element") {
-      const liveSnapshot = view.control ? snapshotControl(entry.node, entry.draft?.composing ? "active" : "inactive") : null;
-      if (liveSnapshot && entry.node.localName !== "select") restoreControl(entry.node, liveSnapshot);
-      setAttributes(entry, view);
-      setProperties(entry, view);
-      syncEvents(entry, view);
-      entry.children = patchChildren(entry.children, controlChildren(view, entry.controlDefaults ?? {}), entry.node, null);
-      syncControlDefaults(entry, view);
-      if (liveSnapshot) restoreControl(entry.node, liveSnapshot);
+      const {node} = entry;
+      const tag = htmlTag(node);
+      const fields = update?.fields;
+      const changed = fields && !own(fields, "properties") ? new Set<string>() : undefined;
+      const previous = tag === "select" ? captureOptions(entry, view) : undefined;
+      const snapshot = view.control && (tag === "input" || tag === "textarea") ? snapshotControl(node) : undefined;
+      if (fields) work.fields += Object.keys(fields).length;
+      if (!fields || !changed || own(fields, "attributes")) setAttributes(entry, view, changed);
+      if (tag !== "textarea") setProperties(entry, view, "beforeOptions", changed);
+      if (!fields || own(fields, "events")) syncEvents(entry, view);
+      if (tag === "textarea" && !view.control && !own(view.properties, "value")) entry.controlDefaults = {};
+      const children = controlChildren(view, entry.controlDefaults ?? {});
+      entry.children = patchChildren(entry.children, children, node, null, tag === "textarea" ? undefined : update?.children);
+      if (tag === "textarea") setProperties(entry, view, "beforeOptions", changed);
+      if (tag === "select" && !previous) setProperties(entry, view, "afterOptions");
+      syncControlDefaults(entry, view, previous, snapshot);
       setControl(entry, view);
-      if (entry.draft) {
-        entry.draft.value = editableMode(entry.node) ? editableValue(entry.node) : entry.node.value;
-        entry.draft.checked = !!entry.node.checked;
-        entry.draft.selectedValues = entry.node.localName === "select" ? selectedControlValues(entry.node as unknown as HTMLSelectElement) : [];
-        entry.draft.selection = selection(entry.node);
-      }
+      syncDraft(entry);
+      syncRadioPeerDrafts(entry);
     } else if (view.kind === "foreign") {
       setAttributes(entry, view);
       setProperties(entry, view);
@@ -1421,12 +1769,12 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
     } else if (view.kind === "raw") {
       setAttributes(entry, view);
       if (!hydrating && !resourcesDeferred) setRaw(entry, view);
-    } else if (view.kind === "keyed") patchKeyed(entry, view, parent);
-    else if (view.kind === "fragment") entry.children = patchChildren(entry.children, view.children, parent, entry.end);
+    } else if (view.kind === "keyed") patchKeyed(entry, view, parent, update?.children);
+    else if (view.kind === "fragment") entry.children = patchChildren(entry.children, view.children, parent, entry.end, update?.children);
     else if (view.kind === "conditional" && entry.view.condition !== view.condition) {
       disposeEntry(entry.child);
       entry.child = mount(view.view, parent, entry.end);
-    } else entry.child = patch(entry.child, view.view, parent, entry.end);
+    } else entry.child = update ? applySparse(entry.child, update.child, parent, entry.end) : patch(entry.child, view.view, parent, entry.end);
     entry.view = view;
     return entry;
   }
@@ -1442,7 +1790,8 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
     checkedTemplateParents.set(view, parent);
   }
 
-  function prepareSparse(update: PatchInput, before: ViewData | undefined, path: ViewPath = [], source: ViewSource | null = null): SparsePatch {
+  function prepareSparse(update: PatchInput, before: ViewData | undefined, path: ViewPath = [], source: ViewSource | null = null,
+    binding?: PatchInput): SparsePatch {
     source = before?.source ?? source;
     const invalid: (message: string) => never = message => { throw new DomError("invalid-patch", message, path, source); };
     if (!update || typeof update !== "object" || typeof update.kind !== "string") invalid("A patch needs a kind");
@@ -1453,15 +1802,17 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
     if (update.kind === "replace") return freeze({ kind: "replace", view: normalize(update.view, adapters, path, source, new Set(), document.baseURI, resourcesDeferred, options.resolveResourceUrl) }) as SparsePatch;
     before ??= normalize({ kind: "fragment", children: [] }, adapters, path, source);
     if (update.kind === "control" || update.kind === "form") {
-      const child = prepareSparse(update.patch, before, path, source);
+      const child = prepareSparse(update.patch, before, path, source, update);
       if (child.view.kind !== "element") invalid("A semantic binding patch needs an element");
-      const fields = normalize({ ...child.view, [update.kind]: update.binding, children: [], template: undefined }, adapters, path, source, new Set(), document.baseURI, resourcesDeferred, options.resolveResourceUrl);
-      if (before[update.kind]?.identity !== fields[update.kind]?.identity ||
-          (update.kind === "control" && before.control?.surface?.kind !== fields.control?.surface?.kind)) {
+      const view = child.kind === "element" ? child.view : freeze({
+        ...normalize({...child.view, [update.kind]: update.binding, children: [], template: undefined},
+          adapters, path, source, new Set(), document.baseURI, resourcesDeferred, options.resolveResourceUrl), children: child.view.children,
+      });
+      if (before[update.kind]?.identity !== view[update.kind]?.identity ||
+          (update.kind === "control" && before.control?.surface?.kind !== view.control?.surface?.kind)) {
         invalid("A semantic binding identity or surface change needs a replacement");
       }
-      const view = freeze({ ...child.view, [update.kind]: fields[update.kind],
-        ...(update.kind === "control" ? {raw: fields.raw} : {}), template: undefined });
+      if (child.kind === "replace") return freeze({ kind: "replace", view }) as SparsePatch;
       return freeze({ kind: update.kind, child, view }) as SparsePatch;
     }
     if (update.kind !== before.kind) invalid("A sparse patch must match the current node kind");
@@ -1478,7 +1829,9 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
       children = freeze(update.children.map((item, index) => prepareSparse(item, before.children[index], [...path, index], source)));
       if (update.kind === "element") {
         fields = freeze(Object.fromEntries((["attributes", "properties", "events"] as const).filter(name => own(update, name)).map(name => [name, update[name]])));
-        const checked = Object.keys(fields).length ? normalize({ ...base, ...fields, children: [] }, adapters, path, source, new Set(), document.baseURI, resourcesDeferred, options.resolveResourceUrl) : base;
+        const checked = binding || Object.keys(fields).length ? normalize({
+          ...base, ...fields, ...(binding && { [binding.kind]: binding.binding }), children: [],
+        }, adapters, path, source, new Set(), document.baseURI, resourcesDeferred, options.resolveResourceUrl) : base;
         view = freeze({ ...checked, children: freeze(children.map(item => item.view)) });
       } else view = freeze({ ...base, children: freeze(children.map(item => item.view)) });
     } else if (update.kind === "keyed") {
@@ -1499,58 +1852,18 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
   }
 
   function applySparse(entry: Entry | null | undefined, update: SparsePatch, parent: Element | DocumentFragment, before: Node | null): Entry {
-    if (entry?.node?.localName === "textarea") return patch(entry, update.view, parent, before);
     if (!entry) return mount(update.view, parent, before);
     if (update.kind === "keep") { work.kept++; return entry; }
     work.patches++;
-    if (update.kind === "replace") return patch(entry, update.view, parent, before);
-    if (update.kind === "control" || update.kind === "form") {
-      const previous = entry.view;
-      entry = applySparse(entry, update.child, parent, before);
-      if (update.kind === "control") {
-        entry.view = { ...entry.view, control: previous.control };
-        setControl(entry, update.view);
-      }
-      entry.view = update.view;
-      return entry;
-    }
-    if (update.kind === "text") {
-      if (entry.node.data !== update.view.value) entry.node.data = update.view.value;
-    } else if (update.kind === "element" || update.kind === "fragment") {
-      const target = update.kind === "element" ? entry.node : parent;
-      const end = update.kind === "element" ? null : entry.end;
-      if (update.kind === "element") {
-        if (own(update.fields, "attributes")) { setAttributes(entry, update.view); work.fields++; }
-        if (own(update.fields, "properties")) { setProperties(entry, update.view); work.fields++; }
-        if (own(update.fields, "events")) { syncEvents(entry, update.view); work.fields++; }
-      }
-      const previous = entry.children;
-      const matched = matchChildren(previous, update.children.map(item => item.view));
-      const retained = new Set(matched);
-      for (const removed of previous) if (!retained.has(removed)) disposeEntry(removed);
-      entry.children = update.children.map((item, index) => applySparse(matched[index], item, target, end));
-      if (previous.length !== entry.children.length || entry.children.some((item, index) => item !== previous[index])) arrange(entry.children, target, end);
-    } else if (update.kind === "keyed") {
-      const old = new Map(entry.children.map(item => [item.key, item.entry]));
-      const keys = new Set(update.children.map(item => item.key));
-      for (const [key, removed] of old) if (!keys.has(key)) disposeEntry(removed);
-      const desired = update.children.map(item => ({ key: item.key, entry: applySparse(old.get(item.key), item.patch, parent, entry.end) } as Entry));
-      const reordered = desired.length !== entry.children.length || desired.some((item, index) => item.key !== entry.children[index].key || item.entry !== entry.children[index].entry);
-      const sameKeys = old.size === desired.length && desired.every(item => old.has(item.key));
-      if (reordered && sameKeys && options.composition !== "replace" && !canPreserve(parent, desired.map(item => item.entry)) && desired.some(item => hasComposition(item.entry))) {
-        const byKey = new Map(desired.map(item => [item.key, item]));
-        entry.children = entry.children.map(item => byKey.get(item.key)!);
-        entry.pendingOrder = desired.map(item => item.key);
-        pendingOrders.add(entry);
-        notifyDraft();
-      } else {
-        entry.children = desired;
-        entry.pendingOrder = null;
-        pendingOrders.delete(entry);
-        if (reordered) arrange(desired.map(item => item.entry), parent, entry.end);
-      }
-    } else entry.child = applySparse(entry.child, update.child, parent, entry.end);
-    entry.view = update.view;
+    const {view} = update;
+    if (update.kind === "replace") return patch(entry, view, parent, before);
+    if (update.kind !== "control" && update.kind !== "form") return patch(entry, view, parent, before, update);
+    if (update.child.kind !== "keep") return applySparse(entry, update.child, parent, before);
+    work.kept++;
+    setControl(entry, view);
+    syncDraft(entry);
+    syncRadioPeerDrafts(entry);
+    entry.view = view;
     return entry;
   }
 
@@ -1617,11 +1930,12 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
       if (rawValues.has(raw)) continue;
       if (editable(raw.control)) {
         const entry = mounted.get(raw);
+        const applied = entry && appliedControls.get(entry);
         const control = raw.control!;
         if (entry?.controlMounted && (control.serial < (entry.controlSerial ?? 0n) ||
             control.snapshot.composition !== "inactive" ||
-            ((control.externalRevision ?? 0n) <= (entry.view.control?.externalRevision ?? 0n) &&
-              control.snapshot.value === entry.view.control?.snapshot.value) ||
+            ((control.externalRevision ?? 0n) <= (applied?.externalRevision ?? 0n) &&
+              control.snapshot.value === applied?.snapshot.value) ||
             control.snapshot.value === editableValue(entry.node))) continue;
       }
       try { rawValues.set(raw, prepareRawHtml(raw.raw, options.rawHtml, document.defaultView)); }
@@ -1743,28 +2057,21 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
     if (entry.kind === "raw") { entry.rawPending = true; return; }
     if (entry.kind !== "element" && entry.kind !== "foreign") return;
     for (const name of Object.keys(entry.view.properties)) entry.defaults[name] = (entry.node as RenderNode & { [name: string]: unknown })[name];
-    if (entry.kind === "foreign") {
-      entry.hydrationPending = "hydrate";
-      return;
-    }
+    if (entry.kind === "foreign") { entry.hydrationPending = "hydrate"; return; }
     setupDraft(entry);
-    if (entry.hydrationSnapshot) {
-      if (entry.view.control && hydrationOptions.drafts !== "replace") {
-        entry.observedControl = {serial: entry.view.control.serial + 1n, snapshot: entry.hydrationSnapshot};
-      }
-      syncControlDefaults(entry, entry.view);
-      if (hydrationOptions.drafts !== "replace") restoreControl(entry.node, entry.hydrationSnapshot);
-      if (entry.draft) entry.draft.composing = entry.hydrationSnapshot.composition !== "inactive";
-    }
+    const snapshot = entry.hydrationSnapshot;
     delete entry.hydrationSnapshot;
     entry.controlMounted = hydrationOptions.drafts !== "replace";
-    if (entry.controlMounted && entry.view.control) entry.controlSerial = entry.view.control.serial + 1n;
-    if (entry.node.localName === "form") {
-      formEntries.add(entry);
-      cleanup(entry, () => formEntries.delete(entry));
-      setupForm(entry);
+    if (entry.controlMounted && entry.view.control) appliedControls.set(entry, entry.view.control);
+    if (!snapshot || !entry.draft || !entry.controlMounted) return;
+    entry.draft.dirty = !!entry.adoptedSelection || !!hydrationOptions.tracker?.touched?.(entry.node);
+    entry.draft.composing = canCompose(entry.node) && snapshot.composition !== "inactive";
+    if (entry.view.control) {
+      entry.controlSerial = entry.view.control.serial + 1n;
+      entry.observedControl = {serial: entry.controlSerial, snapshot};
     }
-    syncEvents(entry, entry.view);
+    restoreControl(entry.node, snapshot);
+    if (snapshot.kind === "options" && !entry.adoptedSelection) syncDraft(entry);
   }
 
   function commitHydration(value: ReturnType<typeof prepareHydration>, nextContext?: SchedulerContext | null, beginCommit = () => {}) {
@@ -1787,7 +2094,7 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
       nested(current, entry => {
         if (entry.kind !== "element") return;
         activateDraft(entry);
-        if (entry.node.localName === "form") setupForm(entry);
+        setupForm(entry);
         syncEvents(entry, entry.view);
       });
       nested(current, syncReset);
@@ -1815,7 +2122,12 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
     } catch (error) { fail(error); throw error; }
   }
 
+  function flushPendingResets() {
+    for (const reset of [...pendingResets.values()]) reset.finish();
+  }
+
   function commit(value: ReturnType<typeof prepare>, nextContext?: SchedulerContext | null) {
+    flushPendingResets();
     ensureLive();
     if (!prepared.has(value) || value.version !== version) throw new DomError("stale-preparation", "The prepared view does not match this renderer state");
     prepared.delete(value);
@@ -1823,7 +2135,8 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
     try {
       if (current) checkAttached(current, host);
       else host.replaceChildren();
-      current = cleanupGroup(() => value.patch && !sparseStructureChanged ? applySparse(current, value.patch, host, null) : patch(current, value.view, host, null));
+      current = cleanupGroup(() => value.patch && !sparseStructureChanged
+        ? applySparse(current, value.patch, host, null) : patch(current, value.view, host, null));
       sparseStructureChanged = false;
       nested(current, syncReset);
       version++;
@@ -1862,6 +2175,13 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
     });
   }
 
+  function schedulePendingOrders() {
+    if (pendingOrders.size) queueMicrotask(() => {
+      if (disposed || failed) return;
+      try { reconcileDrafts(); } catch (error) { fail(error); }
+    });
+  }
+
   function reconcileDrafts() {
     ensureLive();
     let changed = false;
@@ -1893,16 +2213,14 @@ export function createRenderer(host: Element | DocumentFragment, options: Render
   }) : null;
   observer?.observe(host, { subtree: true, childList: true });
   const api = freeze({
-    prepare, commit, preflightHydration, prepareHydration, commitHydration, activateResources, inspectDrafts, reconcileDrafts, inspectResources,
+    prepare, commit, flushPendingResets, preflightHydration, prepareHydration, commitHydration, activateResources, inspectDrafts, reconcileDrafts, inspectResources,
     inspectWork: () => freeze({ ...work }),
     dispose(disposal: { preserveDom?: boolean } = {}) {
       if (disposed) return;
       disposed = true;
       observer?.disconnect();
       cleanupGroup(() => {
-        if (current) disposeEntry(current, !disposal.preserveDom);
-        for (const entry of [...foreignEntries]) disposeEntry(entry, !disposal.preserveDom);
-        for (const entry of [...rawEntries]) disposeEntry(entry, !disposal.preserveDom);
+        disposeTree(!disposal.preserveDom);
         for (const release of [...immediateResources]) release();
       });
       current = null;

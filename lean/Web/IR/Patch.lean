@@ -113,8 +113,11 @@ mutual
       | .element oldName oldAttributes oldProperties oldEvents oldChildren,
           .element name attributes properties events children =>
         if same : oldName = name then
-          same ▸ .element (change oldAttributes attributes) (change oldProperties properties)
-            (eventChange oldEvents events) (diffChildren fuel oldChildren children)
+          if name.localName == "input" && Html.inputKind oldAttributes oldProperties != Html.inputKind attributes properties then
+            .replace (.element name attributes properties events children)
+          else
+            same ▸ .element (change oldAttributes attributes) (change oldProperties properties)
+              (eventChange oldEvents events) (diffChildren fuel oldChildren children)
         else .replace (.element name attributes properties events children)
       | .fragment old, .fragment children => .fragment (diffChildren fuel old children)
       | .branch oldIdentity oldCondition old, .branch identity condition content =>
@@ -130,7 +133,10 @@ mutual
         if same : oldBoundary = boundary then same ▸ .component (diffFuel fuel old content)
         else .replace (.component boundary content)
       | .control oldBinding old, .control binding content =>
-        if oldBinding.identity == binding.identity then .control binding (diffFuel fuel old content)
+        if oldBinding.identity == binding.identity then
+          match diffFuel fuel old content with
+          | .replace _ => .replace (.control binding content)
+          | child => .control binding child
         else .replace (.control binding content)
       | .form oldBinding old, .form binding content =>
         if oldBinding.identity == binding.identity then .form binding (diffFuel fuel old content)

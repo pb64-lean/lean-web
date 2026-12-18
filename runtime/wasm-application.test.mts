@@ -6,6 +6,7 @@ import {
   decodeWasmRuntimeInfo,
   isWasmRouteAccepted,
   startWasmBrowserApplication,
+  prepareWasmHydration,
   combineWasmRendererOptions,
 } from "./wasm-application.mjs";
 
@@ -128,7 +129,7 @@ assert.throws(() => decodeWasmRuntimeInfo({
   revision: "abc123", execution: "main",
 }));
 
-const host = { nodeType: 1 } as unknown as Element;
+const host = { nodeType: 1, addEventListener() {}, removeEventListener() {} } as unknown as Element;
 const document = {
   defaultView: undefined,
   querySelector: (selector: string) => selector === "#app" ? host : null,
@@ -143,8 +144,42 @@ const window = {
   URL,
   location: { pathname: "/", search: "" },
   queueMicrotask,
+  addEventListener() {},
   removeEventListener() {},
 } as unknown as Window & Pick<typeof globalThis, "Date" | "URL">;
+let closed = 0;
+await assert.rejects(startWasmBrowserApplication({
+  createClient() { throw new Error("client creation failed"); },
+  close() { closed++; },
+}, {window}), /client creation failed/);
+assert.equal(closed, 1);
+const retry = await startWasmBrowserApplication({
+  createClient() {
+    const frame = {revision: "1", view, outputs: []};
+    return {initialize: async () => frame, dispatch: async () => frame, dispose: async () => {}};
+  },
+  close() { closed++; },
+}, {window, documentOwner: false});
+assert.equal(retry.status, "running");
+await retry.dispose();
+assert.equal(closed, 2);
+
+const identity = {root: "hydrate", build: "test", abi: "1", protocol: "1", schema: "1", template: "test", view: "4"};
+const envelope = {
+  textContent: JSON.stringify({identity, paths: [], bindings: {kind: "text", value: "ready"}}),
+  getAttribute: (name: string) => name === "type" ? "application/json" : identity.root,
+};
+const listeners = new Set<EventListener>();
+const hydrationHost = {
+  id: identity.root,
+  getRootNode: () => ({querySelectorAll: (selector: string) => selector === "[id]" ? [hydrationHost] : [envelope]}),
+  getAttribute: (name: string) => identity[name.slice("data-web-".length) as keyof typeof identity],
+  addEventListener(_type: string, listener: EventListener) { listeners.add(listener); },
+  removeEventListener(_type: string, listener: EventListener) { listeners.delete(listener); },
+} as unknown as Element;
+assert.throws(() => prepareWasmHydration(hydrationHost, undefined, 0), /startup binding limit/);
+assert.equal(listeners.size, 0);
+
 let rejectDisposal!: (reason: unknown) => void;
 const pendingDisposal = new Promise<void>((_resolve, reject) => { rejectDisposal = reject; });
 let closeStarted = false;

@@ -50,7 +50,13 @@ export function prepareWasmHydration(host: Element, maxBytes = 1048576, maxQueue
   }
   const tracker = createEarlyFormTracker(host);
   const bindings = (value as { bindings?: unknown }).bindings;
-  if (bindings !== undefined) return captureHydration(host, source, paths as string[][], bindings, tracker, maxQueuedBindings, rendererOptions);
+  if (bindings !== undefined) {
+    try {
+      return captureHydration(host, source, paths as string[][], bindings, tracker, maxQueuedBindings, rendererOptions);
+    } finally {
+      tracker.dispose();
+    }
+  }
   return Object.freeze({ host, source, paths: Object.freeze(paths.map(path => Object.freeze([...path]))),
     tracker, dispose: () => tracker.dispose() });
 }
@@ -135,10 +141,8 @@ function captureHydration(host: Element, source: string, paths: readonly (readon
     if (canonical(token.paths) !== canonical(paths)) throw new HydrationError("paths");
     adoptionMessages(token);
     renderer.commitHydration(renderer.prepareHydration(token, view));
-    tracker.dispose();
   } catch (error) {
     renderer.dispose({preserveDom: true});
-    tracker.dispose();
     throw error;
   }
   return Object.freeze({host, source, paths, tracker, renderer,

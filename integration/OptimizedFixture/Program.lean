@@ -90,6 +90,13 @@ def formView (label : String) (revision : Nat) : IR.View Msg :=
 
 def viewPatch (before after : IR.View Msg) := (IR.diff before after).pack
 
+def inputView (type : String) : IR.View Msg :=
+  .control {
+    identity := "field"
+    state := { snapshot := { draft := if type == "file" then .files [] else .text "draft" } }
+    handle := fun _ => none }
+    (element "input" [.text ⟨none, "type"⟩ (some type)] [] [] [])
+
 def messageLabel : Msg → String
   | .picked label => label
   | _ => ""

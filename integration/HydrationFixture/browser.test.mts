@@ -179,6 +179,41 @@ for (const engine of ["chromium", "firefox", "webkit"] as const) {
     } finally { await browser.close(); await server.close(); }
   });
 
+  test(`${engine}: immediate submission after reset keeps composition inactive in the Lean model`, async t => {
+    const server = await serveFiles(new URL("../../", import.meta.url));
+    t.after(() => server.close());
+    const browser = await tools[engine].launch({headless: true});
+    t.after(() => browser.close());
+    const page = await browser.newPage();
+    await page.goto(server.url + "/integration/HydrationFixture/");
+    await page.locator('body[data-ready="true"]').waitFor();
+    const states = await page.evaluate(() => {
+      const {api} = hydrationExample;
+      const pending: unknown[] = [];
+      let defer = false;
+      const app = hydrationExample.hydrate("first", {}, {...api,
+        formMessages(...args: Parameters<typeof api.formMessages>) {
+          const messages = api.formMessages(...args);
+          if (!defer) return messages;
+          pending.push(...messages);
+          return [];
+        },
+      });
+      const input = document.querySelector<HTMLTextAreaElement>("#first textarea")!;
+      input.dispatchEvent(new CompositionEvent("compositionstart", {bubbles: true}));
+      const acknowledged = api.composition(app.state);
+      defer = true;
+      input.form!.reset();
+      input.form!.requestSubmit();
+      return [acknowledged, ...pending.map(message => {
+        app.send(message);
+        return api.composition(app.state);
+      })];
+    });
+    assert.deepEqual(states, ["active", "inactive", "inactive"]);
+    assert.deepEqual(await page.evaluate(() => hydrationExample.errors), []);
+  });
+
   test(`${engine}: mismatches preserve the complete static root and release ownership`, async () => {
     const server = await serveFiles(new URL("../../", import.meta.url));
     const browser = await tools[engine].launch({ headless: true });

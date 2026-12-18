@@ -29,13 +29,10 @@ def escapeAttribute (value : String) : String :=
     | '\r' => "&#13;"
     | _ => String.singleton character
 
-def namespaceUri : Html.Namespace → String
-  | .html => "http://www.w3.org/1999/xhtml"
-  | .svg => "http://www.w3.org/2000/svg"
-  | .mathml => "http://www.w3.org/1998/Math/MathML"
-  | .custom value => value
+def namespaceUri : Html.Namespace → String := Html.Namespace.uri
 
-private def htmlSpace (name : Html.ElementName) : Bool := namespaceUri name.space == namespaceUri .html
+def isHtmlNamespace (space : Html.Namespace) : Bool := space.isHtml
+
 private def svgSpace (name : Html.ElementName) : Bool := namespaceUri name.space == namespaceUri .svg
 private def mathSpace (name : Html.ElementName) : Bool := namespaceUri name.space == namespaceUri .mathml
 private def issue (context : Context) (code : String) : Diagnostic := ⟨code, context.path, context.source⟩
@@ -64,38 +61,87 @@ private def canonical (adjusted : List String) (name : String) : Bool :=
 
 private def foreignBreakout : List String := ["b", "big", "blockquote", "body", "br", "center", "code", "dd", "div", "dl", "dt", "em", "embed", "font", "h1", "h2", "h3", "h4", "h5", "h6", "head", "hr", "i", "img", "li", "listing", "menu", "meta", "nobr", "ol", "p", "pre", "ruby", "s", "small", "span", "strong", "strike", "sub", "sup", "table", "tt", "u", "ul", "var"]
 
+private def openElements (context : Context) : List (Html.Namespace × String) :=
+  let parent := context.parent
+  let space := if isHtmlNamespace parent.space then .html else if svgSpace parent then .svg
+    else if mathSpace parent then .mathml else parent.space
+  (space, parent.localName) :: context.ancestors
+
+def Context.descend (context : Context) (name : Html.ElementName) (attributes : List Html.Attribute) : Context :=
+  { context with parent := name, parentAttributes := attributes, ancestors := openElements context }
+
+private def svgIntegration : List String := ["foreignObject", "desc", "title"]
+private def mathTextIntegration : List String := ["mi", "mo", "mn", "ms", "mtext"]
+
 private def childNamespace (context : Context) (name : Html.ElementName) : String :=
   let parent := context.parent
-  let html := htmlSpace parent || (svgSpace parent && ["foreignObject", "desc", "title"].contains parent.localName) ||
-    (mathSpace parent && ["mi", "mo", "mn", "ms", "mtext"].contains parent.localName && !["mglyph", "malignmark"].contains name.localName)
+  let html :=
+    if mathSpace parent then
+      if parent.localName == "annotation-xml" then
+        name.localName == "svg" || (attributeValue context.parentAttributes "encoding").any fun value =>
+          ["text/html", "application/xhtml+xml"].contains value.toLower
+      else mathTextIntegration.contains parent.localName && !["mglyph", "malignmark"].contains name.localName
+    else isHtmlNamespace parent.space || (svgSpace parent && svgIntegration.contains parent.localName)
   if html then
     if name.localName == "svg" then namespaceUri .svg
     else if name.localName == "math" then namespaceUri .mathml
     else namespaceUri .html
   else namespaceUri parent.space
 
-private def ancestorInScope (context : Context) (names boundaries : List String) : Bool :=
-  ((context.ancestors.takeWhile fun name => !(boundaries ++ ["applet", "caption", "html",
-    "table", "td", "th", "marquee", "object", "template", "foreignObject", "desc", "title",
-    "mi", "mo", "mn", "ms", "mtext", "annotation-xml"]).contains name).any names.contains)
+private def ancestorInScope (ancestors : List (Html.Namespace × String)) (names boundaries : List String) : Bool :=
+  let target := fun (space, tag) => isHtmlNamespace space && names.contains tag
+  (ancestors.find? fun (space, tag) =>
+    if isHtmlNamespace space then
+      names.contains tag || boundaries.contains tag ||
+        ["applet", "caption", "html", "table", "td", "th", "marquee", "object", "select", "template"].contains tag
+    else if namespaceUri space == namespaceUri .mathml then tag == "annotation-xml" || mathTextIntegration.contains tag
+    else namespaceUri space == namespaceUri .svg && svgIntegration.contains tag).any target
+
+private def rubyTags : List String := ["rb", "rtc", "rp", "rt"]
+
+private def generatesImpliedEndTags (ancestors : List (Html.Namespace × String))
+    (except? : Option String) : Bool :=
+  ancestors.head?.any fun (space, tag) =>
+    isHtmlNamespace space && some tag != except? &&
+      (["dd", "dt", "li", "optgroup", "option", "p"].contains tag || rubyTags.contains tag)
+
+private def paragraphClosers : List String := [
+  "address", "article", "aside", "blockquote", "center", "details", "dialog", "dir", "div",
+  "dl", "fieldset", "figcaption", "figure", "footer", "header", "hgroup", "main", "menu",
+  "nav", "ol", "p", "search", "section", "summary", "ul",
+  "h1", "h2", "h3", "h4", "h5", "h6", "pre", "listing", "form", "li", "dd", "dt",
+  "plaintext", "table", "hr", "xmp"]
+
+private def closesAncestor (ancestors : List (Html.Namespace × String)) (tag : String) : Bool :=
+  if rubyTags.contains tag then
+    let except? := if ["rp", "rt"].contains tag then some "rtc" else none
+    ancestorInScope ancestors ["ruby"] [] && generatesImpliedEndTags ancestors except?
+  else if ["input", "textarea", "select"].contains tag then
+    ancestorInScope ancestors ["select"] []
+  else if paragraphClosers.contains tag && ancestorInScope ancestors ["p"] ["button"] then true
+  else if ["option", "optgroup", "hr"].contains tag then
+    ancestorInScope ancestors ["select"] [] &&
+      generatesImpliedEndTags ancestors (if tag == "option" then some "optgroup" else none)
+  else false
 
 private def elementAllowed (context : Context) (name : Html.ElementName) (static : Bool) : Bool :=
   let tag := name.localName
-  let parent := context.parent.localName
+  let parent := if isHtmlNamespace context.parent.space then context.parent.localName else ""
+  let restrictedParent := ["table", "tbody", "thead", "tfoot", "tr", "colgroup", "select", "optgroup", "option"].contains parent
+  let ancestors := openElements context
+  let hasAncestor := fun tag => ancestors.any fun (space, ancestor) => isHtmlNamespace space && ancestor == tag
   elementName tag && childNamespace context name == namespaceUri name.space &&
-  (if svgSpace name then canonical svgNames tag &&
-    !foreignBreakout.contains tag
-  else if mathSpace name then tag == tag.toLower && tag != "annotation-xml" && !foreignBreakout.contains tag
-  else htmlSpace name && tag == tag.toLower &&
+  (if svgSpace name then canonical svgNames tag && !foreignBreakout.contains tag && !restrictedParent
+  else if mathSpace name then tag == tag.toLower && !foreignBreakout.contains tag && !restrictedParent
+  else isHtmlNamespace name.space && tag == tag.toLower &&
     !["html", "head", "body", "plaintext", "xmp", "noembed", "noframes", "frameset", "frame", "image", "isindex", "listing", "keygen", "basefont", "bgsound"].contains tag &&
     (static || !["template", "noscript"].contains tag) &&
-    !(tag == "noscript" && context.ancestors.contains "noscript") &&
+    !(tag == "noscript" && hasAncestor tag) &&
     (if static && tag == "template" then true else
-    !(context.ancestors.contains "p" && ["address", "article", "aside", "blockquote", "div", "dl", "fieldset", "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6", "header", "hgroup", "hr", "main", "menu", "nav", "ol", "p", "pre", "section", "table", "ul"].contains tag) &&
-    !(["a", "button", "form", "option", "optgroup", "select", "nobr"].contains tag && context.ancestors.contains tag) &&
-    !(tag == "li" && ancestorInScope context ["li"] ["ol", "ul", "menu"]) &&
-    !(["dt", "dd"].contains tag && ancestorInScope context ["dt", "dd"] ["dl"]) &&
-    !(["rb", "rtc", "rp", "rt"].contains tag && context.ancestors.any (["rb", "rtc", "rp", "rt"].contains ·)) &&
+    !closesAncestor ancestors tag &&
+    !(["a", "button", "form", "option", "optgroup", "nobr"].contains tag && hasAncestor tag) &&
+    !(tag == "li" && ancestorInScope ancestors ["li"] ["ol", "ul", "menu"]) &&
+    !(["dt", "dd"].contains tag && ancestorInScope ancestors ["dt", "dd"] ["dl"]) &&
     !(["h1", "h2", "h3", "h4", "h5", "h6"].contains parent && ["h1", "h2", "h3", "h4", "h5", "h6"].contains tag) &&
     (if parent == "table" then ["caption", "colgroup", "tbody", "thead", "tfoot"].contains tag
      else if ["tbody", "thead", "tfoot"].contains parent then tag == "tr"
@@ -112,9 +158,9 @@ private def serializeAttribute (context : Context) (name : Html.ElementName) (at
   let fieldName := field.localName
   if !asciiName fieldName then throw (issue context "attr-name")
   let expectedNamespace :=
-    if !htmlSpace name && ["xlink:actuate", "xlink:arcrole", "xlink:href", "xlink:role", "xlink:show", "xlink:title", "xlink:type"].contains fieldName then some "http://www.w3.org/1999/xlink"
-    else if !htmlSpace name && ["xml:lang", "xml:space", "xml:base"].contains fieldName then some "http://www.w3.org/XML/1998/namespace"
-    else if !htmlSpace name && ["xmlns", "xmlns:xlink"].contains fieldName then some "http://www.w3.org/2000/xmlns/"
+    if !isHtmlNamespace name.space && ["xlink:actuate", "xlink:arcrole", "xlink:href", "xlink:role", "xlink:show", "xlink:title", "xlink:type"].contains fieldName then some "http://www.w3.org/1999/xlink"
+    else if !isHtmlNamespace name.space && ["xml:lang", "xml:space", "xml:base"].contains fieldName then some "http://www.w3.org/XML/1998/namespace"
+    else if !isHtmlNamespace name.space && ["xmlns", "xmlns:xlink"].contains fieldName then some "http://www.w3.org/2000/xmlns/"
     else none
   if field.namespaceUri != expectedNamespace then throw (issue context "attr-namespace")
   if !(if svgSpace name then canonical svgAttributes fieldName else if mathSpace name then canonical ["definitionURL"] fieldName else fieldName == fieldName.toLower) then
@@ -169,45 +215,42 @@ private def optionValue (fuel : Nat) (attributes : List Html.Attribute)
       character == ' ' || character == '\t' || character == '\n' || character == '\r' ||
         character == '\x0c').toList.map (·.toString) |>.filter (!·.isEmpty))
 
-private def selectedChildren (fuel : Nat) (selected : List String) (view : Html Msg) : Html Msg :=
-  match fuel with
-  | 0 => view
-  | fuel + 1 => match view with
-    | .element name attributes values events children =>
-        if htmlSpace name && name.localName == "option" then
-          let present := selected.contains (optionValue fuel attributes values children)
-          .element name (setAttribute attributes "selected" (if present then some "" else none))
-            (values.filter fun value => match value with
-              | .selected _ | .customBoolean "defaultSelected" _ => false
-              | _ => true) events children
-        else .element name attributes values events (children.map (selectedChildren fuel selected))
-    | .fragment children => .fragment (children.map (selectedChildren fuel selected))
-    | .conditional identity condition left right =>
-        .conditional identity condition (selectedChildren fuel selected left) (selectedChildren fuel selected right)
-    | .keyed identity children =>
-        .keyed identity (children.map fun (key, child) => (key, selectedChildren fuel selected child))
-    | .component boundary child => .component boundary (selectedChildren fuel selected child)
-    | .located source child => .located source (selectedChildren fuel selected child)
-    | _ => view
+private inductive OptionSelection where
+  | scalar (value : String)
+  | managed (values : List String)
 
-private def hasSelectedOption (fuel : Nat) (view : Html Msg) : Bool :=
-  match fuel with
-  | 0 => false
-  | fuel + 1 => match view with
-    | .element name attributes _ _ children =>
-        if htmlSpace name && name.localName == "option" then
-          (attributeValue attributes "selected").isSome
-        else children.any (hasSelectedOption fuel)
-    | .fragment children => children.any (hasSelectedOption fuel)
-    | .conditional _ condition left right => hasSelectedOption fuel (if condition then left else right)
-    | .keyed _ children => children.any fun (_, child) => hasSelectedOption fuel child
-    | .component _ child | .located _ child => hasSelectedOption fuel child
-    | _ => false
+private def selectedChildren (fuel : Nat) (selected : OptionSelection) (view : Html Msg) :
+    StateM Bool (Html Msg) := do
+  let fuel + 1 := fuel | return view
+  match view with
+  | .element name attributes values events children =>
+      if isHtmlNamespace name.space && name.localName == "option" then
+        let value := optionValue fuel attributes values children
+        let matched ← get
+        let present := match selected with
+          | .scalar target => !matched && target == value
+          | .managed targets => targets.contains value
+        if present then set true
+        return .element name (setAttribute attributes "selected" (if present then some "" else none))
+          (values.filter fun value => match value with
+            | .selected _ | .customBoolean "defaultSelected" _ => false
+            | _ => true) events children
+      return .element name attributes values events (← children.mapM (selectedChildren fuel selected))
+  | .fragment children => return .fragment (← children.mapM (selectedChildren fuel selected))
+  | .conditional identity condition left right =>
+      if condition then return .conditional identity true (← selectedChildren fuel selected left) right
+      return .conditional identity false left (← selectedChildren fuel selected right)
+  | .keyed identity children =>
+      return .keyed identity (← children.mapM fun (key, child) => do
+        return (key, ← selectedChildren fuel selected child))
+  | .component boundary child => return .component boundary (← selectedChildren fuel selected child)
+  | .located source child => return .located source (← selectedChildren fuel selected child)
+  | _ => return view
 
 private def selectedOptions (fuel : Nat) (attributes : List Html.Attribute)
-    (selected : List String) (children : List (Html Msg)) : List (Html Msg) :=
-  let children := children.map (selectedChildren fuel selected)
-  if (attributeValue attributes "multiple").isSome || children.any (hasSelectedOption fuel) then children
+    (selected : OptionSelection) (children : List (Html Msg)) : List (Html Msg) :=
+  let (children, matched) := (children.mapM (selectedChildren fuel selected)).run false
+  if (attributeValue attributes "multiple").isSome || matched then children
   else .element ⟨.html, "option"⟩ [
     .text ⟨none, "data-web-empty-selection"⟩ (some ""),
     .text ⟨none, "value"⟩ (some ""),
@@ -216,9 +259,11 @@ private def selectedOptions (fuel : Nat) (attributes : List Html.Attribute)
     .boolean ⟨none, "hidden"⟩ true] [] [] [] :: children
 
 private def properties (fuel : Nat) (context : Context) (name : Html.ElementName) (attributes : List Html.Attribute)
-    (values : List Html.Property) (children : List (Html Msg)) : Except Diagnostic (List Html.Attribute × List (Html Msg)) := do
+    (values : List Html.Property) (children : List (Html Msg)) (managedSelection : Option (List String)) :
+    Except Diagnostic (List Html.Attribute × List (Html Msg)) := do
   let mut result := attributes
   let mut children := children
+  let mut selection := managedSelection.map OptionSelection.managed
   let defaults := values.filter fun value => match value with
     | .customText "defaultValue" _ | .customBoolean "defaultChecked" _ | .customBoolean "defaultSelected" _ => true
     | _ => false
@@ -234,25 +279,29 @@ private def properties (fuel : Nat) (context : Context) (name : Html.ElementName
       | .readOnly value => pure ("readonly", if value then some "" else none, false)
       | .tabIndex value => pure ("tabindex", some (toString value), false)
       | .customText "defaultValue" value =>
-          if !htmlSpace name || !["input", "textarea"].contains name.localName then
+          if !isHtmlNamespace name.space || !["input", "textarea"].contains name.localName then
             throw (issue context "unrepresentable-property")
           pure ("value", some value, true)
       | .customBoolean "defaultChecked" value =>
-          if !htmlSpace name || name.localName != "input" then throw (issue context "unrepresentable-property")
+          if !isHtmlNamespace name.space || name.localName != "input" then throw (issue context "unrepresentable-property")
           pure ("checked", if value then some "" else none, true)
       | .customBoolean "defaultSelected" value =>
-          if !htmlSpace name || name.localName != "option" then throw (issue context "unrepresentable-property")
+          if !isHtmlNamespace name.space || name.localName != "option" then throw (issue context "unrepresentable-property")
           pure ("selected", if value then some "" else none, true)
       | .customText field value =>
           if ["id", "title", "name", "type", "placeholder", "href", "src", "action", "method", "target", "rel", "role", "className", "htmlFor"].contains field then
             pure (if field == "className" then "class" else if field == "htmlFor" then "for" else field, some value, false)
           else throw (issue context "unrepresentable-property")
       | _ => throw (issue context "unrepresentable-property")
-    if live && field == "value" && name.localName == "textarea" then
+    if live && field == "value" && isHtmlNamespace name.space && name.localName == "textarea" then
       children := [.text (value.getD "")]
-    else if live && field == "value" && name.localName == "select" then
-      children := selectedOptions fuel result [value.getD ""] children
+    else if live && field == "value" && isHtmlNamespace name.space && name.localName == "select" then
+      selection := some (.scalar (value.getD ""))
     else result := setAttribute result field value
+  if isHtmlNamespace name.space && name.localName == "select" && selection.isNone then
+    selection := (attributeValue result "value").map OptionSelection.scalar
+  if let some selected := selection then
+    children := selectedOptions fuel result selected children
   return (result, children)
 
 structure Markup where
@@ -274,7 +323,8 @@ def Markup.writeTo [Monad m] (value : Markup) (emit : String → m Unit) : m Uni
 
 private def render (resolveRaw : Html.Raw.Boundary → Except String (Html Empty))
     (resolveForeign : Html.ForeignBoundary → Codec.Value → Except String (Option (Html Empty)))
-    (fuel : Nat) (context : Context) (view : Html Msg) (static : Bool) : Except Diagnostic Markup := do
+    (fuel : Nat) (context : Context) (view : Html Msg) (static : Bool)
+    (managedSelection : Option (List String) := none) : Except Diagnostic Markup := do
   let fuel + 1 := fuel | throw (issue context "depth-limit")
   let wrap (kind : String) (values : List String) (content : Markup) :=
     if static then content else Markup.concat [Markup.text (comment (marker kind values)),
@@ -282,24 +332,24 @@ private def render (resolveRaw : Html.Raw.Boundary → Except String (Html Empty
   match view with
   | .text value =>
       if !noNull value then throw (issue context "null-character")
-      if htmlSpace context.parent && ["table", "tbody", "thead", "tfoot", "tr", "colgroup"].contains context.parent.localName && !whitespace value then
+      if isHtmlNamespace context.parent.space && ["table", "tbody", "thead", "tfoot", "tr", "colgroup"].contains context.parent.localName && !whitespace value then
         throw (issue context "table-text")
       return Markup.text ((if static then "" else comment "web:text") ++ escapeText value)
   | .element name attributes values events children =>
       if !(Html.contentIssues name attributes values (runtimeUrls := false)).isEmpty || events.any (fun event => !event.policy.valid) then
         throw (issue context "invalid-html")
-      if !static && htmlSpace name && ["template", "noscript"].contains name.localName then
+      if !static && isHtmlNamespace name.space && ["template", "noscript"].contains name.localName then
         throw (issue context "static-only-element")
       if !elementAllowed context name static then throw (issue context "element-context")
-      let (attributes, children) ← properties fuel context name attributes values children
+      let (attributes, children) ← properties fuel context name attributes values children managedSelection
       let names := attributes.map fun attr => match attr with | .text name _ | .boolean name _ => name.localName
       if (Html.firstDuplicate names).isSome then throw (issue context "duplicate-attr")
       let serialized ← attributes.mapM (serializeAttribute context name)
       let opening := "<" ++ name.localName ++ String.join serialized ++ ">"
-      if htmlSpace name && voidElements.contains name.localName then
+      if isHtmlNamespace name.space && voidElements.contains name.localName then
         if !children.isEmpty then throw (issue context "void-children")
         return Markup.text opening
-      let content ← if htmlSpace name && textElements.contains name.localName then do
+      let content ← if isHtmlNamespace name.space && textElements.contains name.localName then do
           let some value := literalText children | throw (issue context "text-element-children")
           if !noNull value then throw (issue context "null-character")
           if ["style", "iframe"].contains name.localName then
@@ -307,10 +357,10 @@ private def render (resolveRaw : Html.Raw.Boundary → Except String (Html Empty
             pure (Markup.text value)
           else pure (Markup.text ((if name.localName == "textarea" && value.startsWith "\n" then "\n" else "") ++ escapeText value))
         else do
-          let childContext := { context with parent := name, ancestors := name.localName :: context.ancestors }
+          let childContext := context.descend name attributes
           let parts ← children.mapIdxM fun index child => render resolveRaw resolveForeign fuel { childContext with path := context.path ++ [toString index] } child static
           pure (Markup.concat parts)
-      let initialLF := if static && htmlSpace name && name.localName == "pre" && content.startsWithLF
+      let initialLF := if static && isHtmlNamespace name.space && name.localName == "pre" && content.startsWithLF
         then "\n" else ""
       return Markup.concat [Markup.text (opening ++ initialLF), content, Markup.text ("</" ++ name.localName ++ ">")]
   | .fragment children =>
@@ -373,40 +423,41 @@ private def render (resolveRaw : Html.Raw.Boundary → Except String (Html Empty
       let values := values.filter fun value => match value with
         | .value _ | .checked _ | .selected _ => false
         | _ => true
-      let (values, children) ← match binding.state.snapshot.draft with
+      let isInput (kind : Forms.DraftCapability) := name.localName == "input" && Html.inputKind attributes values == kind
+      let (values, selection) ← match binding.state.snapshot.draft with
         | .markup _ => throw (issue context "control-draft-kind")
         | .text value => do
-            if name.localName == "select" || (attributeValue attributes "type").map String.toLower == some "file" then
+            if name.localName == "select" || isInput .files then
               throw (issue context "control-draft-kind")
-            pure (.value value :: values, children)
+            pure (.value value :: values, none)
         | .checked value => do
-            if name.localName != "input" || !(["checkbox", "radio"].contains ((attributeValue attributes "type").getD "text").toLower) then
+            if !isInput .checked then
               throw (issue context "control-draft-kind")
-            pure (.checked value :: values, children)
+            pure (.checked value :: values, none)
         | .options selected => do
             if name.localName != "select" then throw (issue context "control-draft-kind")
-            pure (values, selectedOptions fuel attributes selected children)
+            pure (values, some selected)
         | .files files => do
-            if name.localName != "input" || (attributeValue attributes "type").map String.toLower != some "file" then
+            if !isInput .files then
               throw (issue context "control-draft-kind")
             unless files.isEmpty do throw (issue context "file-control-server-selection")
-            pure (values, children)
-      let rendered ← render resolveRaw resolveForeign fuel context (.element name attributes values events children) static
+            pure (values, none)
+      let rendered ← render resolveRaw resolveForeign fuel context (.element name attributes values events children) static selection
       return Markup.concat [Markup.text (if static then "" else comment (marker "control" [binding.identity])), rendered]
   | .form binding content =>
       let .element name _ _ _ _ := content | throw (issue context "form-element")
-      if !htmlSpace name || name.localName != "form" then throw (issue context "form-element")
+      if !isHtmlNamespace name.space || name.localName != "form" then throw (issue context "form-element")
       let rendered ← render resolveRaw resolveForeign fuel context content static
       return Markup.concat [Markup.text (if static then "" else comment (marker "form" [binding.identity])), rendered]
 termination_by fuel
 
 def htmlChunks (view : Html Msg) (options : Options := {}) (context : Context := {}) : Except Diagnostic Markup := do
-  let result ← render options.rawHtml options.foreignHtml options.maxDepth { context with ancestors := context.parent.localName :: context.ancestors } view false
+  let result ← render options.rawHtml options.foreignHtml options.maxDepth context view false
   if result.byteSize > options.maxBytes then throw ⟨"byte-limit", context.path, context.source⟩
   return result
 
 def staticHtmlChunks (view : Html Msg) (options : Options := {}) (context : Context := {}) : Except Diagnostic Markup := do
-  let result ← render options.rawHtml options.foreignHtml options.maxDepth { context with ancestors := context.parent.localName :: context.ancestors } view true
+  let result ← render options.rawHtml options.foreignHtml options.maxDepth context view true
   if result.byteSize > options.maxBytes then throw ⟨"byte-limit", context.path, context.source⟩
   return result
 

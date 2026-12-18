@@ -11,6 +11,14 @@ inductive Namespace where
   | custom (uri : String)
   deriving DecidableEq, Repr
 
+def Namespace.uri : Namespace → String
+  | .html => "http://www.w3.org/1999/xhtml"
+  | .svg => "http://www.w3.org/2000/svg"
+  | .mathml => "http://www.w3.org/1998/Math/MathML"
+  | .custom value => value
+
+def Namespace.isHtml (space : Namespace) : Bool := space.uri == Namespace.html.uri
+
 structure ElementName where
   space : Namespace := .html
   localName : String

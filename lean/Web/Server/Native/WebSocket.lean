@@ -128,8 +128,10 @@ private def handle (options : Options) (policy : Policy) (application : Applicat
         return validateDecision options.limits (.reject {
           status := failure.status, reason := failure.id, extraHeaders})
       | .ok authenticated =>
+        scope.check
         unless originAllowed options config authenticated request do return .reject {status := 403}
         let decision := validateDecision options.limits (← policy scope authenticated request)
+        scope.check
         if let .accept _ := decision then authority.set (some authenticated)
         return decision
     let watcher ← IO.mkRef (none : Option (AsyncTask Unit))
@@ -138,6 +140,7 @@ private def handle (options : Options) (policy : Policy) (application : Applicat
       let some authenticated ← authority.get
         | throw <| IO.userError "WEB_WEBSOCKET_AUTHORITY"
       let _ ← scope.acquire (Ws.Connection.requestAbort session.connection)
+      scope.check
       let applicationFailed ← IO.Promise.new
       watcher.set (some (← (watchConnection scope session.connection applicationFailed).asTask))
       try application scope authenticated session

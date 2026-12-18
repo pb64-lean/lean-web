@@ -20,7 +20,9 @@ test("window host handles raw hashes, safe navigation, clipboard, timezone, and 
       replace(url: string) { replaced.push(url); },
     },
     history: {
-      replaceState(_data: unknown, _unused: string, url?: string | URL | null) {
+      state: {draft: "saved"},
+      replaceState(data: unknown, _unused: string, url?: string | URL | null) {
+        assert.deepEqual(data, this.state);
         if (typeof url === "string") {
           historyUrls.push(url);
           currentHash = new URL(url).hash;
@@ -29,6 +31,7 @@ test("window host handles raw hashes, safe navigation, clipboard, timezone, and 
     },
     document: {
       querySelector(selector: string) {
+        if (selector === "[") throw new DOMException("Invalid selector", "SyntaxError");
         return selector === "#feed" ? (scrollable as unknown as Element) : null;
       },
     },
@@ -39,7 +42,7 @@ test("window host handles raw hashes, safe navigation, clipboard, timezone, and 
     },
     addEventListener(_type: string, listener: () => void) { listeners.add(listener); },
     removeEventListener(_type: string, listener: () => void) { listeners.delete(listener); },
-    requestAnimationFrame(cb: () => void) { cb(); return 1; },
+    requestAnimationFrame(cb: () => void) { setImmediate(cb); return 1; },
   };
 
   const host = createWasmWindow(win);
@@ -65,6 +68,16 @@ test("window host handles raw hashes, safe navigation, clipboard, timezone, and 
   const tz = JSON.parse(await ext(JSON.stringify(["time.timezoneOffsetMinutes"]), {signal}));
   assert.equal(typeof tz, "number");
 
+  for (const operation of ["dom.focus", "dom.scrollToBottom"]) {
+    await assert.rejects(ext(JSON.stringify([operation, "["]), {signal}), {name: "SyntaxError"});
+    const controller = new AbortController();
+    const pending = ext(JSON.stringify([operation, "#feed"]), controller);
+    controller.abort();
+    await assert.rejects(pending, {name: "AbortError"});
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(focused, false);
+    assert.equal(scrollable.scrollTop, 0);
+  }
   await ext(JSON.stringify(["dom.scrollToBottom", "#feed"]), {signal});
   assert.equal(scrollable.scrollTop, 420);
   await ext(JSON.stringify(["dom.focus", "#feed"]), {signal});

@@ -1,3 +1,4 @@
+import { createWasmWindow, WASM_WINDOW_EXTENSION } from "./wasm-window.mjs";
 import { createRouter, createNavigationInterpreter, RouterError, type Router, type RouterOptions, type RouterContext, type RouteSnapshot } from "./router.mjs";
 
 const assert = (value: unknown, message: string) => { if (!value) throw new Error(message); };
@@ -21,7 +22,7 @@ export async function runRouterTests() {
   const setPath = (target: string) => history.replaceState(null, "", target);
   document.body.innerHTML = '<main id="host"><h1 id="title" tabindex="-1">Route</h1><input id="edit"><nav id="links"></nav><div id="spacer"></div><section id="section" tabindex="-1">Section</section><div id="footer-space"></div></main>';
   try {
-    setPath("/projects/1?tag=a&tag=b#initial");
+    history.replaceState({draft: "saved"}, "", "/projects/1?tag=a&tag=b#initial");
     const router = make();
     equal(router.current().target, "/projects/1?tag=a&tag=b", "initial target");
     equal(router.current().fragment, "initial", "initial fragment");
@@ -31,6 +32,15 @@ export async function runRouterTests() {
     equal(seen.length, 1, "initial subscription");
     equal(history.scrollRestoration, "manual", "manual restoration while subscribed");
     const count = history.length;
+    const previousState = JSON.stringify(history.state);
+    const replaceHash = createWasmWindow(window).hostModule.extensions.get(WASM_WINDOW_EXTENSION)!;
+    await replaceHash(JSON.stringify(["hash.set", "section", true]), new AbortController());
+    equal(history.length, count, "replacing a hash keeps the current entry");
+    equal(history.state.userState.draft, "saved", "hash replacement preserves user state");
+    equal(JSON.stringify(history.state), previousState, "hash replacement preserves router metadata");
+    equal(router.current().href, location.href, "hash replacement updates the router URL");
+    equal(router.current().fragment, "section", "hash replacement updates the router fragment");
+    equal(seen.length, 2, "one notification for the replacement");
     assert(router.navigate("/projects/2", { fragment: "a+b 🦀" }).ok, "push succeeds");
     equal(history.length, count + 1, "push adds entry");
     equal(router.current().fragment, "a+b 🦀", "decoded fragment preserves plus");

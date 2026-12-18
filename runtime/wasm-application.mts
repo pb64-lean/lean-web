@@ -356,7 +356,7 @@ export async function startWasmBrowserApplication(
   const documentOwner = options.documentOwner ?? true;
   if (options.signal?.aborted) throw options.signal.reason;
   if (host === null) throw new Error(`The Wasm application host ${hostSelector} is missing`);
-  const hydration = options.hydration ?? prepareWasmHydration(host, undefined, undefined, options.renderer);
+  let hydration = options.hydration;
   if (hydration && hydration.host !== host) throw new HydrationError("root");
   let disposed = false;
   const shutdownCancellation = (error: unknown): boolean => {
@@ -385,8 +385,8 @@ export async function startWasmBrowserApplication(
         ? `component:${owner.session}:${owner.generation}` : "component:root");
     }),
   };
-  const renderer = hydration?.renderer ?? createRenderer(host, rendererOptions);
-  const dialogs = createDialogManager(host);
+  let renderer: ReturnType<typeof createRenderer>;
+  let dialogs: ReturnType<typeof createDialogManager>;
   let currentView: WasmApplicationView | undefined;
   let version = 0;
   let awaitingActivation = true;
@@ -470,6 +470,7 @@ export async function startWasmBrowserApplication(
     }
     const prepared = views.prepare(value.html, value.bindingGeneration);
     const view = prepared.view;
+    renderer.flushPendingResets();
     const previousGeneration = bindingGeneration;
     bindingGeneration = value.bindingGeneration;
     try {
@@ -516,7 +517,7 @@ export async function startWasmBrowserApplication(
       default: throw new Error("Unknown Wasm client command");
     }
   };
-  client = bootstrap.createClient({
+  const createClient = () => bootstrap.createClient({
     root: host,
     maxQueuedCommands: options.maxQueuedCommands,
     maxWaitingCompletions: options.maxWaitingCompletions,
@@ -572,8 +573,8 @@ export async function startWasmBrowserApplication(
     stopRouter?.();
     options.navigation?.disconnect();
     router?.dispose();
-    dialogs.dispose();
-    renderer.dispose();
+    dialogs?.dispose();
+    renderer?.dispose();
   };
   let closing: Promise<void> | undefined;
   const dispose = (reason?: unknown): Promise<void> => {
@@ -583,7 +584,7 @@ export async function startWasmBrowserApplication(
     if (acknowledgementRetry !== undefined) clearTimeout(acknowledgementRetry);
     closing = Promise.resolve().then(async () => {
       releaseBrowser();
-      const graceful = client.dispose(reason);
+      const graceful = client?.dispose(reason);
       if (bootstrap.runtimeInfo?.execution === "worker") {
         const results = await Promise.allSettled([
           graceful,
@@ -601,6 +602,10 @@ export async function startWasmBrowserApplication(
   const aborted = () => { void dispose(options.signal?.reason).catch(report); };
   const pagehide = (event: PageTransitionEvent) => { if (!event.persisted) void dispose().catch(report); };
   try {
+    hydration ??= prepareWasmHydration(host, undefined, undefined, options.renderer);
+    renderer = hydration?.renderer ?? createRenderer(host, rendererOptions);
+    dialogs = createDialogManager(host);
+    client = createClient();
     options.signal?.throwIfAborted();
     options.signal?.addEventListener("abort", aborted, {once: true});
     await client.initialize(environment(undefined, true));

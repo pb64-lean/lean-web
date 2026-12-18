@@ -1,5 +1,5 @@
 import {editable, editableMode, editableValue, restoreDomSelection} from "./editable.mjs";
-import type { ControlSnapshot } from "./dom-types.mjs";
+import type { ControlSnapshot, ElementFields } from "./dom-types.mjs";
 import type { ViewData } from "./dom-internal.mjs";
 
 export const htmlNamespace = "http://www.w3.org/1999/xhtml";
@@ -9,8 +9,25 @@ export function selectedValues(node: HTMLSelectElement): string[] {
   return [...node.selectedOptions].filter(option => !option.hasAttribute(emptySelectionAttribute)).map(option => option.value);
 }
 
-export function controlAttribute(view: ViewData, name: string) {
-  return view.attributes.find(attribute => attribute.namespace === null && attribute.name === name);
+export function asciiLower(value: string): string {
+  return value.replace(/[A-Z]/g, ch => ch.toLowerCase());
+}
+
+export function inputKind(view: ElementFields): "files" | "checked" | "text" | undefined {
+  if (view.tag !== "input" || (view.namespace !== undefined && view.namespace !== "html" && view.namespace !== htmlNamespace)) return;
+  const type = asciiLower(String(view.properties?.type ?? controlAttribute(view, "type") ?? "text"));
+  return type === "file" ? "files" : type === "checkbox" || type === "radio" ? "checked" : "text";
+}
+
+export function controlAttribute(view: ElementFields, name: string): string | undefined {
+  return view.attributes?.find(attribute => !attribute.namespace && attribute.value !== null &&
+    asciiLower(attribute.name) === name)?.value ?? undefined;
+}
+
+export function selectDefaultValue(view: ViewData): string | undefined {
+  if (view.namespace !== htmlNamespace || view.tag !== "select") return;
+  const value = view.properties.value ?? controlAttribute(view, "value");
+  return value == null ? undefined : String(value);
 }
 
 export function viewText(view: ViewData): string {
@@ -22,7 +39,7 @@ export function viewText(view: ViewData): string {
 export interface ControlDefaults {
   value?: string;
   checked?: boolean;
-  selected?: readonly string[];
+  selected?: string | readonly string[];
   editable?: ControlSnapshot;
 }
 
@@ -35,8 +52,7 @@ export function initialControlDefaults(view: ViewData): ControlDefaults {
       : Object.hasOwn(view.properties, "value") ? String(view.properties.value) : undefined,
     checked: snapshot?.kind === "checked" ? snapshot.checked
       : typeof view.properties.checked === "boolean" ? view.properties.checked : undefined,
-    selected: snapshot?.kind === "options" ? [...snapshot.selectedValues]
-      : view.tag === "select" && Object.hasOwn(view.properties, "value") ? [String(view.properties.value)] : undefined,
+    selected: snapshot?.kind === "options" ? [...snapshot.selectedValues] : selectDefaultValue(view),
   };
 }
 
@@ -51,8 +67,10 @@ export function controlChildren(view: ViewData, defaults: ControlDefaults): read
   return view.children.length > 0 || defaults.value === undefined ? view.children : textChildren(view, defaults.value);
 }
 
-export function selectValues(node: HTMLSelectElement, values: readonly string[]): void {
-  if (!node.multiple) {
+export function selectValues(node: HTMLSelectElement, values: string | readonly string[]): void {
+  if (typeof values === "string") {
+    node.value = values;
+  } else if (!node.multiple) {
     let selected = -1;
     for (let index = 0; index < node.options.length; index++) {
       if (!node.options[index].hasAttribute(emptySelectionAttribute) && values.includes(node.options[index].value)) selected = index;
@@ -67,21 +85,26 @@ export function selectValues(node: HTMLSelectElement, values: readonly string[])
 }
 
 export function restoreControl(node: Element, snapshot: ControlSnapshot): void {
-  if (snapshot.kind === "files") return;
+  if (node.namespaceURI !== htmlNamespace || snapshot.kind === "files") return;
   if (editableMode(node)) {
     if (snapshot.kind === "text" && editableValue(node) !== snapshot.value) node.textContent = snapshot.value;
     restoreDomSelection(node, snapshot.domSelection);
     return;
   }
-  if (node.localName === "select") selectValues(node as HTMLSelectElement, snapshot.selectedValues);
-  else if (snapshot.kind === "checked") {
+  if (node.localName === "select") {
+    const select = node as HTMLSelectElement;
+    const live = selectedValues(select);
+    if (live.length !== snapshot.selectedValues.length || live.some((value, i) => value !== snapshot.selectedValues[i])) {
+      selectValues(select, snapshot.selectedValues);
+    }
+  } else if (snapshot.kind === "checked") {
     const input = node as HTMLInputElement;
     if (input.checked !== snapshot.checked) input.checked = snapshot.checked;
   }
   else {
     const input = node as HTMLInputElement;
     if (input.value !== snapshot.value) input.value = snapshot.value;
-    if (snapshot.selection && snapshot.capabilities?.selection === "utf16" &&
+    if (snapshot.selection && snapshot.capabilities?.selection === "utf16" && input.selectionStart !== null &&
         (input.selectionStart !== snapshot.selection.start || input.selectionEnd !== snapshot.selection.stop ||
          input.selectionDirection !== snapshot.selection.direction)) {
       input.setSelectionRange(snapshot.selection.start, snapshot.selection.stop, snapshot.selection.direction);
@@ -89,8 +112,26 @@ export function restoreControl(node: Element, snapshot: ControlSnapshot): void {
   }
 }
 
-export function serverControlFields(view: ViewData, selected?: readonly string[]) {
-  const attributes = new Map(view.attributes.filter(attribute => attribute.value !== null).map(attribute =>
+function selectedOptions(children: readonly ViewData[], values: string | readonly string[]) {
+  const selected = new Set<ViewData>();
+  const visit = (child: ViewData): boolean => {
+    if (child.kind === "element" && child.namespace === htmlNamespace && child.tag === "option") {
+      const value = String(child.properties.value ?? controlAttribute(child, "value")
+        ?? viewText(child).replace(/[\t\n\f\r ]+/g, " ").replace(/^ | $/g, ""));
+      if (typeof values === "string" ? values === value : values.includes(value)) {
+        selected.add(child);
+        return typeof values === "string";
+      }
+      return false;
+    }
+    return child.view ? visit(child.view) : (child.children ?? []).some(visit);
+  };
+  children.some(visit);
+  return selected;
+}
+
+export function serverControlFields(view: ViewData, selected?: ReadonlySet<ViewData>) {
+  const attributes = new Map(view.attributes.map(attribute =>
     [JSON.stringify([attribute.namespace, attribute.name]), attribute]));
   const set = (name: string, value: string | boolean) => {
     const key = JSON.stringify([null, name]);
@@ -103,10 +144,10 @@ export function serverControlFields(view: ViewData, selected?: readonly string[]
     action: "action", method: "method", target: "target", rel: "rel", role: "role",
   };
   let children = view.children;
-  let childSelection = selected;
+  let selection: string | readonly string[] | undefined;
   const valueProperty = (value: string) => {
-    if (view.tag === "textarea") children = textChildren(view, value);
-    else if (view.tag === "select") childSelection = [value];
+    if (view.namespace === htmlNamespace && view.tag === "textarea") children = textChildren(view, value);
+    else if (view.namespace === htmlNamespace && view.tag === "select") selection = value;
     else set("value", value);
   };
   for (const [name, value] of Object.entries(view.properties).sort(([left], [right]) =>
@@ -123,20 +164,15 @@ export function serverControlFields(view: ViewData, selected?: readonly string[]
   const snapshot = view.control?.snapshot;
   if (snapshot?.kind === "text" && !editable(view.control)) valueProperty(snapshot.value);
   else if (snapshot?.kind === "checked") set("checked", snapshot.checked);
-  else if (snapshot?.kind === "options") childSelection = snapshot.selectedValues;
-  if (view.tag === "option" && view.namespace === htmlNamespace && selected !== undefined) {
-    const value = attributes.get(JSON.stringify([null, "value"]))?.value
-      ?? view.children.map(viewText).join("").replace(/[\t\n\f\r ]+/g, " ").replace(/^ | $/g, "");
-    set("selected", selected.includes(value));
+  else if (snapshot?.kind === "options") selection = snapshot.selectedValues;
+  if (view.namespace === htmlNamespace && view.tag === "select") {
+    selection ??= controlAttribute(view, "value");
   }
-  const selectedOption = (child: ViewData): boolean => {
-    if (child.kind === "element" && child.namespace === htmlNamespace && child.tag === "option") {
-      return serverControlFields(child, childSelection).attributes.has(JSON.stringify([null, "selected"]));
-    }
-    if (child.view) return selectedOption(child.view);
-    return (child.children ?? []).some(selectedOption);
-  };
+  if (view.tag === "option" && view.namespace === htmlNamespace && selected !== undefined) {
+    set("selected", selected.has(view));
+  }
+  const childSelection = selection === undefined ? selected : selectedOptions(children, selection);
   const emptySelection = view.namespace === htmlNamespace && view.tag === "select" &&
-    childSelection !== undefined && !attributes.has(JSON.stringify([null, "multiple"])) && !children.some(selectedOption);
+    childSelection?.size === 0 && !attributes.has(JSON.stringify([null, "multiple"]));
   return { attributes, children, childSelection, emptySelection };
 }

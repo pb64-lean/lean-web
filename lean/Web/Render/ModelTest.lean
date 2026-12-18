@@ -12,8 +12,8 @@ private def staticElement (name : String) (children : List (Html Empty)) : Html 
   .element ⟨.html, name⟩ [] [] [] children
 private def success (value : Except Diagnostic String) : IO String :=
   match value with | .ok value => pure value | .error error => throw (IO.userError (reprStr error))
-private def rejected (view : Html Unit) (code : String) : IO Unit :=
-  match html view with
+private def rejected (view : Html Unit) (code : String) (context : Context := {}) : IO Unit :=
+  match html view {} context with
   | .ok _ => throw (IO.userError s!"Expected {code}")
   | .error error => ensure (error.code == code) s!"Expected {code}, received {error.code}"
 private def identity : Identity := ⟨"build-a", 1, 1, 2, "counter", "counter-v1", 3⟩
@@ -45,7 +45,85 @@ private def serialization : IO Unit := do
   ensure (table.contains "<tbody><tr><td>") "Explicit table groups were changed"
   rejected (element "table" [element "tr" []]) "element-context"
   rejected (element "table" [.text "fostered"]) "table-text"
+  let svgRoot : Html Unit := .element ⟨.svg, "svg"⟩ [] [] [] []
+  let mathRoot : Html Unit := .element ⟨.mathml, "math"⟩ [] [] [] []
+  for child in [svgRoot, mathRoot] do
+    rejected (element "table" [child]) "element-context"
+    for group in ["tbody", "thead", "tfoot", "colgroup"] do
+      rejected (element "table" [element group [child]]) "element-context"
+    rejected (element "table" [element "tbody" [element "tr" [child]]]) "element-context"
+    rejected (element "select" [child]) "element-context"
+    for parent in ["optgroup", "option"] do
+      rejected (element "select" [element parent [child]]) "element-context"
+  discard <| success (html (element "table" [element "tbody" [element "tr" [element "td" [svgRoot]]]]))
+  discard <| success (html (element "div" [svgRoot]))
   rejected (element "p" [element "div" []]) "element-context"
+  for space in [Html.Namespace.html, .custom "http://www.w3.org/1999/xhtml"] do
+    let context : Context := {parent := ⟨.html, "span"⟩, ancestors := [(space, "p")]}
+    rejected (element "div" []) "element-context" context
+    ensure (!(staticHtml (element "div" []) {} context).isOk) "Static rendering closed an ancestor paragraph"
+    discard <| success (html (element "div" []) {} {context with ancestors := [(space, "button"), (.html, "p")]})
+    rejected (element "a" []) "element-context" {context with ancestors := [(space, "a")]}
+    ensure (!(staticHtml (staticElement "noscript" []) {} {context with ancestors := [(space, "noscript")]}).isOk)
+      "Nested noscript was accepted"
+  for tag in ["figure", "figcaption", "details", "summary", "dialog", "search", "center", "dir",
+      "li", "dd", "dt", "h3", "form", "table", "hr", "p", "ul", "pre"] do
+    rejected (element "p" [element tag []]) "element-context"
+    rejected (element "p" [element "span" [element tag []]]) "element-context"
+    ensure (!(staticHtml (element "p" [element tag []])).isOk) s!"Static paragraph accepted {tag}"
+  let ruby := element "p" [element "ruby" [.text "字", element "rt" [.text "じ"]]]
+  ensure ((← success (staticHtml ruby)) == "<p><ruby>字<rt>じ</rt></ruby></p>") "Ruby closed its outer paragraph"
+  for tag in ["rb", "rp", "rt", "rtc"] do
+    discard <| success (html (element "p" [element "ruby" [element tag []]]))
+    rejected (element "ruby" [element "p" [element tag [.text "x"]]]) "element-context"
+    discard <| success (html (element "ruby" [element "p" [element "span" [element tag []]]]))
+    discard <| success (html (element "ruby" [element "object" [element "p" [element tag []]]]))
+  let rt := element "rt" [.text "x"]
+  discard <| success (html (element "ruby" [element "rtc" [rt]]))
+  rejected (element "ruby" [element "rt" [element "li" [rt]]]) "element-context"
+  rejected (element "ruby" [element "rtc" [element "rb" [.text "x"]]]) "element-context"
+  rejected (element "ruby" [element "rb" [rt]]) "element-context"
+  rejected (element "ruby" [element "rt" [element "rt" []]]) "element-context"
+  for tag in ["dd", "dt", "li", "optgroup", "option"] do
+    let context : Context := {parent := ⟨.html, tag⟩, ancestors := [(.html, "p"), (.html, "ruby")]}
+    ensure (!(html (element "rt" []) {} context).isOk) s!"Implied end tags stopped at {tag}"
+  discard <| success (html (element "p" [element "select" [element "option" []]]))
+  discard <| success (html (element "select" [element "optgroup" [element "option" []]]))
+  let itemInSelect : Context := {parent := ⟨.html, "li"⟩, ancestors := [(.html, "select")]}
+  discard <| success (html (element "rt" []) {} {itemInSelect with ancestors := [(.html, "select"), (.html, "ruby")]})
+  for tag in ["option", "optgroup", "hr", "input", "textarea", "select"] do
+    ensure (!(html (element tag []) {} itemInSelect).isOk) s!"List item in a select accepted {tag}"
+  for tag in ["option", "optgroup"] do
+    ensure (!(html (element tag []) {} {parent := ⟨.html, "p"⟩, ancestors := [(.html, "select")]}).isOk)
+      s!"Paragraph in a select accepted {tag}"
+    discard <| success (html (element tag []) {} {
+      parent := ⟨.html, "span"⟩, ancestors := [(.html, "p"), (.html, "select")] })
+  let spanInSelect : Context := {parent := ⟨.html, "span"⟩, ancestors := [(.html, "select")]}
+  discard <| success (html (element "hr" []) {} spanInSelect)
+  for tag in ["input", "textarea", "select"] do
+    ensure (!(html (element tag []) {} spanInSelect).isOk) s!"Span in a select accepted {tag}"
+    discard <| success (html (element tag []) {} {spanInSelect with ancestors := [(.html, "object"), (.html, "select")]})
+  let foreignFigure := element "p" [.element ⟨.svg, "svg"⟩ [] [] [] [
+    .element ⟨.svg, "foreignObject"⟩ [] [] [] [element "figure" []]]]
+  ensure ((← success (html foreignFigure)) == "<p><svg><foreignObject><figure></figure></foreignObject></svg></p>")
+    "SVG integration crossed paragraph scope"
+  discard <| success (html (element "p" [element "button" [element "figure" []]]))
+  for tag in ["mi", "mo", "mn", "ms", "mtext", "annotation-xml", "desc"] do
+    rejected (element "p" [element tag [element "div" []]]) "element-context"
+  let mathDiv := element "p" [.element ⟨.mathml, "math"⟩ [] [] [] [
+    .element ⟨.mathml, "mtext"⟩ [] [] [] [element "div" []]]]
+  ensure ((← success (html mathDiv)) == "<p><math><mtext><div></div></mtext></math></p>")
+    "MathML integration crossed paragraph scope"
+  let annotation (encoding : Option String) (child : Html Unit) := element "p" [
+    .element ⟨.mathml, "math"⟩ [] [] [] [.element ⟨.mathml, "annotation-xml"⟩
+      [.text ⟨none, "encoding"⟩ encoding] [] [] [child]]]
+  for encoding in ["TeXt/HtMl", "application/xhtml+xml"] do
+    discard <| success (html (annotation (some encoding) (element "div" [])))
+  discard <| success (html (annotation none (.element ⟨.svg, "svg"⟩ [] [] [] [])))
+  rejected (annotation none (element "div" [])) "element-context"
+  for tag in ["a", "button", "form"] do
+    rejected (element tag [element "span" [element tag []]]) "element-context"
+  discard <| success (html (element "p" [element "span" [element "a" [.text "link"]]]))
   rejected (element "button" [element "button" []]) "element-context"
   rejected (element "nobr" [element "nobr" []]) "element-context"
   rejected (element "dl" [element "dt" [element "dd" []]]) "element-context"
@@ -62,6 +140,18 @@ private def serialization : IO Unit := do
   let svg : Html Unit := .element ⟨.svg, "svg"⟩ [.text ⟨none, "viewBox"⟩ (some "0 0 1 1")] [] [] [
     .element ⟨.svg, "foreignObject"⟩ [] [] [] [element "p" [.text "HTML"]]]
   let _ ← success (html svg)
+  for tag in ["select", "textarea"] do
+    let view : Html Unit := .element ⟨.svg, "svg"⟩ [] [] [] [
+      .element ⟨.svg, tag⟩ [] [.value "b"] [] []]
+    ensure ((← success (html view)) == s!"<svg><{tag} value=\"b\"></{tag}></svg>")
+      s!"SVG {tag} must keep its value attribute and empty content"
+  let xhtml := Html.Namespace.custom "http://www.w3.org/1999/xhtml"
+  let controls : Html Unit := element "div" [
+    .element ⟨xhtml, "select"⟩ [] [.value "b"] [] [.element ⟨xhtml, "option"⟩ [] [] [] [.text "b"]],
+    .element ⟨xhtml, "textarea"⟩ [] [.value "b"] [] []]
+  ensure ((← success (staticHtml controls)) ==
+    "<div><select><option selected=\"\">b</option></select><textarea>b</textarea></div>")
+    "The XHTML namespace must use HTML control values"
   rejected (.element ⟨.svg, "svg"⟩ [.text ⟨none, "viewbox"⟩ (some "0 0 1 1")] [] [] []) "attr-case"
   let source : Html.SourceLocation := ⟨"Example.lean", 8, 3⟩
   let raw : Html.Raw.Boundary := { identity := "article", source := .deliberatelyTrusted "</script><strong>raw</strong>" }
@@ -76,9 +166,43 @@ private def serialization : IO Unit := do
   | .ok _ => throw (IO.userError "Invalid nesting was accepted")
   let option (value : String) (selected : Bool) : Html Unit :=
     .element ⟨.html, "option"⟩ [.text ⟨none, "value"⟩ (some value), .boolean ⟨none, "selected"⟩ selected] [] [] [.text value]
+  let attributeSelect (value : String) (properties : List Html.Property := []) : Html Unit :=
+    .element ⟨.html, "select"⟩ [.text ⟨none, "name"⟩ (some "choice"), .text ⟨none, "value"⟩ (some value)]
+      properties [] [option "a" false, option "b" false]
+  let attributed ← success (html (element "form" [attributeSelect "b"]))
+  ensure (attributed == "<form><select name=\"choice\" value=\"b\"><option value=\"a\"><!--web:text-->a</option>" ++
+    "<option value=\"b\" selected=\"\"><!--web:text-->b</option></select></form>")
+    "Select value attribute did not select its matching option"
+  ensure ((← success (html (attributeSelect "missing"))).contains "data-web-empty-selection")
+    "An unmatched select value attribute must leave the selection empty"
+  let managed : Html Unit := .control {
+    identity := "choice", state := { snapshot := { draft := .options ["a"] } }, handle := fun _ => none }
+    (attributeSelect "b")
+  for view in [attributeSelect "b" [.value "a"], managed] do
+    ensure ((← success (staticHtml view)) == "<select name=\"choice\" value=\"b\">" ++
+      "<option value=\"a\" selected=\"\">a</option><option value=\"b\">b</option></select>")
+      "The value attribute displaced an explicit selection"
   let select (values : List String) (multiple : Bool) (children : List (Html Unit)) : Html Unit :=
     .control { identity := "choice", state := { snapshot := { draft := .options values } }, handle := fun _ => none }
       (.element ⟨.html, "select"⟩ [.boolean ⟨none, "multiple"⟩ multiple] [] [] children)
+  let duplicates := [option "a" false, option "a" true]
+  let emptyValue : Html Unit := .element ⟨.html, "select"⟩
+    [.text ⟨none, "name"⟩ (some "choice"), .boolean ⟨none, "multiple"⟩ true] [.value ""] [] [
+      .element ⟨.html, "option"⟩ [] [.value ""] [] [.text "Label"]]
+  ensure ((← success (html (element "form" [emptyValue]))) == "<form><select name=\"choice\" multiple=\"\">" ++
+    "<option selected=\"\" value=\"\"><!--web:text-->Label</option></select></form>")
+    "An explicit empty option value must override the label"
+  for asAttribute in [false, true] do
+    let attributes : List Html.Attribute := [.text ⟨none, "name"⟩ (some "choice"), .boolean ⟨none, "multiple"⟩ true] ++
+      (if asAttribute then [.text ⟨none, "value"⟩ (some "a")] else [])
+    let scalar := Html.element ⟨.html, "select"⟩ attributes (if asAttribute then [] else [.value "a"]) [] duplicates
+    ensure ((← success (html (element "form" [scalar]))) == "<form><select name=\"choice\" multiple=\"\"" ++
+      (if asAttribute then " value=\"a\"" else "") ++ "><option value=\"a\" selected=\"\"><!--web:text-->a</option>" ++
+      "<option value=\"a\"><!--web:text-->a</option></select></form>")
+      "A scalar select value must select only the first matching option"
+  ensure ((← success (staticHtml (select ["a"] true duplicates))) == "<select multiple=\"\">" ++
+    "<option value=\"a\" selected=\"\">a</option><option value=\"a\" selected=\"\">a</option></select>")
+    "A managed multiple selection must select every matching option"
   let _ ← success (html (select ["first"] false [option "first" false, option "second" false]))
   let _ ← success (html (select ["second"] false [option "first" true, option "second" true]))
   let _ ← success (html (select ["first", "second"] true [option "first" true, option "second" true]))
@@ -116,6 +240,21 @@ private def serialization : IO Unit := do
 private def managedControls : IO Unit := do
   let binding (identity : String) (draft : Forms.Draft) : Html.ControlBinding Unit := {
     identity, state := { snapshot := { draft } }, handle := fun _ => none }
+  let form (space : Html.Namespace) : Html Unit :=
+    .form { identity := "settings", handle := fun _ => none } <|
+      .element ⟨space, "form"⟩ [] [] [] [
+        .control (binding "title" (.text "Title")) (.element ⟨space, "input"⟩ [] [] [] []),
+        .control (binding "body" (.text "Body")) (.element ⟨space, "textarea"⟩ [] [] [] []),
+        .control (binding "choice" (.options ["b"])) (.element ⟨space, "select"⟩ [] [] [] [
+          .element ⟨space, "option"⟩ [] [] [] [.text "b"]])]
+  let xhtml := form (.custom "http://www.w3.org/1999/xhtml")
+  ensure ((form .html).validate.isEmpty && xhtml.validate.isEmpty)
+    "HTML and XHTML forms must accept native controls"
+  ensure ((← success (html xhtml)) == (← success (html (form .html))))
+    "XHTML form and control markup must match HTML"
+  let foreignForm := form (.custom "urn:foreign")
+  ensure (foreignForm.validate.length == 4 && !(html foreignForm).isOk)
+    "A foreign namespace cannot host a native form or its controls"
   let text := Forms.textInput (binding "title" (.text "current <title>"))
   ensure ((← success (staticHtml text)) == "<input value=\"current &lt;title&gt;\">")
     "Text input snapshot was not serialized"
@@ -154,6 +293,16 @@ private def managedControls : IO Unit := do
     (.element ⟨.html, "input"⟩ [.text ⟨none, "type"⟩ (some "file")] [] [] [])
   ensure ((← success (staticHtml (fileInput (.files [])))) == "<input type=\"file\">")
     "Empty file input failed server rendering"
+  let typedInput (attr prop : String) (draft : Forms.Draft) : Html Unit := .control (binding "field" draft)
+    (.element ⟨.html, "input"⟩ [.text ⟨none, "type"⟩ (some attr)] [.customText "type" prop] [] [])
+  ensure ((← success (staticHtml (typedInput "text" "file" (.files [])))) == "<input type=\"file\">")
+    "The file property overrides the text attribute"
+  ensure ((← success (staticHtml (typedInput "file" "text" (.text "draft")))).contains "value=\"draft\"")
+    "The text property overrides the file attribute"
+  ensure ((← success (staticHtml (typedInput "text" "CHECKBOX" (.checked true)))).contains "checked=\"\"")
+    "The checkbox property determines the draft kind regardless of case"
+  rejected (typedInput "file" "text" (.files [])) "control-draft-kind"
+  rejected (typedInput "text" "file" (.text "draft")) "control-draft-kind"
   let selectedFile : Forms.File := {
     name := "photo.png", mediaType := "image/png", size := 32, lastModified := 0 }
   ensure (!(staticHtml (fileInput (.files [selectedFile]))).isOk) "Server file selection was manufactured"
@@ -205,6 +354,25 @@ private def startupModes : IO Unit := do
   ensure (((startup component restore (.restore 10 7)).toOption.map (·.state)) == some 7) "Restoration also ran initialization"
   let .ok rendered := initialHtml component 10 | throw (IO.userError "Server rendering failed")
   ensure (rendered == "<!--web:text-->11") "Server rendering changed the initial view"
+
+private def hydrationLimits : IO Unit := do
+  let component : Component EffectSig.empty String String Empty Empty (Html Empty) := {
+    init := id, activate := fun _ _ => .empty,
+    receive := fun _ props _ => .stay props, update := fun _ _ message => Empty.elim message,
+    view := fun _ _ => .text "Ready" }
+  let settings : Hydration.Settings String String String := {
+    identity, propsCodec := Codec.string, snapshotCodec := Codec.string,
+    restore := fun _ snapshot => .ok snapshot, limits := { maxStringBytes := 300000 } }
+  let payload := String.ofList (List.replicate 270000 'x')
+  let item ← IO.ofExcept (settings.body component (.initialize payload))
+  let page : Document := { title := "Large snapshot", body := [item] }
+  ensure ((← success page.render).contains payload) "Page discarded the hydration string limit"
+  let excess := String.ofList (List.replicate 300001 'x')
+  ensure (!(settings.body component (.initialize excess)).isOk) "Hydration ignored its string limit"
+  let invalid := Document.BodyItem.hydrated identity (.text "Ready") (.string excess) [] settings.limits
+  match { page with body := [invalid] }.render with
+  | .error error => ensure (error.code == "document-hydration") "Unexpected hydration diagnostic"
+  | .ok _ => throw (IO.userError "Page ignored its hydration string limit")
 
 private def documents : IO Unit := do
   let base := Document.application "A <title> & value" "application" [
@@ -303,6 +471,12 @@ private def documents : IO Unit := do
     staticOutput.contains "<noscript><p>Enable JavaScript</p></noscript>")
     "Static document elements were changed"
   ensure (!staticOutput.contains "<!--web:") "Static document content contained hydration markers"
+  let xhtml := Html.Namespace.custom "http://www.w3.org/1999/xhtml"
+  let withMount := fun space => { staticDocument with
+    head := [.html (.element ⟨space, "meta"⟩ [] [] [] [])]
+    body := [.mount { id := "app", element := ⟨space, "main"⟩ }] }
+  ensure ((← success (withMount xhtml).render) == (← success (withMount .html).render))
+    "The XHTML namespace changed the document head or mount"
   let hydrated : Document := {
     title := "Hydrated"
     body := [.hydrated identity (element "p" [.text "Restored"])
@@ -406,7 +580,7 @@ private def foreignContent : IO Unit := do
   | .ok _ => throw <| IO.userError "Foreign server content bypassed HTML validation"
 
 private def contentContainers : IO Unit := do
-  let context : Context := {parent := ⟨.html, "table"⟩, ancestors := ["body", "html"]}
+  let context : Context := {parent := ⟨.html, "table"⟩, ancestors := [(.html, "body"), (.html, "html")]}
   match Document.Content.containerParts ⟨.html, "tbody"⟩ [] [] {} context with
   | .ok (opening, closing, child) => ensure (opening == "<tbody>" && closing == "</tbody>" &&
       child.parent.localName == "tbody") "Stream container lost its table context"
@@ -415,9 +589,12 @@ private def contentContainers : IO Unit := do
     match Document.Content.containerParts ⟨.html, name⟩ [] [] {} {} with
     | .error _ => pure ()
     | .ok _ => throw <| IO.userError ("Unsupported stream container accepted: " ++ name)
-  match Document.Content.containerParts ⟨.html, "select"⟩ [] [.value "choice"] {} {} with
-  | .error _ => pure ()
-  | .ok _ => throw <| IO.userError "A select container must not synthesize options before its children"
+  for space in [Html.Namespace.html, .custom "http://www.w3.org/1999/xhtml"] do
+    for (attributes, properties) in [([], [Html.Property.value "b"]),
+        ([Html.Attribute.text ⟨none, "value"⟩ (some "b")], [])] do
+      match Document.Content.containerParts ⟨space, "select"⟩ attributes properties {} {} with
+      | .error error => ensure (error.code == "document-stream-container") "Unexpected select diagnostic"
+      | .ok _ => throw <| IO.userError "A select container must not synthesize options before its children"
   let page : Document.Stream (StateM (Array String)) := {
     title := "Content"
     body := .deferred "content" (.html (.text "Placeholder"))
@@ -432,6 +609,7 @@ def main : IO Unit := do
   nativeDefaults
   envelopes
   startupModes
+  hydrationLimits
   documents
   streamingDocuments
   foreignContent
